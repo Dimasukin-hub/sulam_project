@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import * as XLSX from 'xlsx';
+import { buildSpekCapMap, findSpekCapacity } from '@/lib/sulamClassOptions';
 
 export const dynamic = 'force-dynamic';
 
@@ -66,7 +67,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const [total, data] = await Promise.all([
+    const [total, rawData, speks] = await Promise.all([
       prisma.masterDataOrderSulam.count({ where }),
       prisma.masterDataOrderSulam.findMany({
         where,
@@ -74,7 +75,19 @@ export async function GET(request: NextRequest) {
         skip,
         take: limit,
       }),
+      prisma.masterSpekBibitSulam.findMany({
+        select: { spekBBSulamBtg: true, cd: true, fuso: true },
+      }),
     ]);
+
+    const spekMap = buildSpekCapMap(speks);
+    const data = rawData.map((rec) => {
+      if ((rec.jumlah ?? 0) <= 0 && (rec.rit ?? 0) > 0 && rec.spekBibit) {
+        const { cd } = findSpekCapacity(spekMap, rec.spekBibit);
+        return { ...rec, jumlah: Math.round(rec.rit * cd) };
+      }
+      return rec;
+    });
 
     return NextResponse.json({
       success: true,
@@ -128,13 +141,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Deteksi header baris untuk 11 kolom
+    const speks = await prisma.masterSpekBibitSulam.findMany({
+      select: { spekBBSulamBtg: true, cd: true, fuso: true },
+    });
+    const spekMap = buildSpekCapMap(speks);
+
+    // Deteksi header baris (mendukung template baru tanpa Real Rit/Manual serta kolom opsional Rit CD & Rit Fuso)
     let headerRowIdx = 0;
     let cLokasi = -1;
     let cWilayah = -1;
     let cTglOrder = -1;
     let cJumlah = -1;
     let cRit = -1;
+    let cRitCD = -1;
+    let cRitFuso = -1;
     let cRealRit = -1;
     let cSpek = -1;
     let cManual = -1;
@@ -152,6 +172,8 @@ export async function POST(request: NextRequest) {
         else if (str.includes('order') && (str.includes('tgl') || str.includes('tanggal') || str.includes('date'))) cTglOrder = c;
         else if (str === 'tanggal' || str === 'tgl' || str === 'tanggal order') { if (cTglOrder === -1) cTglOrder = c; }
         else if (str.includes('jumlah') || str === 'jml' || str.includes('batang') || str.includes('btg')) cJumlah = c;
+        else if (str === 'rit cd' || str === 'rit_cd' || str === 'cd') cRitCD = c;
+        else if (str === 'rit fuso' || str === 'rit_fuso' || str === 'fuso') cRitFuso = c;
         else if (str.includes('real rit') || str.includes('real_rit')) cRealRit = c;
         else if (str === 'rit' || str.includes('permintaan rit')) { if (cRit === -1) cRit = c; }
         else if (str.includes('spek') || str.includes('bibit')) cSpek = c;
@@ -175,10 +197,22 @@ export async function POST(request: NextRequest) {
 
       const wil = cWilayah !== -1 && row[cWilayah] ? String(row[cWilayah]).trim().toUpperCase() : null;
       const tgl = cTglOrder !== -1 ? parseExcelDate(row[cTglOrder]) : null;
-      const jml = cJumlah !== -1 ? Math.round(cleanNum(row[cJumlah])) : 0;
-      const rit = cRit !== -1 ? cleanNum(row[cRit]) : 0;
-      const realRit = cRealRit !== -1 ? cleanNum(row[cRealRit]) : 0;
       const spek = cSpek !== -1 && row[cSpek] ? String(row[cSpek]).trim() : null;
+      const ritCD = cRitCD !== -1 ? cleanNum(row[cRitCD]) : 0;
+      const ritFuso = cRitFuso !== -1 ? cleanNum(row[cRitFuso]) : 0;
+      const rawRit = cRit !== -1 ? cleanNum(row[cRit]) : 0;
+      const rit = ritCD > 0 || ritFuso > 0 ? ritCD + ritFuso : rawRit;
+
+      const rawJml = cJumlah !== -1 ? Math.round(cleanNum(row[cJumlah])) : 0;
+      const { cd: stdRitCD, fuso: stdRitFuso } = findSpekCapacity(spekMap, spek);
+      let jml = rawJml;
+      if (ritCD > 0 || ritFuso > 0) {
+        jml = rawJml > 0 ? rawJml : Math.round(ritCD * stdRitCD + ritFuso * stdRitFuso);
+      } else if (jml <= 0 && rit > 0) {
+        jml = Math.round(rit * stdRitCD);
+      }
+
+      const realRit = cRealRit !== -1 ? cleanNum(row[cRealRit]) : 0;
       const manual = cManual !== -1 ? cleanNum(row[cManual]) : 0;
       const ketProses = cKetProses !== -1 && row[cKetProses] ? String(row[cKetProses]).trim() : null;
       const ketMati = cKetMati !== -1 && row[cKetMati] ? String(row[cKetMati]).trim() : null;

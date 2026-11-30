@@ -119,3 +119,43 @@ export function isSulamClassMismatch(
   return false;
 }
 
+export interface SulamSpekCap {
+  cd: number;
+  fuso: number;
+}
+
+/**
+ * Build a case-insensitive lookup map of MasterSpekBibitSulam capacities.
+ */
+export function buildSpekCapMap(
+  speks: Array<{ spekBBSulamBtg: string; cd: number; fuso?: number | null }>
+): Map<string, SulamSpekCap> {
+  const map = new Map<string, SulamSpekCap>();
+  for (const sp of speks) {
+    const key = sp.spekBBSulamBtg.trim().toLowerCase();
+    if (key) {
+      map.set(key, { cd: sp.cd, fuso: sp.fuso ?? 0 });
+    }
+  }
+  return map;
+}
+
+/**
+ * Resolve standard CD and Fuso batang/rit capacity with normalization and defaults (2000 CD / 3500 Fuso).
+ */
+export function findSpekCapacity(
+  spekMap: Map<string, SulamSpekCap>,
+  rawSpek?: string | null
+): SulamSpekCap {
+  const raw = (rawSpek || '').trim();
+  const norm = normalizeSpekBibitLabel(raw);
+  const cap =
+    (raw ? spekMap.get(raw.toLowerCase()) : undefined) ||
+    (norm !== '-' ? spekMap.get(norm.toLowerCase()) : undefined);
+  return {
+    cd: cap && cap.cd > 0 ? cap.cd : 2000,
+    fuso: cap && cap.fuso > 0 ? cap.fuso : 3500,
+  };
+}
+
+

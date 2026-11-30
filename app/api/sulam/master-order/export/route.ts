@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import ExcelJS from 'exceljs';
+import { buildSpekCapMap, findSpekCapacity } from '@/lib/sulamClassOptions';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,10 +42,17 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const records = await prisma.masterDataOrderSulam.findMany({
-      where,
-      orderBy: [{ tanggalOrder: 'desc' }, { id: 'desc' }],
-    });
+    const [records, speks] = await Promise.all([
+      prisma.masterDataOrderSulam.findMany({
+        where,
+        orderBy: [{ tanggalOrder: 'desc' }, { id: 'desc' }],
+      }),
+      prisma.masterSpekBibitSulam.findMany({
+        select: { spekBBSulamBtg: true, cd: true },
+      }),
+    ]);
+
+    const spekMap = buildSpekCapMap(speks);
 
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'PT GGP - PG1 Monitoring System';
@@ -61,9 +69,7 @@ export async function GET(request: NextRequest) {
       { header: 'Tanggal Order', key: 'tanggalOrder', width: 16 },
       { header: 'Jumlah', key: 'jumlah', width: 12 },
       { header: 'Rit', key: 'rit', width: 10 },
-      { header: 'Real Rit', key: 'realRit', width: 12 },
       { header: 'Spek Bibit', key: 'spekBibit', width: 22 },
-      { header: 'Manual', key: 'manual', width: 10 },
       { header: 'Keterangan Proses', key: 'keteranganProses', width: 22 },
       { header: 'Keterangan Mati', key: 'keteranganMati', width: 20 },
       { header: 'Keterangan Ritase', key: 'keteranganRitase', width: 20 },
@@ -96,16 +102,20 @@ export async function GET(request: NextRequest) {
         }
       }
 
+      let jumlahVal = rec.jumlah ?? 0;
+      if (jumlahVal <= 0 && (rec.rit ?? 0) > 0 && rec.spekBibit) {
+        const { cd } = findSpekCapacity(spekMap, rec.spekBibit);
+        jumlahVal = Math.round((rec.rit ?? 0) * cd);
+      }
+
       const row = worksheet.addRow({
         no: idx + 1,
         lokasi: rec.lokasi,
         wilayah: rec.wilayah || '-',
         tanggalOrder: tglStr,
-        jumlah: rec.jumlah ?? 0,
+        jumlah: jumlahVal,
         rit: rec.rit ?? 0,
-        realRit: rec.realRit ?? 0,
         spekBibit: rec.spekBibit || '-',
-        manual: rec.manual ?? 0,
         keteranganProses: rec.keteranganProses || '-',
         keteranganMati: rec.keteranganMati || '-',
         keteranganRitase: rec.keteranganRitase || '-',
