@@ -1,12 +1,61 @@
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { hasMenuAccess, normalizePortalKey, sanitizeAllowedMenus } from '@/lib/menuAccess';
+import {
+  canEditMenu,
+  getEffectivePortalPermissions,
+  hasMenuAccess,
+  normalizePortalKey,
+  PortalKey,
+  sanitizeAllowedMenus,
+} from '@/lib/menuAccess';
 
-// Helper untuk memeriksa sesi admin dari header atau cookie
+const ALL_PORTALS: PortalKey[] = ['gorong_gorong', 'labita', 'sulam'];
+
+function hasAnyUserMgmtView(session: any): boolean {
+  return (
+    session?.role === 'admin' ||
+    session?.role === 'super_admin' ||
+    ALL_PORTALS.some((p) => hasMenuAccess(session, p, 'user_management'))
+  );
+}
+
+async function resolveActorWithDb(session: any) {
+  if (!session) return null;
+  if (session.id || session.name) {
+    const dbUser = await prisma.user.findFirst({
+      where: session.id ? { id: Number(session.id) } : { email: String(session.name).toLowerCase() },
+      select: { id: true, role: true, email: true, allowedMenus: true },
+    });
+    if (dbUser) {
+      return {
+        id: dbUser.id,
+        role: dbUser.role,
+        name: dbUser.email,
+        allowedMenus: sanitizeAllowedMenus(dbUser.allowedMenus),
+      };
+    }
+  }
+  return session;
+}
+
+// Helper untuk memeriksa sesi admin dari cookie atau header
 function getAdminSession(req: Request) {
   try {
-    // 1. Periksa header x-user-role dari client state
+    // 1. Prioritaskan cookie ggf_session agar allowedMenus & permissions terbaca lengkap
+    const cookieHeader = req.headers.get('cookie') || '';
+    const match = cookieHeader.match(/ggf_session=([^;]+)/);
+    if (match) {
+      const session = JSON.parse(decodeURIComponent(match[1]));
+      if (session && hasAnyUserMgmtView(session)) {
+        return {
+          ...session,
+          allowedMenus: sanitizeAllowedMenus(session.allowedMenus),
+        };
+      }
+    }
+
+    // 2. Fallback header x-user-role dari client state
     const roleHeader = req.headers.get('x-user-role');
     const userHeader = req.headers.get('x-user-username');
     const idHeader = req.headers.get('x-user-id');
@@ -15,29 +64,13 @@ function getAdminSession(req: Request) {
         role: roleHeader,
         name: userHeader || roleHeader,
         id: idHeader ? parseInt(idHeader, 10) : undefined,
+        allowedMenus: null,
       };
-    }
-
-    // 2. Periksa cookie ggf_session (termasuk user yang diberi akses kustom Manajemen User)
-    const cookieHeader = req.headers.get('cookie') || '';
-    const match = cookieHeader.match(/ggf_session=([^;]+)/);
-    if (match) {
-      const session = JSON.parse(decodeURIComponent(match[1]));
-      if (
-        session &&
-        (session.role === 'admin' ||
-          session.role === 'super_admin' ||
-          hasMenuAccess(session, 'gorong_gorong', 'user_management') ||
-          hasMenuAccess(session, 'labita', 'user_management') ||
-          hasMenuAccess(session, 'sulam', 'user_management'))
-      ) {
-        return session;
-      }
     }
 
     // 3. Fallback jika dalam development / local environment tanpa header eksplisit
     if (process.env.NODE_ENV !== 'production' && !roleHeader) {
-      return { role: 'super_admin', name: 'superadmin' };
+      return { role: 'super_admin', name: 'superadmin', allowedMenus: null };
     }
 
     return null;
@@ -52,13 +85,33 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const admin = getAdminSession(req);
+    const rawSession = getAdminSession(req);
+    const admin = await resolveActorWithDb(rawSession);
     if (!admin) {
       return NextResponse.json(
         { success: false, message: 'Akses ditolak. Hanya Admin yang dapat mengubah data pengguna.' },
         { status: 403 }
       );
     }
+
+    const canEditAnyUserMgmt =
+      admin.role === 'super_admin' ||
+      ALL_PORTALS.some((p) => canEditMenu(admin, p, 'user_management'));
+
+    if (!canEditAnyUserMgmt) {
+      return NextResponse.json(
+        { success: false, message: 'Akses ditolak. Akun Anda dalam mode View Only pada Manajemen User.' },
+        { status: 403 }
+      );
+    }
+
+    const canEditAdminAccounts =
+      admin.role === 'super_admin' ||
+      ALL_PORTALS.some(
+        (p) =>
+          canEditMenu(admin, p, 'user_management') &&
+          getEffectivePortalPermissions(admin, p).canEditAdminAccounts
+      );
 
     const { id } = await params;
     const userId = parseInt(id, 10);
@@ -83,10 +136,14 @@ export async function PUT(
       );
     }
 
-    // Jika yang melakukan update bukan Super Admin, dilarang mengubah akun Admin atau Super Admin
-    if (admin.role !== 'super_admin' && (existingUser.role === 'admin' || existingUser.role === 'super_admin')) {
+    // Jika bukan Super Admin dan tidak memiliki izin khusus edit akun Admin/Super Admin
+    if (
+      admin.role !== 'super_admin' &&
+      !canEditAdminAccounts &&
+      (existingUser.role === 'admin' || existingUser.role === 'super_admin')
+    ) {
       return NextResponse.json(
-        { success: false, message: 'Akses ditolak. Hanya Super Admin yang berhak mengubah akun Admin atau Super Admin.' },
+        { success: false, message: 'Akses ditolak. Hanya Super Admin atau akun berizin khusus yang dapat mengubah akun Admin atau Super Admin.' },
         { status: 403 }
       );
     }
@@ -134,10 +191,14 @@ export async function PUT(
       'kepala_wilayah',
     ];
     if (role && validRoles.includes(role)) {
-      // Jika yang melakukan update bukan Super Admin, dilarang menaikkan role menjadi Admin atau Super Admin
-      if (admin.role !== 'super_admin' && (role === 'admin' || role === 'super_admin')) {
+      // Jika bukan Super Admin, dilarang menaikkan atau mengubah role Admin / Super Admin
+      if (
+        admin.role !== 'super_admin' &&
+        role !== existingUser.role &&
+        (role === 'admin' || role === 'super_admin' || existingUser.role === 'admin' || existingUser.role === 'super_admin')
+      ) {
         return NextResponse.json(
-          { success: false, message: 'Akses ditolak. Hanya Super Admin yang berhak memberikan role Admin atau Super Admin.' },
+          { success: false, message: 'Akses ditolak. Hanya Super Admin yang berhak mengubah role Admin atau Super Admin.' },
           { status: 403 }
         );
       }
@@ -211,8 +272,15 @@ export async function PUT(
       const portalKey = normalizePortalKey(menuAccessUpdate?.portal);
       const currentAllowed = sanitizeAllowedMenus(existingUser.allowedMenus) || {};
 
-      if (menuAccessUpdate?.menus === null) {
+      if (menuAccessUpdate?.config === null || menuAccessUpdate?.menus === null) {
         delete currentAllowed[portalKey];
+      } else if (menuAccessUpdate?.config !== undefined && typeof menuAccessUpdate.config === 'object') {
+        const sanitized = sanitizeAllowedMenus({ [portalKey]: menuAccessUpdate.config });
+        if (sanitized && sanitized[portalKey] !== undefined) {
+          currentAllowed[portalKey] = sanitized[portalKey];
+        } else {
+          delete currentAllowed[portalKey];
+        }
       } else if (Array.isArray(menuAccessUpdate?.menus)) {
         const sanitized = sanitizeAllowedMenus({ [portalKey]: menuAccessUpdate.menus });
         currentAllowed[portalKey] = sanitized?.[portalKey] || [];
@@ -255,10 +323,22 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const admin = getAdminSession(req);
+    const rawSession = getAdminSession(req);
+    const admin = await resolveActorWithDb(rawSession);
     if (!admin) {
       return NextResponse.json(
         { success: false, message: 'Akses ditolak. Hanya Admin yang dapat menghapus pengguna.' },
+        { status: 403 }
+      );
+    }
+
+    const canEditAnyUserMgmt =
+      admin.role === 'super_admin' ||
+      ALL_PORTALS.some((p) => canEditMenu(admin, p, 'user_management'));
+
+    if (!canEditAnyUserMgmt) {
+      return NextResponse.json(
+        { success: false, message: 'Akses ditolak. Akun Anda dalam mode View Only pada Manajemen User.' },
         { status: 403 }
       );
     }

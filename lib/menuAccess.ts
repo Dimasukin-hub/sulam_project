@@ -1,8 +1,25 @@
 import { getGorongGorongRoute, getLabitaRoute, getSulamRoute } from './portalRoutes';
 
 export type PortalKey = 'labita' | 'gorong_gorong' | 'sulam';
+export type MenuAccessLevel = 'edit' | 'view';
 
-export type AllowedMenusMap = Partial<Record<PortalKey, string[]>>;
+export interface PortalMenuPermissions {
+  /** Exception on Manajemen User: allow editing Admin / Super Admin account details (not menu access). */
+  canEditAdminAccounts?: boolean;
+  /** Exception on Form Input / Forms: allow editing history transactions. */
+  canEditTransactions?: boolean;
+  /** Exception on Form Input / Forms: allow deleting history transactions. */
+  canDeleteTransactions?: boolean;
+}
+
+export interface PortalAccessConfig {
+  menus: string[];
+  levels?: Record<string, MenuAccessLevel>;
+  permissions?: PortalMenuPermissions;
+}
+
+export type PortalAccessEntry = string[] | PortalAccessConfig;
+export type AllowedMenusMap = Partial<Record<PortalKey, PortalAccessEntry>>;
 
 export interface PortalMenuOption {
   id: string;
@@ -48,6 +65,60 @@ export function normalizeMenuId(portal: PortalKey, menuId: string): string {
   return menuId;
 }
 
+export function extractPortalConfig(
+  entry: PortalAccessEntry | unknown,
+  portal: PortalKey
+): PortalAccessConfig | null {
+  if (!entry) return null;
+  const validIds = new Set(PORTAL_MENUS[portal].map((m) => m.id));
+
+  const cleanMenus = (rawMenus: unknown[]): string[] =>
+    Array.from(
+      new Set(
+        rawMenus
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => normalizeMenuId(portal, item))
+          .filter((item) => validIds.has(item))
+      )
+    );
+
+  if (Array.isArray(entry)) {
+    return { menus: cleanMenus(entry) };
+  }
+
+  if (typeof entry === 'object' && entry !== null) {
+    const obj = entry as Record<string, unknown>;
+    if (!Array.isArray(obj.menus)) return null;
+    const menus = cleanMenus(obj.menus);
+    const menuSet = new Set(menus);
+
+    const levels: Record<string, MenuAccessLevel> = {};
+    if (obj.levels && typeof obj.levels === 'object' && !Array.isArray(obj.levels)) {
+      for (const [k, v] of Object.entries(obj.levels as Record<string, unknown>)) {
+        const normKey = normalizeMenuId(portal, k);
+        if (menuSet.has(normKey) && (v === 'edit' || v === 'view')) {
+          levels[normKey] = v;
+        }
+      }
+    }
+
+    const permissions: PortalMenuPermissions = {};
+    if (obj.permissions && typeof obj.permissions === 'object' && !Array.isArray(obj.permissions)) {
+      const p = obj.permissions as Record<string, unknown>;
+      if (typeof p.canEditAdminAccounts === 'boolean') permissions.canEditAdminAccounts = p.canEditAdminAccounts;
+      if (typeof p.canEditTransactions === 'boolean') permissions.canEditTransactions = p.canEditTransactions;
+      if (typeof p.canDeleteTransactions === 'boolean') permissions.canDeleteTransactions = p.canDeleteTransactions;
+    }
+
+    const res: PortalAccessConfig = { menus };
+    if (Object.keys(levels).length > 0) res.levels = levels;
+    if (Object.keys(permissions).length > 0) res.permissions = permissions;
+    return res;
+  }
+
+  return null;
+}
+
 export function sanitizeAllowedMenus(raw: unknown): AllowedMenusMap | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const input = raw as Record<string, unknown>;
@@ -55,17 +126,15 @@ export function sanitizeAllowedMenus(raw: unknown): AllowedMenusMap | null {
   const portals: PortalKey[] = ['labita', 'gorong_gorong', 'sulam'];
 
   for (const portal of portals) {
-    if (Array.isArray(input[portal])) {
-      const validIds = new Set(PORTAL_MENUS[portal].map((m) => m.id));
-      const uniqueValid = Array.from(
-        new Set(
-          (input[portal] as unknown[])
-            .filter((item): item is string => typeof item === 'string')
-            .map((item) => normalizeMenuId(portal, item))
-            .filter((item) => validIds.has(item))
-        )
-      );
-      cleaned[portal] = uniqueValid;
+    if (input[portal] !== undefined) {
+      const cfg = extractPortalConfig(input[portal], portal);
+      if (cfg) {
+        if (!cfg.levels && !cfg.permissions) {
+          cleaned[portal] = cfg.menus;
+        } else {
+          cleaned[portal] = cfg;
+        }
+      }
     }
   }
 
@@ -117,11 +186,83 @@ export function getDefaultMenusForRole(role: string | null | undefined, portal: 
   return [];
 }
 
+export function getDefaultMenuLevelForRole(
+  role: string | null | undefined,
+  portal: PortalKey,
+  menuId: string
+): MenuAccessLevel {
+  const r = (role || '').toLowerCase();
+  const norm = normalizeMenuId(portal, menuId);
+  if (r === 'super_admin' || r === 'admin') return 'edit';
+
+  if (portal === 'gorong_gorong') {
+    if (['kepala_bagian_fe', 'manajer_fe', 'manajer_fm', 'manajer_osd'].includes(r)) {
+      return 'view';
+    }
+    if (r === 'kepala_wilayah') {
+      return norm === 'form_input' ? 'edit' : 'view';
+    }
+    if (['user_fe', 'user_wilayah', 'user'].includes(r)) {
+      return norm === 'form_input' ? 'edit' : 'view';
+    }
+    return 'view';
+  }
+
+  if (portal === 'sulam') {
+    if (r === 'user_wilayah' || r === 'user') {
+      return norm === 'form_order_sulam' || norm === 'form_realisasi_sulam' ? 'edit' : 'view';
+    }
+    if (r === 'user_planting') {
+      return norm === 'form_order_sulam' || norm === 'form_drop_sulam' ? 'edit' : 'view';
+    }
+    if (r === 'kepala_wilayah') {
+      return norm.startsWith('form_') ? 'edit' : 'view';
+    }
+    return 'view';
+  }
+
+  // labita
+  return 'view';
+}
+
+export function getDefaultPortalPermissions(
+  role: string | null | undefined,
+  portal: PortalKey
+): Required<PortalMenuPermissions> {
+  const r = (role || '').toLowerCase();
+  const canEditAdminAccounts = r === 'super_admin';
+  const isAdm = r === 'super_admin' || r === 'admin';
+
+  if (portal === 'gorong_gorong') {
+    return {
+      canEditAdminAccounts,
+      canEditTransactions: isAdm,
+      canDeleteTransactions: isAdm || r === 'kepala_wilayah',
+    };
+  }
+
+  if (portal === 'sulam') {
+    const canEditForm = isAdm || r !== 'user_planting';
+    return {
+      canEditAdminAccounts,
+      canEditTransactions: canEditForm,
+      canDeleteTransactions: canEditForm,
+    };
+  }
+
+  // labita
+  return {
+    canEditAdminAccounts,
+    canEditTransactions: isAdm,
+    canDeleteTransactions: isAdm,
+  };
+}
+
 export function hasCustomMenuOverride(
   user: { allowedMenus?: AllowedMenusMap | null } | null | undefined,
   portal: PortalKey
 ): boolean {
-  return Boolean(user?.allowedMenus && Array.isArray(user.allowedMenus[portal]));
+  return Boolean(user?.allowedMenus && extractPortalConfig(user.allowedMenus[portal], portal));
 }
 
 export function getEffectiveMenusForPortal(
@@ -129,11 +270,79 @@ export function getEffectiveMenusForPortal(
   portal: PortalKey
 ): string[] {
   if (!user) return [];
-  if (user.allowedMenus && Array.isArray(user.allowedMenus[portal])) {
-    const validIds = new Set(PORTAL_MENUS[portal].map((m) => m.id));
-    return user.allowedMenus[portal]!.filter((id) => validIds.has(id));
+  const cfg = user.allowedMenus ? extractPortalConfig(user.allowedMenus[portal], portal) : null;
+  if (cfg) {
+    return cfg.menus;
   }
   return getDefaultMenusForRole(user.role, portal);
+}
+
+export function getEffectiveMenuLevelsForPortal(
+  user: { role?: string | null; allowedMenus?: AllowedMenusMap | null } | null | undefined,
+  portal: PortalKey
+): Record<string, MenuAccessLevel> {
+  if (!user) return {};
+  const menus = getEffectiveMenusForPortal(user, portal);
+  const cfg = user.allowedMenus ? extractPortalConfig(user.allowedMenus[portal], portal) : null;
+  const levels: Record<string, MenuAccessLevel> = {};
+  for (const menuId of menus) {
+    const customLevel = cfg?.levels?.[menuId];
+    levels[menuId] = customLevel === 'edit' || customLevel === 'view'
+      ? customLevel
+      : getDefaultMenuLevelForRole(user.role, portal, menuId);
+  }
+  return levels;
+}
+
+export function getMenuAccessLevel(
+  user: { role?: string | null; allowedMenus?: AllowedMenusMap | null } | null | undefined,
+  portal: PortalKey,
+  menuId: string
+): MenuAccessLevel | null {
+  if (!user) return null;
+  const normalized = normalizeMenuId(portal, menuId);
+  const effectiveMenus = getEffectiveMenusForPortal(user, portal);
+  if (!effectiveMenus.includes(normalized)) return null;
+  const cfg = user.allowedMenus ? extractPortalConfig(user.allowedMenus[portal], portal) : null;
+  const custom = cfg?.levels?.[normalized];
+  if (custom === 'edit' || custom === 'view') return custom;
+  return getDefaultMenuLevelForRole(user.role, portal, normalized);
+}
+
+export function canEditMenu(
+  user: { role?: string | null; allowedMenus?: AllowedMenusMap | null } | null | undefined,
+  portal: PortalKey,
+  menuId: string
+): boolean {
+  return getMenuAccessLevel(user, portal, menuId) === 'edit';
+}
+
+export function isMenuViewOnly(
+  user: { role?: string | null; allowedMenus?: AllowedMenusMap | null } | null | undefined,
+  portal: PortalKey,
+  menuId: string
+): boolean {
+  return getMenuAccessLevel(user, portal, menuId) === 'view';
+}
+
+export function getEffectivePortalPermissions(
+  user: { role?: string | null; allowedMenus?: AllowedMenusMap | null } | null | undefined,
+  portal: PortalKey
+): Required<PortalMenuPermissions> {
+  if (!user) {
+    return { canEditAdminAccounts: false, canEditTransactions: false, canDeleteTransactions: false };
+  }
+  const defaults = getDefaultPortalPermissions(user.role, portal);
+  const cfg = user.allowedMenus ? extractPortalConfig(user.allowedMenus[portal], portal) : null;
+  const custom = cfg?.permissions || {};
+  return {
+    canEditAdminAccounts:
+      typeof custom.canEditAdminAccounts === 'boolean' ? custom.canEditAdminAccounts : defaults.canEditAdminAccounts,
+    canEditTransactions:
+      typeof custom.canEditTransactions === 'boolean' ? custom.canEditTransactions : defaults.canEditTransactions,
+    canDeleteTransactions:
+      typeof custom.canDeleteTransactions === 'boolean' ? custom.canDeleteTransactions : defaults.canDeleteTransactions,
+  };
 }
 
 export function hasMenuAccess(
@@ -182,3 +391,29 @@ export function arraysHaveSameMembers(a: string[], b: string[]): boolean {
   return true;
 }
 
+export function portalConfigEqualsDefaults(
+  role: string | null | undefined,
+  portal: PortalKey,
+  menus: string[],
+  levels: Record<string, MenuAccessLevel>,
+  permissions: PortalMenuPermissions
+): boolean {
+  const defaultMenus = getDefaultMenusForRole(role, portal);
+  if (!arraysHaveSameMembers(menus, defaultMenus)) return false;
+
+  for (const m of menus) {
+    const defLevel = getDefaultMenuLevelForRole(role, portal, m);
+    if ((levels[m] || defLevel) !== defLevel) return false;
+  }
+
+  const defPerms = getDefaultPortalPermissions(role, portal);
+  const effEditAdmin = permissions.canEditAdminAccounts ?? defPerms.canEditAdminAccounts;
+  const effEditTrx = permissions.canEditTransactions ?? defPerms.canEditTransactions;
+  const effDelTrx = permissions.canDeleteTransactions ?? defPerms.canDeleteTransactions;
+
+  return (
+    effEditAdmin === defPerms.canEditAdminAccounts &&
+    effEditTrx === defPerms.canEditTransactions &&
+    effDelTrx === defPerms.canDeleteTransactions
+  );
+}

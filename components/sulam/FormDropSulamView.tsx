@@ -36,7 +36,13 @@ interface MasterLokasiItem {
 }
 
 export default function FormDropSulamView() {
-  const { user } = useAuth();
+  const { user, canEditMenuAccess, isMenuViewOnlyAccess, getPortalPermissions } = useAuth();
+  const canEditDropForm = canEditMenuAccess('sulam', 'form_drop_sulam');
+  const isDropViewOnly = isMenuViewOnlyAccess('sulam', 'form_drop_sulam');
+  const sulamPerms = getPortalPermissions('sulam');
+  const canEditDrop = !isDropViewOnly && canEditDropForm && sulamPerms.canEditTransactions;
+  const canDeleteDrop = !isDropViewOnly && canEditDropForm && sulamPerms.canDeleteTransactions;
+  const canShowActionCol = canEditDrop || canDeleteDrop;
 
   // Form states
   const [lokasiList, setLokasiList] = useState<MasterLokasiItem[]>([]);
@@ -190,6 +196,10 @@ export default function FormDropSulamView() {
   // Submit Handler
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (isDropViewOnly || !canEditDropForm) {
+      setFormMessage({ type: 'error', text: 'Mode View Only: Anda tidak memiliki izin menyimpan Form Drop Sulam.' });
+      return;
+    }
     if (!selectedLokasi) {
       setFormMessage({ type: 'error', text: 'Lokasi wajib dipilih!' });
       return;
@@ -392,6 +402,12 @@ export default function FormDropSulamView() {
           <Layers className="w-4 h-4 text-emerald-600" />
           <span>Input Data Drop Bibit Sulam</span>
         </h2>
+
+        {isDropViewOnly && (
+          <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300/70 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 text-xs font-semibold">
+            Mode View Only — Anda hanya dapat melihat riwayat drop bibit sulam dan tidak dapat menginput atau mengubah data.
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {/* 1. KOTAK LOKASI (INPUT ALA GORONG-GORONG) */}
@@ -647,8 +663,8 @@ export default function FormDropSulamView() {
         <div className="flex justify-end pt-2">
           <button
             type="submit"
-            disabled={isSubmitting}
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-extrabold text-xs transition-all shadow-md cursor-pointer hover:shadow-lg hover:-translate-y-0.5"
+            disabled={isDropViewOnly || !canEditDropForm || isSubmitting}
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold text-xs transition-all shadow-md cursor-pointer hover:shadow-lg hover:-translate-y-0.5"
           >
             {isSubmitting ? (
               <>
@@ -689,20 +705,20 @@ export default function FormDropSulamView() {
                 <th className="py-2.5 px-3 text-center">Fuso (Rit)</th>
                 <th className="py-2.5 px-3 text-center">Total (Rit)</th>
                 <th className="py-2.5 px-3 text-center">Kelas Bibit</th>
-                <th className="py-2.5 px-3 text-center w-36">Aksi</th>
+                {canShowActionCol && <th className="py-2.5 px-3 text-center w-36">Aksi</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {isHistoryLoading ? (
                 <tr>
-                  <td colSpan={9} className="py-8 text-center text-slate-400">
+                  <td colSpan={canShowActionCol ? 9 : 8} className="py-8 text-center text-slate-400">
                     <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-emerald-600" />
                     <span>Memuat riwayat transaksi drop...</span>
                   </td>
                 </tr>
               ) : dropHistory.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-8 text-center text-slate-400">
+                  <td colSpan={canShowActionCol ? 9 : 8} className="py-8 text-center text-slate-400">
                     Belum ada riwayat drop sulam yang tersimpan.
                   </td>
                 </tr>
@@ -721,28 +737,34 @@ export default function FormDropSulamView() {
                       {Number(item.cd || 0) + Number(item.fuso || 0)}
                     </td>
                     <td className="py-2.5 px-3 text-center font-medium text-slate-700 dark:text-slate-300">{item.kelasBibit || '-'}</td>
-                    <td className="py-2.5 px-3 text-center">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(item)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 font-bold text-[11px] transition-colors cursor-pointer"
-                          title="Edit Drop Sulam"
-                        >
-                          <Pencil className="w-3 h-3" />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeletingItem(item)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 font-bold text-[11px] transition-colors cursor-pointer"
-                          title="Hapus Drop Sulam"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                          <span>Hapus</span>
-                        </button>
-                      </div>
-                    </td>
+                    {canShowActionCol && (
+                      <td className="py-2.5 px-3 text-center">
+                        <div className="inline-flex items-center gap-1.5">
+                          {canEditDrop && (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(item)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 font-bold text-[11px] transition-colors cursor-pointer"
+                              title="Edit Drop Sulam"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                          )}
+                          {canDeleteDrop && (
+                            <button
+                              type="button"
+                              onClick={() => setDeletingItem(item)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 font-bold text-[11px] transition-colors cursor-pointer"
+                              title="Hapus Drop Sulam"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Hapus</span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}

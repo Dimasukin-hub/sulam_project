@@ -27,13 +27,21 @@ import {
 import { useAuth, getRoleDisplayName, UserRole } from '@/components/AuthProvider';
 import {
   AllowedMenusMap,
+  MenuAccessLevel,
   PORTAL_MENUS,
+  PortalAccessConfig,
   PortalKey,
+  PortalMenuPermissions,
   normalizePortalKey,
   getDefaultMenusForRole,
+  getDefaultMenuLevelForRole,
+  getDefaultPortalPermissions,
   getEffectiveMenusForPortal,
+  getEffectiveMenuLevelsForPortal,
+  getEffectivePortalPermissions,
   hasCustomMenuOverride,
   arraysHaveSameMembers,
+  portalConfigEqualsDefaults,
 } from '@/lib/menuAccess';
 
 export interface UserItem {
@@ -92,10 +100,21 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
     return true;
   });
 
-  const { user: currentUser, isSuperAdmin, setUserDirectly } = useAuth();
+  const {
+    user: currentUser,
+    isSuperAdmin,
+    canEditMenuAccess,
+    isMenuViewOnlyAccess,
+    getPortalPermissions,
+    setUserDirectly,
+  } = useAuth();
   const currentPortalKey: PortalKey = portal ? normalizePortalKey(portal) : normalizePortalKey(pathname);
   const currentPortalLabel = currentPortalKey === 'labita' ? 'Labita' : currentPortalKey === 'sulam' ? 'Sulam' : 'Gorong-Gorong';
   const portalMenuOptions = PORTAL_MENUS[currentPortalKey];
+  const canEditUserMgmt = isSuperAdmin || canEditMenuAccess(currentPortalKey, 'user_management');
+  const isUserMgmtViewOnly = !isSuperAdmin && isMenuViewOnlyAccess(currentPortalKey, 'user_management');
+  const canManageAdminAccounts =
+    isSuperAdmin || (canEditUserMgmt && getPortalPermissions(currentPortalKey).canEditAdminAccounts);
   const [users, setUsers] = useState<UserItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -143,6 +162,8 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
     wilayah: string;
     newPassword: string;
     selectedMenus: string[];
+    menuLevels: Record<string, MenuAccessLevel>;
+    portalPermissions: Required<PortalMenuPermissions>;
     menuResetToDefault: boolean;
   }>({
     name: '',
@@ -151,6 +172,8 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
     wilayah: '',
     newPassword: '',
     selectedMenus: [],
+    menuLevels: {},
+    portalPermissions: { canEditAdminAccounts: false, canEditTransactions: false, canDeleteTransactions: false },
     menuResetToDefault: false,
   });
   const [isMenuDropdownOpen, setIsMenuDropdownOpen] = useState<boolean>(false);
@@ -305,13 +328,19 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
 
   // Open Edit Modal
   const openEditModal = (target: UserItem) => {
-    if (!isSuperAdmin && (target.role === 'admin' || target.role === 'super_admin')) {
-      showToast('error', 'Hanya Super Admin yang berhak mengubah akun Admin atau Super Admin.');
+    if (!canEditUserMgmt) {
+      showToast('error', 'Mode View Only: Anda tidak memiliki izin mengedit pengguna.');
+      return;
+    }
+    if (!canManageAdminAccounts && (target.role === 'admin' || target.role === 'super_admin')) {
+      showToast('error', 'Hanya Super Admin atau akun berizin khusus yang berhak mengubah akun Admin atau Super Admin.');
       return;
     }
     const isFieldRole = ['kepala_wilayah', 'user_wilayah', 'user', 'user_fe'].includes(target.role);
     const initialWil = target.wilayah || (isFieldRole ? detectWilayahFromUsernameOrName(target.username, target.name) : null) || '';
     const initialMenus = getEffectiveMenusForPortal(target, currentPortalKey);
+    const initialLevels = getEffectiveMenuLevelsForPortal(target, currentPortalKey);
+    const initialPermissions = getEffectivePortalPermissions(target, currentPortalKey);
     setEditingUser(target);
     setEditForm({
       name: target.name,
@@ -320,6 +349,8 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
       wilayah: isFieldRole ? initialWil : '',
       newPassword: '',
       selectedMenus: initialMenus,
+      menuLevels: initialLevels,
+      portalPermissions: initialPermissions,
       menuResetToDefault: false,
     });
     setIsMenuDropdownOpen(false);
@@ -334,13 +365,22 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
     if (!editingUser) return;
     setEditError(null);
 
-    if (!isSuperAdmin && (editingUser.role === 'admin' || editingUser.role === 'super_admin')) {
-      setEditError('Hanya Super Admin yang berhak mengubah akun Admin atau Super Admin.');
+    if (!canEditUserMgmt) {
+      setEditError('Mode View Only: Anda tidak memiliki izin mengubah data pengguna.');
       return;
     }
 
-    if (!isSuperAdmin && (editForm.role === 'admin' || editForm.role === 'super_admin')) {
-      setEditError('Hanya Super Admin yang berhak memberikan role Admin atau Super Admin.');
+    if (!canManageAdminAccounts && (editingUser.role === 'admin' || editingUser.role === 'super_admin')) {
+      setEditError('Hanya Super Admin atau akun berizin khusus yang berhak mengubah akun Admin atau Super Admin.');
+      return;
+    }
+
+    if (
+      !isSuperAdmin &&
+      editForm.role !== editingUser.role &&
+      (editForm.role === 'admin' || editForm.role === 'super_admin' || editingUser.role === 'admin' || editingUser.role === 'super_admin')
+    ) {
+      setEditError('Hanya Super Admin yang berhak mengubah role Admin atau Super Admin.');
       return;
     }
 
@@ -352,15 +392,32 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
     try {
       setIsSubmittingEdit(true);
       const isFieldRole = ['kepala_wilayah', 'user_wilayah', 'user', 'user_fe'].includes(editForm.role);
-      const roleDefaults = getDefaultMenusForRole(editForm.role, currentPortalKey);
       const hadOverride = hasCustomMenuOverride(editingUser, currentPortalKey);
 
-      let menuAccessUpdate: { portal: PortalKey; menus: string[] | null } | undefined;
+      const normalizedLevels: Record<string, MenuAccessLevel> = {};
+      for (const menuId of editForm.selectedMenus) {
+        normalizedLevels[menuId] =
+          editForm.menuLevels[menuId] || getDefaultMenuLevelForRole(editForm.role, currentPortalKey, menuId);
+      }
+      const nextConfig: PortalAccessConfig = {
+        menus: editForm.selectedMenus,
+        levels: normalizedLevels,
+        permissions: editForm.portalPermissions,
+      };
+      const matchesDefault = portalConfigEqualsDefaults(
+        editForm.role,
+        currentPortalKey,
+        editForm.selectedMenus,
+        normalizedLevels,
+        editForm.portalPermissions
+      );
+
+      let menuAccessUpdate: { portal: PortalKey; config: PortalAccessConfig | null } | undefined;
       if (isSuperAdmin) {
-        if (editForm.menuResetToDefault) {
-          menuAccessUpdate = { portal: currentPortalKey, menus: null };
-        } else if (hadOverride || !arraysHaveSameMembers(editForm.selectedMenus, roleDefaults)) {
-          menuAccessUpdate = { portal: currentPortalKey, menus: editForm.selectedMenus };
+        if (editForm.menuResetToDefault || (hadOverride && matchesDefault)) {
+          menuAccessUpdate = { portal: currentPortalKey, config: null };
+        } else if (hadOverride || !matchesDefault) {
+          menuAccessUpdate = { portal: currentPortalKey, config: nextConfig };
         }
       }
 
@@ -555,26 +612,33 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setAddForm({
-              username: '',
-              name: '',
-              password: '',
-              confirmPassword: '',
-              role: '',
-              wilayah: '',
-            });
-            setAddError(null);
-            setShowAddPassword(false);
-            setIsAddModalOpen(true);
-          }}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-98 text-white text-xs sm:text-sm font-semibold shadow-xs hover:shadow-sm transition-all cursor-pointer shrink-0"
-        >
-          <UserPlus className="w-4 h-4" />
-          <span>Tambah Pengguna Baru</span>
-        </button>
+        {canEditUserMgmt ? (
+          <button
+            type="button"
+            onClick={() => {
+              setAddForm({
+                username: '',
+                name: '',
+                password: '',
+                confirmPassword: '',
+                role: '',
+                wilayah: '',
+              });
+              setAddError(null);
+              setShowAddPassword(false);
+              setIsAddModalOpen(true);
+            }}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-98 text-white text-xs sm:text-sm font-semibold shadow-xs hover:shadow-sm transition-all cursor-pointer shrink-0"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Tambah Pengguna Baru</span>
+          </button>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-300 text-xs font-bold shrink-0">
+            <Eye className="w-3.5 h-3.5" />
+            <span>Mode View Only</span>
+          </span>
+        )}
       </div>
 
       {/* KPI Summary Cards - Terpisah Per Role agar Jelas Jumlah Akun Masing-Masing */}
@@ -821,7 +885,8 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
                   const isCurrent = currentUser?.id === item.id || 
                     (!!currentUser?.email && currentUser.email.toLowerCase() === item.username.toLowerCase());
                   const isProtectedAdminAccount = item.role === 'admin' || item.role === 'super_admin';
-                  const isLockedForAdmin = !isSuperAdmin && isProtectedAdminAccount;
+                  const canEditThisRow = canEditUserMgmt && (!isProtectedAdminAccount || canManageAdminAccounts);
+                  const canDeleteThisRow = canEditUserMgmt && (!isProtectedAdminAccount || isSuperAdmin);
 
                   return (
                     <tr
@@ -907,14 +972,16 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
                           <button
                             type="button"
                             onClick={() => openEditModal(item)}
-                            disabled={isLockedForAdmin}
+                            disabled={!canEditThisRow}
                             title={
-                              isLockedForAdmin
-                                ? 'Hanya Super Admin yang berhak mengubah akun Admin/Super Admin'
+                              !canEditUserMgmt
+                                ? 'Mode View Only'
+                                : !canEditThisRow
+                                ? 'Hanya Super Admin atau akun berizin khusus yang berhak mengubah akun Admin/Super Admin'
                                 : 'Edit User / Reset Password'
                             }
                             className={`p-1.5 rounded-lg border transition-colors ${
-                              isLockedForAdmin
+                              !canEditThisRow
                                 ? 'opacity-30 border-slate-200 dark:border-slate-800 text-slate-400 cursor-not-allowed'
                                 : 'border-slate-200 dark:border-slate-700 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 text-slate-500 dark:text-slate-400 cursor-pointer'
                             }`}
@@ -926,16 +993,18 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
                           <button
                             type="button"
                             onClick={() => setDeletingUser(item)}
-                            disabled={isCurrent || isLockedForAdmin}
+                            disabled={isCurrent || !canDeleteThisRow}
                             title={
                               isCurrent
                                 ? 'Tidak bisa menghapus akun Anda sendiri yang sedang aktif'
-                                : isLockedForAdmin
+                                : !canEditUserMgmt
+                                ? 'Mode View Only'
+                                : !canDeleteThisRow
                                 ? 'Hanya Super Admin yang berhak menghapus akun Admin/Super Admin'
                                 : 'Hapus Pengguna'
                             }
                             className={`p-1.5 rounded-lg border transition-colors ${
-                              isCurrent || isLockedForAdmin
+                              isCurrent || !canDeleteThisRow
                                 ? 'opacity-30 border-slate-200 dark:border-slate-800 text-slate-400 cursor-not-allowed'
                                 : 'border-slate-200 dark:border-slate-700 hover:bg-rose-50 dark:hover:bg-rose-950/60 hover:text-rose-600 dark:hover:text-rose-400 text-slate-500 dark:text-slate-400 cursor-pointer'
                             }`}
@@ -955,10 +1024,10 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
 
       {/* ================= MODAL: TAMBAH USER BARU ================= */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-2.5 sm:p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md max-h-[94vh] flex flex-col overflow-hidden shadow-2xl animate-in zoom-in-95 duration-150">
             {/* Modal Header */}
-            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40">
+            <div className="shrink-0 px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40">
               <div className="flex items-center gap-2 text-slate-900 dark:text-white font-bold text-sm">
                 <UserPlus className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                 <span>Tambah Pengguna Baru</span>
@@ -973,17 +1042,18 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
             </div>
 
             {/* Modal Form */}
-            <form onSubmit={handleAddSubmit} autoComplete="off" className="p-6 space-y-4">
-              {addError && (
-                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
-                  <span>{addError}</span>
-                </div>
-              )}
+            <form onSubmit={handleAddSubmit} autoComplete="off" className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div className="flex-1 overflow-y-auto px-5 py-3.5 space-y-2.5">
+                {addError && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
+                    <span>{addError}</span>
+                  </div>
+                )}
 
               {/* Username Input */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <div className="space-y-1">
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                   Username <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
@@ -994,14 +1064,14 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
                     autoComplete="off"
                     value={addForm.username}
                     onChange={(e) => setAddForm({ ...addForm, username: e.target.value.toLowerCase().replace(/\s/g, '') })}
-                    className="w-full pl-8 pr-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+                    className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
                   />
                 </div>
               </div>
 
               {/* Nama Lengkap */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <div className="space-y-1">
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                   Nama Lengkap
                 </label>
                 <input
@@ -1009,13 +1079,13 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
                   autoComplete="off"
                   value={addForm.name}
                   onChange={(e) => setAddForm({ ...addForm, name: e.target.value })}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+                  className="w-full px-3 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
                 />
               </div>
 
               {/* Password */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <div className="space-y-1">
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                   Password <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
@@ -1026,7 +1096,7 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
                     value={addForm.password}
                     onChange={(e) => setAddForm({ ...addForm, password: e.target.value })}
                     placeholder="Minimal 8 karakter"
-                    className="w-full pl-3 pr-9 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+                    className="w-full pl-3 pr-9 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
                   />
                   <button
                     type="button"
@@ -1039,8 +1109,8 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
               </div>
 
               {/* Konfirmasi Password */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <div className="space-y-1">
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                   Ulangi Password <span className="text-rose-500">*</span>
                 </label>
                 <input
@@ -1050,16 +1120,16 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
                   value={addForm.confirmPassword}
                   onChange={(e) => setAddForm({ ...addForm, confirmPassword: e.target.value })}
                   placeholder="Ketik ulang password"
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+                  className="w-full px-3 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
                 />
               </div>
 
-              {/* Role Selection (Dipindah ke paling bawah) */}
-              <div className="space-y-1.5 pt-1">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              {/* Role Selection */}
+              <div className="space-y-1 pt-0.5">
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                   Hak Akses (Role) <span className="text-rose-500">*</span>
                 </label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5">
                   {assignableRoles.filter((r) => !r.requireSuperAdmin || isSuperAdmin).map((r) => {
                     const isSelected = addForm.role === r.role;
                     return (
@@ -1067,7 +1137,7 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
                         key={r.role}
                         type="button"
                         onClick={() => setAddForm({ ...addForm, role: r.role })}
-                        className={`py-2 px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-start gap-2 cursor-pointer transition-all text-left ${
+                        className={`py-1.5 px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-start gap-2 cursor-pointer transition-all text-left ${
                           isSelected
                             ? 'border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 ring-1 ring-indigo-500/40 font-bold'
                             : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400'
@@ -1083,14 +1153,14 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
 
               {/* Wilayah Tugas (Untuk Kepala Wilayah, Mandor Wilayah & Verifikator FE) */}
               {['kepala_wilayah', 'user_wilayah', 'user', 'user_fe'].includes(addForm.role) && (
-                <div className="space-y-1.5 pt-1">
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <div className="space-y-1 pt-0.5">
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                     Wilayah Tugas
                   </label>
                   <select
                     value={addForm.wilayah}
                     onChange={(e) => setAddForm({ ...addForm, wilayah: e.target.value })}
-                    className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+                    className="w-full px-3 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
                   >
                     {WILAYAH_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -1100,21 +1170,22 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
                   </select>
                 </div>
               )}
+              </div>
 
               {/* Modal Actions */}
-              <div className="pt-2 flex items-center justify-end gap-2">
+              <div className="shrink-0 px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(false)}
                   disabled={isSubmittingAdd}
-                  className="px-4 py-2 text-xs font-semibold rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  className="px-4 py-1.5 text-xs font-semibold rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmittingAdd}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-2 px-4 py-1.5 text-xs font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-all cursor-pointer disabled:opacity-50"
                 >
                   {isSubmittingAdd && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>Simpan</span>
@@ -1127,10 +1198,10 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
 
       {/* ================= MODAL: EDIT USER / RESET PASSWORD ================= */}
       {editingUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-2.5 sm:p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md max-h-[94vh] flex flex-col overflow-hidden shadow-2xl animate-in zoom-in-95 duration-150">
             {/* Modal Header */}
-            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40">
+            <div className="shrink-0 px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40">
               <div className="flex items-center gap-2 text-slate-900 dark:text-white font-bold text-sm">
                 <Edit2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                 <span>Edit Pengguna</span>
@@ -1145,17 +1216,18 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
             </div>
 
             {/* Modal Form */}
-            <form onSubmit={handleEditSubmit} autoComplete="off" className="p-6 space-y-4">
-              {editError && (
-                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
-                  <span>{editError}</span>
-                </div>
-              )}
+            <form onSubmit={handleEditSubmit} autoComplete="off" className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div className="flex-1 overflow-y-auto px-5 py-3.5 space-y-2.5">
+                {editError && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
+                    <span>{editError}</span>
+                  </div>
+                )}
 
               {/* Username Input */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <div className="space-y-1">
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                   Username
                 </label>
                 <div className="relative">
@@ -1166,14 +1238,14 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
                     autoComplete="off"
                     value={editForm.username}
                     onChange={(e) => setEditForm({ ...editForm, username: e.target.value.toLowerCase().replace(/\s/g, '') })}
-                    className="w-full pl-8 pr-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+                    className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
                   />
                 </div>
               </div>
 
               {/* Nama Lengkap */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <div className="space-y-1">
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                   Nama Lengkap
                 </label>
                 <input
@@ -1182,13 +1254,13 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
                   autoComplete="off"
                   value={editForm.name}
                   onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+                  className="w-full px-3 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
                 />
               </div>
 
               {/* Password Saat Ini (Khusus Super Admin) */}
               {isSuperAdmin && editingUser?.password && (
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/60 dark:border-indigo-800/60 text-xs">
+                <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/60 dark:border-indigo-800/60 text-xs">
                   <div>
                     <span className="text-slate-500 dark:text-slate-400 font-medium">Password Saat Ini: </span>
                     <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300 ml-1">
@@ -1207,8 +1279,8 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
               )}
 
               {/* Reset Password Field */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <div className="space-y-1">
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                   Reset Password Baru
                 </label>
                 <div className="relative">
@@ -1218,7 +1290,7 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
                     value={editForm.newPassword}
                     onChange={(e) => setEditForm({ ...editForm, newPassword: e.target.value })}
                     placeholder="Minimal 8 karakter"
-                    className="w-full pl-3 pr-9 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+                    className="w-full pl-3 pr-9 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
                   />
                   <button
                     type="button"
@@ -1230,58 +1302,79 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
                 </div>
               </div>
 
-              {/* Role Selection (Dipindah ke paling bawah) */}
-              <div className="space-y-1.5 pt-1">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              {/* Role Selection */}
+              <div className="space-y-1 pt-0.5">
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                   Hak Akses (Role)
                 </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {assignableRoles.filter((r) => !r.requireSuperAdmin || isSuperAdmin).map((r) => {
-                    const isSelected = editForm.role === r.role;
-                    return (
-                      <button
-                        key={r.role}
-                        type="button"
-                        onClick={() => {
-                          const nextRole = r.role;
-                          const wasDefaultUnchanged =
-                            !hasCustomMenuOverride(editingUser, currentPortalKey) &&
-                            arraysHaveSameMembers(
-                              editForm.selectedMenus,
-                              getDefaultMenusForRole(editForm.role, currentPortalKey)
-                            );
-                          setEditForm({
-                            ...editForm,
-                            role: nextRole,
-                            selectedMenus: wasDefaultUnchanged
-                              ? getDefaultMenusForRole(nextRole, currentPortalKey)
-                              : editForm.selectedMenus,
-                          });
-                        }}
-                        className={`py-2 px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-start gap-2 cursor-pointer transition-all text-left ${
-                          isSelected
-                            ? 'border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 ring-1 ring-indigo-500/40 font-bold'
-                            : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        <span className={`w-2 h-2 rounded-full shrink-0 ${isSelected ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-600'}`} />
-                        <span className="truncate">{r.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                {!isSuperAdmin && (editingUser.role === 'admin' || editingUser.role === 'super_admin') ? (
+                  <div className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-slate-800 dark:text-slate-100">
+                      {getRoleDisplayName(editingUser.role)}
+                    </span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                      Role dikunci (khusus Super Admin)
+                    </span>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {assignableRoles.filter((r) => !r.requireSuperAdmin || isSuperAdmin).map((r) => {
+                      const isSelected = editForm.role === r.role;
+                      return (
+                        <button
+                          key={r.role}
+                          type="button"
+                          onClick={() => {
+                            const nextRole = r.role;
+                            const wasDefaultUnchanged =
+                              !hasCustomMenuOverride(editingUser, currentPortalKey) &&
+                              portalConfigEqualsDefaults(
+                                editForm.role,
+                                currentPortalKey,
+                                editForm.selectedMenus,
+                                editForm.menuLevels,
+                                editForm.portalPermissions
+                              );
+                            const nextDefaultMenus = getDefaultMenusForRole(nextRole, currentPortalKey);
+                            const nextDefaultLevels: Record<string, MenuAccessLevel> = {};
+                            for (const mId of nextDefaultMenus) {
+                              nextDefaultLevels[mId] = getDefaultMenuLevelForRole(nextRole, currentPortalKey, mId);
+                            }
+                            setEditForm({
+                              ...editForm,
+                              role: nextRole,
+                              selectedMenus: wasDefaultUnchanged ? nextDefaultMenus : editForm.selectedMenus,
+                              menuLevels: wasDefaultUnchanged ? nextDefaultLevels : editForm.menuLevels,
+                              portalPermissions: wasDefaultUnchanged
+                                ? getDefaultPortalPermissions(nextRole, currentPortalKey)
+                                : editForm.portalPermissions,
+                            });
+                          }}
+                          className={`py-1.5 px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-start gap-2 cursor-pointer transition-all text-left ${
+                            isSelected
+                              ? 'border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 ring-1 ring-indigo-500/40 font-bold'
+                              : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${isSelected ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-600'}`} />
+                          <span className="truncate">{r.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Wilayah Tugas (Untuk Kepala Wilayah, Mandor Wilayah & Verifikator FE) */}
               {['kepala_wilayah', 'user_wilayah', 'user', 'user_fe'].includes(editForm.role) && (
-                <div className="space-y-1.5 pt-1">
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <div className="space-y-1 pt-0.5">
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                     Wilayah Tugas
                   </label>
                   <select
                     value={editForm.wilayah}
                     onChange={(e) => setEditForm({ ...editForm, wilayah: e.target.value })}
-                    className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+                    className="w-full px-3 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
                   >
                     {WILAYAH_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -1292,29 +1385,58 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
                 </div>
               )}
 
-              {/* Akses Menu Dashboard (Khusus Super Admin - Dropdown Multiselect Centang) */}
-              {isSuperAdmin && (
-                <div className="space-y-1.5 pt-1 relative menu-access-dropdown-container">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Akses Menu ({currentPortalLabel})
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      {(hasCustomMenuOverride(editingUser, currentPortalKey) ||
-                        !arraysHaveSameMembers(
-                          editForm.selectedMenus,
-                          getDefaultMenusForRole(editForm.role, currentPortalKey)
-                        )) &&
-                        !editForm.menuResetToDefault && (
+              {/* Akses Menu Dashboard & Izin Khusus (Khusus Super Admin) */}
+              {isSuperAdmin && (() => {
+                const isCustomMenuState =
+                  !editForm.menuResetToDefault &&
+                  (hasCustomMenuOverride(editingUser, currentPortalKey) ||
+                    !portalConfigEqualsDefaults(
+                      editForm.role,
+                      currentPortalKey,
+                      editForm.selectedMenus,
+                      editForm.menuLevels,
+                      editForm.portalPermissions
+                    ));
+                const getLevel = (menuId: string): MenuAccessLevel =>
+                  editForm.menuLevels[menuId] ||
+                  getDefaultMenuLevelForRole(editForm.role, currentPortalKey, menuId);
+                const hasEditUserMgmt =
+                  editForm.role !== 'super_admin' &&
+                  editForm.selectedMenus.includes('user_management') &&
+                  getLevel('user_management') === 'edit';
+                const hasEditableFormMenu = [
+                  'form_input',
+                  'form_order_sulam',
+                  'form_drop_sulam',
+                  'form_realisasi_sulam',
+                  'pengolahan_lahan_bibit_tanam',
+                  'planting',
+                ].some((mId) => editForm.selectedMenus.includes(mId) && getLevel(mId) === 'edit');
+
+                return (
+                  <div className="space-y-1.5 pt-0.5 relative menu-access-dropdown-container">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                        Akses Menu ({currentPortalLabel})
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        {isCustomMenuState && (
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              const defMenus = getDefaultMenusForRole(editForm.role, currentPortalKey);
+                              const defLevels: Record<string, MenuAccessLevel> = {};
+                              for (const mId of defMenus) {
+                                defLevels[mId] = getDefaultMenuLevelForRole(editForm.role, currentPortalKey, mId);
+                              }
                               setEditForm({
                                 ...editForm,
-                                selectedMenus: getDefaultMenusForRole(editForm.role, currentPortalKey),
+                                selectedMenus: defMenus,
+                                menuLevels: defLevels,
+                                portalPermissions: getDefaultPortalPermissions(editForm.role, currentPortalKey),
                                 menuResetToDefault: true,
-                              })
-                            }
+                              });
+                            }}
                             className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                             title="Kembalikan ke menu bawaan role"
                           >
@@ -1322,142 +1444,266 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
                             <span>Reset Default</span>
                           </button>
                         )}
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          !editForm.menuResetToDefault &&
-                          (hasCustomMenuOverride(editingUser, currentPortalKey) ||
-                            !arraysHaveSameMembers(
-                              editForm.selectedMenus,
-                              getDefaultMenusForRole(editForm.role, currentPortalKey)
-                            ))
-                            ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
-                        }`}
-                      >
-                        {!editForm.menuResetToDefault &&
-                        (hasCustomMenuOverride(editingUser, currentPortalKey) ||
-                          !arraysHaveSameMembers(
-                            editForm.selectedMenus,
-                            getDefaultMenusForRole(editForm.role, currentPortalKey)
-                          ))
-                          ? 'Custom'
-                          : 'Default Role'}
-                      </span>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setIsMenuDropdownOpen((prev) => !prev)}
-                    className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 flex items-center justify-between gap-2 cursor-pointer text-left"
-                  >
-                    <span className="truncate font-medium">
-                      {editForm.selectedMenus.length === 0
-                        ? 'Tidak ada menu dipilih (0)'
-                        : portalMenuOptions
-                            .filter((m) => editForm.selectedMenus.includes(m.id))
-                            .map((m) => m.label)
-                            .join(', ')}
-                    </span>
-                    <ChevronDown
-                      className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-150 ${
-                        isMenuDropdownOpen ? 'rotate-180 text-indigo-600' : ''
-                      }`}
-                    />
-                  </button>
-
-                  {isMenuDropdownOpen && (
-                    <div className="mt-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg overflow-hidden">
-                      <div className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between text-[10px] font-semibold">
-                        <span className="text-slate-500 dark:text-slate-400">
-                          {editForm.selectedMenus.length} dari {portalMenuOptions.length} dipilih
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            isCustomMenuState
+                              ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {isCustomMenuState ? 'Custom' : 'Default Role'}
                         </span>
-                        <div className="flex items-center gap-2.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditForm({
-                                ...editForm,
-                                selectedMenus: portalMenuOptions.map((m) => m.id),
-                                menuResetToDefault: false,
-                              })
-                            }
-                            className="text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-                          >
-                            Pilih Semua
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditForm({
-                                ...editForm,
-                                selectedMenus: [],
-                                menuResetToDefault: false,
-                              })
-                            }
-                            className="text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
-                          >
-                            Kosongkan
-                          </button>
-                        </div>
                       </div>
+                    </div>
 
-                      <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/70">
-                        {portalMenuOptions.map((menu) => {
-                          const checked = editForm.selectedMenus.includes(menu.id);
-                          return (
+                    <button
+                      type="button"
+                      onClick={() => setIsMenuDropdownOpen((prev) => !prev)}
+                      className="w-full px-3 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 flex items-center justify-between gap-2 cursor-pointer text-left"
+                    >
+                      <span className="truncate font-medium">
+                        {editForm.selectedMenus.length === 0
+                          ? 'Tidak ada menu dipilih (0)'
+                          : portalMenuOptions
+                              .filter((m) => editForm.selectedMenus.includes(m.id))
+                              .map((m) => `${m.label} (${getLevel(m.id) === 'view' ? 'View' : 'Edit'})`)
+                              .join(', ')}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-150 ${
+                          isMenuDropdownOpen ? 'rotate-180 text-indigo-600' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {isMenuDropdownOpen && (
+                      <div className="mt-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg overflow-hidden">
+                        <div className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between text-[10px] font-semibold">
+                          <span className="text-slate-500 dark:text-slate-400">
+                            {editForm.selectedMenus.length} dari {portalMenuOptions.length} dipilih
+                          </span>
+                          <div className="flex items-center gap-2.5">
                             <button
-                              key={menu.id}
                               type="button"
                               onClick={() => {
-                                const next = checked
-                                  ? editForm.selectedMenus.filter((id) => id !== menu.id)
-                                  : [...editForm.selectedMenus, menu.id];
+                                const allIds = portalMenuOptions.map((m) => m.id);
+                                const nextLevels = { ...editForm.menuLevels };
+                                for (const mId of allIds) {
+                                  if (!nextLevels[mId]) {
+                                    nextLevels[mId] = getDefaultMenuLevelForRole(editForm.role, currentPortalKey, mId);
+                                  }
+                                }
                                 setEditForm({
                                   ...editForm,
-                                  selectedMenus: next,
+                                  selectedMenus: allIds,
+                                  menuLevels: nextLevels,
                                   menuResetToDefault: false,
                                 });
                               }}
-                              className={`w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 transition-colors cursor-pointer ${
-                                checked
-                                  ? 'bg-indigo-50/70 dark:bg-indigo-950/30 text-indigo-800 dark:text-indigo-200 font-semibold'
-                                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
-                              }`}
+                              className="text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                             >
-                              <span
-                                className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                              Pilih Semua
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditForm({
+                                  ...editForm,
+                                  selectedMenus: [],
+                                  menuResetToDefault: false,
+                                })
+                              }
+                              className="text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                            >
+                              Kosongkan
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/70">
+                          {portalMenuOptions.map((menu) => {
+                            const checked = editForm.selectedMenus.includes(menu.id);
+                            const level = getLevel(menu.id);
+                            return (
+                              <div
+                                key={menu.id}
+                                className={`w-full px-3 py-2 text-xs flex items-center justify-between gap-2 transition-colors ${
                                   checked
-                                    ? 'bg-indigo-600 border-indigo-600 text-white'
-                                    : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600'
+                                    ? 'bg-indigo-50/70 dark:bg-indigo-950/30 text-indigo-800 dark:text-indigo-200 font-semibold'
+                                    : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                                 }`}
                               >
-                                {checked && <Check className="w-3 h-3 stroke-[3]" />}
-                              </span>
-                              <span className="truncate">{menu.label}</span>
-                            </button>
-                          );
-                        })}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = checked
+                                      ? editForm.selectedMenus.filter((id) => id !== menu.id)
+                                      : [...editForm.selectedMenus, menu.id];
+                                    const nextLevels = { ...editForm.menuLevels };
+                                    if (!checked && !nextLevels[menu.id]) {
+                                      nextLevels[menu.id] = getDefaultMenuLevelForRole(
+                                        editForm.role,
+                                        currentPortalKey,
+                                        menu.id
+                                      );
+                                    }
+                                    setEditForm({
+                                      ...editForm,
+                                      selectedMenus: next,
+                                      menuLevels: nextLevels,
+                                      menuResetToDefault: false,
+                                    });
+                                  }}
+                                  className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer"
+                                >
+                                  <span
+                                    className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                                      checked
+                                        ? 'bg-indigo-600 border-indigo-600 text-white'
+                                        : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600'
+                                    }`}
+                                  >
+                                    {checked && <Check className="w-3 h-3 stroke-[3]" />}
+                                  </span>
+                                  <span className="truncate">{menu.label}</span>
+                                </button>
+
+                                {checked && (
+                                  <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setEditForm({
+                                          ...editForm,
+                                          menuLevels: { ...editForm.menuLevels, [menu.id]: 'edit' },
+                                          menuResetToDefault: false,
+                                        })
+                                      }
+                                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                                        level === 'edit'
+                                          ? 'bg-emerald-600 text-white shadow-2xs'
+                                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                                      }`}
+                                    >
+                                      Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setEditForm({
+                                          ...editForm,
+                                          menuLevels: { ...editForm.menuLevels, [menu.id]: 'view' },
+                                          menuResetToDefault: false,
+                                        })
+                                      }
+                                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                                        level === 'view'
+                                          ? 'bg-amber-500 text-white shadow-2xs'
+                                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                                      }`}
+                                    >
+                                      View Only
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </div>
-              )}
+                    )}
+
+                    {(hasEditUserMgmt || hasEditableFormMenu) && (
+                      <div className="rounded-xl border border-indigo-200/70 dark:border-indigo-800/60 bg-indigo-50/40 dark:bg-indigo-950/20 p-2.5 space-y-1.5">
+                        <p className="text-[11px] font-bold text-indigo-800 dark:text-indigo-300">
+                          Izin Khusus Akun ({currentPortalLabel})
+                        </p>
+                        {hasEditUserMgmt && (
+                          <label className="flex items-start gap-2 text-[11px] text-slate-700 dark:text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(editForm.portalPermissions.canEditAdminAccounts)}
+                              onChange={(e) =>
+                                setEditForm({
+                                  ...editForm,
+                                  portalPermissions: {
+                                    ...editForm.portalPermissions,
+                                    canEditAdminAccounts: e.target.checked,
+                                  },
+                                  menuResetToDefault: false,
+                                })
+                              }
+                              className="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                            />
+                            <span>
+                              <span className="font-semibold">Izinkan edit data akun Admin / Super Admin</span>
+                              <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                                Hanya data akun (nama, username, password). Ubah akses menu tetap khusus Super Admin.
+                              </span>
+                            </span>
+                          </label>
+                        )}
+                        {hasEditableFormMenu && (
+                          <>
+                            <label className="flex items-center gap-2 text-[11px] text-slate-700 dark:text-slate-300 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(editForm.portalPermissions.canEditTransactions)}
+                                onChange={(e) =>
+                                  setEditForm({
+                                    ...editForm,
+                                    portalPermissions: {
+                                      ...editForm.portalPermissions,
+                                      canEditTransactions: e.target.checked,
+                                    },
+                                    menuResetToDefault: false,
+                                  })
+                                }
+                                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                              />
+                              <span className="font-semibold">Izinkan Edit Riwayat Transaksi (Form)</span>
+                            </label>
+                            <label className="flex items-center gap-2 text-[11px] text-slate-700 dark:text-slate-300 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(editForm.portalPermissions.canDeleteTransactions)}
+                                onChange={(e) =>
+                                  setEditForm({
+                                    ...editForm,
+                                    portalPermissions: {
+                                      ...editForm.portalPermissions,
+                                      canDeleteTransactions: e.target.checked,
+                                    },
+                                    menuResetToDefault: false,
+                                  })
+                                }
+                                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                              />
+                              <span className="font-semibold">Izinkan Hapus Riwayat Transaksi (Form)</span>
+                            </label>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+              </div>
 
               {/* Modal Actions */}
-              <div className="pt-2 flex items-center justify-end gap-2">
+              <div className="shrink-0 px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setEditingUser(null)}
                   disabled={isSubmittingEdit}
-                  className="px-4 py-2 text-xs font-semibold rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  className="px-4 py-1.5 text-xs font-semibold rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmittingEdit}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-2 px-4 py-1.5 text-xs font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-all cursor-pointer disabled:opacity-50"
                 >
                   {isSubmittingEdit && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>Simpan</span>
@@ -1470,7 +1716,7 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
 
       {/* ================= MODAL: KONFIRMASI HAPUS USER ================= */}
       {deletingUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-sm shadow-2xl p-6 space-y-4 animate-in zoom-in-95 duration-150">
             <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 flex items-center justify-center text-rose-600 dark:text-rose-400 mx-auto">
               <Trash2 className="w-6 h-6" />

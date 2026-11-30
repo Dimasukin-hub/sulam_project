@@ -63,7 +63,23 @@ interface GeneratedFormDoc {
 }
 
 export default function FormOrderSulamView() {
-  const { user, isAdmin, isUserPlanting, isUserWilayah, isKepalaWilayah, roleDisplayName } = useAuth();
+  const {
+    user,
+    isAdmin,
+    isUserPlanting,
+    isUserWilayah,
+    isKepalaWilayah,
+    canEditMenuAccess,
+    isMenuViewOnlyAccess,
+    getPortalPermissions,
+    roleDisplayName,
+  } = useAuth();
+  const canEditOrderForm = canEditMenuAccess('sulam', 'form_order_sulam');
+  const isOrderViewOnly = isMenuViewOnlyAccess('sulam', 'form_order_sulam');
+  const sulamPerms = getPortalPermissions('sulam');
+  const canEditTicket = !isOrderViewOnly && canEditOrderForm && sulamPerms.canEditTransactions;
+  const canDeleteTicket = !isOrderViewOnly && canEditOrderForm && sulamPerms.canDeleteTransactions;
+  const canApproveTicket = canEditOrderForm && (isAdmin || isUserPlanting);
 
   // Form states
   const [lokasiList, setLokasiList] = useState<{ lokasi: string; wilayah: string | null }[]>([]);
@@ -236,6 +252,10 @@ export default function FormOrderSulamView() {
   // Submit new ticket
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isOrderViewOnly || !canEditOrderForm) {
+      setFormMessage({ type: 'error', text: 'Mode View Only: Anda tidak memiliki izin mengajukan Form Order Sulam.' });
+      return;
+    }
     if (!selectedLokasi) {
       setFormMessage({ type: 'error', text: 'Pilih Lokasi terlebih dahulu!' });
       return;
@@ -632,6 +652,12 @@ export default function FormOrderSulamView() {
           </div>
         )}
 
+        {isOrderViewOnly && (
+          <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300/70 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 text-xs font-semibold">
+            Mode View Only — Anda dapat melihat riwayat dan mencetak formulir, tetapi tidak dapat mengajukan atau mengubah order sulam.
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           {/* Baris 1: Lokasi & Wilayah */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -907,7 +933,7 @@ export default function FormOrderSulamView() {
             {/* Tombol Ajukan Order Sulam */}
             <button
               type="submit"
-              disabled={isSubmitting || !selectedLokasi}
+              disabled={isOrderViewOnly || !canEditOrderForm || isSubmitting || !selectedLokasi}
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 py-2.5 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold transition-all shadow-md shadow-emerald-600/20 cursor-pointer text-xs"
             >
               {isSubmitting ? (
@@ -1019,27 +1045,27 @@ export default function FormOrderSulamView() {
                       <span>Form Cetak</span>
                     </button>
 
-                    {(!isUserPlanting || isAdmin) && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(t)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 font-bold text-[11px] transition-colors cursor-pointer"
-                          title="Edit Order Sulam"
-                        >
-                          <Pencil className="w-3 h-3" />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeletingTicket(t)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 font-bold text-[11px] transition-colors cursor-pointer"
-                          title="Hapus Order Sulam"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                          <span>Hapus</span>
-                        </button>
-                      </>
+                    {canEditTicket && (
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(t)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 font-bold text-[11px] transition-colors cursor-pointer"
+                        title="Edit Order Sulam"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>Edit</span>
+                      </button>
+                    )}
+                    {canDeleteTicket && (
+                      <button
+                        type="button"
+                        onClick={() => setDeletingTicket(t)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 font-bold text-[11px] transition-colors cursor-pointer"
+                        title="Hapus Order Sulam"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Hapus</span>
+                      </button>
                     )}
                   </div>
                 </div>
@@ -1081,7 +1107,7 @@ export default function FormOrderSulamView() {
                 )}
 
                 {/* Actions for User Planting / Admin */}
-                {(isAdmin || isUserPlanting) && (
+                {canApproveTicket && (
                   <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
                     <span className="text-[11px] text-slate-400">
                       {t.approvedByName && (

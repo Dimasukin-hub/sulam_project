@@ -18,7 +18,8 @@ import {
 import { useAuth } from '@/components/AuthProvider';
 
 export default function MasterSpekBibitSulamView() {
-  const { canUploadMasterData } = useAuth();
+  const { canEditMenuAccess } = useAuth();
+  const canUploadMasterData = canEditMenuAccess('sulam', 'master_data');
   const [dataList, setDataList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [totalCount, setTotalCount] = useState(0);

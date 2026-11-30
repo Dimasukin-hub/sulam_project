@@ -110,11 +110,12 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { lokasi, wilayah, usia, kelasBibit, ritFuso, ritCD, keterangan, pemohonName, pemohonRole } = body;
 
-    const { allowed } = isAuthorizedForSulamForm(
+    const { allowed } = await isAuthorizedForSulamForm(
       request,
       'form_order_sulam',
       ['user_wilayah', 'user', 'admin', 'super_admin'],
-      pemohonRole
+      pemohonRole,
+      'create'
     );
     if (!allowed) {
       return NextResponse.json(
@@ -222,12 +223,18 @@ export async function PATCH(request: NextRequest) {
     const body = await request.json();
     const { id, status, approverName, approverRole, catatan } = body;
 
-    // Verifikasi Hak Akses: Hanya User Planting dan Administrator yang berhak melakukan approval / workflow update
-    const sessionRole = extractSessionRole(request);
+    // Verifikasi Hak Akses: User Planting / Admin dengan level Edit pada form_order_sulam
+    const { allowed: canApproveForm, role: sessionRole } = await isAuthorizedForSulamForm(
+      request,
+      'form_order_sulam',
+      ['user_planting', 'admin', 'super_admin'],
+      approverRole,
+      'create'
+    );
 
     const effectiveRole = sessionRole || approverRole || '';
     const allowedRoles = ['user_planting', 'admin', 'super_admin'];
-    if (effectiveRole && !allowedRoles.includes(effectiveRole)) {
+    if (!canApproveForm || (effectiveRole && !allowedRoles.includes(effectiveRole))) {
       return NextResponse.json(
         {
           success: false,
@@ -284,12 +291,13 @@ export async function PATCH(request: NextRequest) {
 // PUT: Edit data tiket Form Order Sulam dan sinkronkan ke MasterDataOrderSulam & ListSulam
 export async function PUT(request: NextRequest) {
   try {
-    const { allowed } = isAuthorizedForSulamForm(request, 'form_order_sulam', [
-      'user_wilayah',
-      'user',
-      'admin',
-      'super_admin',
-    ]);
+    const { allowed } = await isAuthorizedForSulamForm(
+      request,
+      'form_order_sulam',
+      ['user_wilayah', 'user', 'admin', 'super_admin'],
+      null,
+      'edit'
+    );
     if (!allowed) {
       return NextResponse.json(
         { success: false, message: 'Akses ditolak untuk mengubah Form Order Sulam.' },
@@ -440,12 +448,13 @@ export async function PUT(request: NextRequest) {
 // DELETE: Hapus tiket Form Order Sulam dan sinkronkan ke MasterDataOrderSulam & ListSulam
 export async function DELETE(request: NextRequest) {
   try {
-    const { allowed } = isAuthorizedForSulamForm(request, 'form_order_sulam', [
-      'user_wilayah',
-      'user',
-      'admin',
-      'super_admin',
-    ]);
+    const { allowed } = await isAuthorizedForSulamForm(
+      request,
+      'form_order_sulam',
+      ['user_wilayah', 'user', 'admin', 'super_admin'],
+      null,
+      'delete'
+    );
     if (!allowed) {
       return NextResponse.json(
         { success: false, message: 'Akses ditolak untuk menghapus Form Order Sulam.' },

@@ -926,6 +926,7 @@ export default function MonitorSulamView() {
                 <th rowSpan={2} className="py-2.5 px-2.5 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[45px]">No</th>
                 <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[70px]">Wilayah</th>
                 <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[85px]">Lokasi</th>
+                <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[100px]">Sts Saat Ini</th>
                 <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[80px]">Jenis Bibit</th>
                 <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[80px]">Kelas Bibit</th>
                 <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[100px]">Tgl Rawat</th>
@@ -972,7 +973,7 @@ export default function MonitorSulamView() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
               {loading ? (
                 <tr>
-                  <td colSpan={24} className="py-16 text-center text-slate-400">
+                  <td colSpan={25} className="py-16 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <RefreshCw className="w-6 h-6 animate-spin text-emerald-500" />
                       <p className="text-xs font-semibold">Mengkalkulasi summary list sulam...</p>
@@ -981,7 +982,7 @@ export default function MonitorSulamView() {
                 </tr>
               ) : dataRows.length === 0 ? (
                 <tr>
-                  <td colSpan={24} className="py-16 text-center text-slate-400">
+                  <td colSpan={25} className="py-16 text-center text-slate-400">
                     <p className="text-xs font-semibold">Tidak ada data lokasi yang cocok.</p>
                   </td>
                 </tr>
@@ -1006,44 +1007,52 @@ export default function MonitorSulamView() {
                       {row.lokasi}
                     </td>
 
-                    {/* 3. Jenis Bibit */}
+                    {/* 3. Sts Saat Ini */}
+                    <td className="py-2 px-2.5 text-center font-semibold text-emerald-700 dark:text-emerald-300 border-r border-slate-200/70 dark:border-slate-800/70 font-mono text-[11px]">
+                      {row.stsSaatIni}
+                    </td>
+
+                    {/* 4. Jenis Bibit */}
                     <td className="py-2 px-2.5 text-center text-slate-700 dark:text-slate-300 border-r border-slate-200/70 dark:border-slate-800/70">
                       {row.jenisBibit}
                     </td>
 
-                    {/* 4. Kelas Bibit */}
+                    {/* 5. Kelas Bibit */}
                     <td className="py-2 px-2.5 text-center text-slate-700 dark:text-slate-300 border-r border-slate-200/70 dark:border-slate-800/70">
                       {row.kelasBibit}
                     </td>
 
-                    {/* 5. Tanggal Rawat */}
+                    {/* 6. Tanggal Rawat */}
                     <td className="py-2 px-2 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70 font-mono text-[11px]">
                       {row.tglRawat}
                     </td>
 
-                    {/* 6. Tanggal STD Forcing */}
+                    {/* 7. Tanggal STD Forcing */}
                     <td className="py-2 px-2 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70 font-mono text-[11px]">
                       {row.tglStdForcing}
                     </td>
 
-                    {/* 7. Tanggal F Prod */}
+                    {/* 8. Tanggal F Prod */}
                     <td className="py-2 px-2 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70 font-mono text-[11px]">
                       {row.tglFProd}
                     </td>
 
-                    {/* 8. Tanggal F Max */}
+                    {/* 9. Tanggal F Max */}
                     <td className="py-2 px-2 text-center text-slate-700 dark:text-slate-300 font-semibold border-r border-slate-200/70 dark:border-slate-800/70 font-mono text-[11px]">
                       {row.tglFMax}
                     </td>
 
-                    {/* 9. Tanggal Order */}
+                    {/* 10. Tanggal Order */}
                     <td className="py-2 px-2 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70 font-mono text-[11px]">
                       {row.tglOrder}
                     </td>
 
-                    {/* 10. Umur Forcing */}
-                    <td className="py-2 px-2 text-center font-bold text-teal-700 dark:text-teal-400 border-r border-slate-200/70 dark:border-slate-800/70">
-                      {row.umurForcing !== '-' ? `${row.umurForcing} bln` : '-'}
+                    {/* 11. Umur Forcing */}
+                    <td
+                      className="py-2 px-2 text-center font-bold text-teal-700 dark:text-teal-400 border-r border-slate-200/70 dark:border-slate-800/70"
+                      title={row.umurForcingNum !== null && row.umurForcingNum !== undefined ? `${Number(row.umurForcingNum).toFixed(4)} bulan` : undefined}
+                    >
+                      {row.umurForcing !== '' && row.umurForcing !== '-' ? `${row.umurForcing} bln` : ''}
                     </td>
 
                     {/* 11. Permintaan Ritase (Jumlah, Rit, Real Rit) */}
@@ -1068,15 +1077,17 @@ export default function MonitorSulamView() {
                       {row.dropDev}
                     </td>
                     <td className="py-2 px-2 text-center font-bold border-r border-slate-200/70 dark:border-slate-800/70 bg-amber-50/20 dark:bg-amber-950/10">
-                      <span className={`px-1.5 py-0.5 rounded-md text-[10px] ${
-                        row.dropPct >= 100
-                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                          : row.dropPct > 0
-                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                          : 'text-slate-400'
-                      }`}>
-                        {row.dropPct}%
-                      </span>
+                      {row.dropPct !== null && row.dropPct !== undefined && row.dropPct !== '' ? (
+                        <span className={`px-1.5 py-0.5 rounded-md text-[10px] ${
+                          Number(row.dropPct) >= 100
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                            : Number(row.dropPct) > 0
+                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                            : 'text-slate-400'
+                        }`}>
+                          {row.dropPct}%
+                        </span>
+                      ) : null}
                     </td>
 
                     {/* 13. Monitor Sulam (Real, Manual, Saldo, %Sulam, Last Sulam) */}

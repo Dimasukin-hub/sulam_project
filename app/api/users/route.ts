@@ -1,12 +1,56 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ensureDefaultUsersInDb } from '@/lib/auth';
-import { hasMenuAccess, sanitizeAllowedMenus } from '@/lib/menuAccess';
+import {
+  canEditMenu,
+  hasMenuAccess,
+  sanitizeAllowedMenus,
+} from '@/lib/menuAccess';
 
-// Helper untuk memeriksa sesi admin dari header atau cookie
+function hasAnyUserMgmtView(session: any): boolean {
+  return (
+    session?.role === 'admin' ||
+    session?.role === 'super_admin' ||
+    hasMenuAccess(session, 'gorong_gorong', 'user_management') ||
+    hasMenuAccess(session, 'labita', 'user_management') ||
+    hasMenuAccess(session, 'sulam', 'user_management')
+  );
+}
+
+async function resolveActorWithDb(session: any) {
+  if (!session) return null;
+  if (session.id || session.name) {
+    const dbUser = await prisma.user.findFirst({
+      where: session.id ? { id: Number(session.id) } : { email: String(session.name).toLowerCase() },
+      select: { id: true, role: true, email: true, allowedMenus: true },
+    });
+    if (dbUser) {
+      return {
+        id: dbUser.id,
+        role: dbUser.role,
+        name: dbUser.email,
+        allowedMenus: sanitizeAllowedMenus(dbUser.allowedMenus),
+      };
+    }
+  }
+  return session;
+}
+
+// Helper untuk memeriksa sesi admin dari cookie atau header
 function getAdminSession(req: Request) {
   try {
-    // 1. Periksa header x-user-role dari client state
+    const cookieHeader = req.headers.get('cookie') || '';
+    const match = cookieHeader.match(/ggf_session=([^;]+)/);
+    if (match) {
+      const session = JSON.parse(decodeURIComponent(match[1]));
+      if (session && hasAnyUserMgmtView(session)) {
+        return {
+          ...session,
+          allowedMenus: sanitizeAllowedMenus(session.allowedMenus),
+        };
+      }
+    }
+
     const roleHeader = req.headers.get('x-user-role');
     const userHeader = req.headers.get('x-user-username');
     const idHeader = req.headers.get('x-user-id');
@@ -15,29 +59,12 @@ function getAdminSession(req: Request) {
         role: roleHeader,
         name: userHeader || roleHeader,
         id: idHeader ? parseInt(idHeader, 10) : undefined,
+        allowedMenus: null,
       };
     }
 
-    // 2. Periksa cookie ggf_session (termasuk user yang diberi akses kustom Manajemen User)
-    const cookieHeader = req.headers.get('cookie') || '';
-    const match = cookieHeader.match(/ggf_session=([^;]+)/);
-    if (match) {
-      const session = JSON.parse(decodeURIComponent(match[1]));
-      if (
-        session &&
-        (session.role === 'admin' ||
-          session.role === 'super_admin' ||
-          hasMenuAccess(session, 'gorong_gorong', 'user_management') ||
-          hasMenuAccess(session, 'labita', 'user_management') ||
-          hasMenuAccess(session, 'sulam', 'user_management'))
-      ) {
-        return session;
-      }
-    }
-
-    // 3. Fallback jika dalam development / local environment tanpa header eksplisit
     if (process.env.NODE_ENV !== 'production' && !roleHeader) {
-      return { role: 'super_admin', name: 'superadmin' };
+      return { role: 'super_admin', name: 'superadmin', allowedMenus: null };
     }
 
     return null;
@@ -124,10 +151,24 @@ export async function GET(req: Request) {
 // POST: Tambah user baru (Username & Password)
 export async function POST(req: Request) {
   try {
-    const admin = getAdminSession(req);
+    const rawSession = getAdminSession(req);
+    const admin = await resolveActorWithDb(rawSession);
     if (!admin) {
       return NextResponse.json(
         { success: false, message: 'Akses ditolak. Hanya Admin yang dapat menambah pengguna.' },
+        { status: 403 }
+      );
+    }
+
+    const canEditAnyUserMgmt =
+      admin.role === 'super_admin' ||
+      canEditMenu(admin, 'gorong_gorong', 'user_management') ||
+      canEditMenu(admin, 'labita', 'user_management') ||
+      canEditMenu(admin, 'sulam', 'user_management');
+
+    if (!canEditAnyUserMgmt) {
+      return NextResponse.json(
+        { success: false, message: 'Akses ditolak. Akun Anda dalam mode View Only pada Manajemen User.' },
         { status: 403 }
       );
     }

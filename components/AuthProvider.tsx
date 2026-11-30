@@ -2,7 +2,15 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { AllowedMenusMap, hasMenuAccess } from '@/lib/menuAccess';
+import {
+  AllowedMenusMap,
+  PortalKey,
+  PortalMenuPermissions,
+  canEditMenu,
+  getEffectivePortalPermissions,
+  hasMenuAccess,
+  isMenuViewOnly,
+} from '@/lib/menuAccess';
 
 export type UserRole =
   | 'super_admin'
@@ -77,6 +85,9 @@ interface AuthContextType {
   canEditOpenCloseStatus: boolean;
   canUploadMasterData: boolean;
   isFormInputViewOnly: boolean;
+  canEditMenuAccess: (portal: PortalKey, menuId: string) => boolean;
+  isMenuViewOnlyAccess: (portal: PortalKey, menuId: string) => boolean;
+  getPortalPermissions: (portal: PortalKey) => Required<PortalMenuPermissions>;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<{ success: boolean; message?: string }>;
   register: (name: string, email: string, password: string, role: UserRole) => Promise<{ success: boolean; message?: string }>;
@@ -105,6 +116,9 @@ const AuthContext = createContext<AuthContextType>({
   canEditOpenCloseStatus: false,
   canUploadMasterData: false,
   isFormInputViewOnly: false,
+  canEditMenuAccess: () => false,
+  isMenuViewOnlyAccess: () => false,
+  getPortalPermissions: () => ({ canEditAdminAccounts: false, canEditTransactions: false, canDeleteTransactions: false }),
   isLoading: true,
   login: async () => ({ success: false }),
   register: async () => ({ success: false }),
@@ -214,12 +228,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isUser = !isAdmin && !isManagement && !isKepalaWilayah;
 
   const canAccessMonitor = hasMenuAccess(user, 'gorong_gorong', 'monitor_gorong_gorong');
-  // Hak akses menu Control Board: mengikuti default 6 role atau kustomisasi Super Admin
+  // Hak akses menu Control Board: mengikuti default role atau kustomisasi Super Admin
   const canAccessControlBoard = hasMenuAccess(user, 'gorong_gorong', 'control_board');
   const canAccessMasterData = hasMenuAccess(user, 'gorong_gorong', 'master_data');
-  const canEditOpenCloseStatus = isSuperAdmin || isAdmin;
-  const canUploadMasterData = isSuperAdmin || isAdmin;
-  const isFormInputViewOnly = isManagement;
+  const canEditOpenCloseStatus = canEditMenu(user, 'gorong_gorong', 'monitor_gorong_gorong');
+  const canUploadMasterData =
+    canEditMenu(user, 'sulam', 'master_data') || canEditMenu(user, 'gorong_gorong', 'master_data');
+  const isFormInputViewOnly =
+    hasMenuAccess(user, 'gorong_gorong', 'form_input') && !canEditMenu(user, 'gorong_gorong', 'form_input');
+
+  const canEditMenuAccess = (portal: PortalKey, menuId: string) => canEditMenu(user, portal, menuId);
+  const isMenuViewOnlyAccess = (portal: PortalKey, menuId: string) => isMenuViewOnly(user, portal, menuId);
+  const getPortalPermissions = (portal: PortalKey) => getEffectivePortalPermissions(user, portal);
 
   return (
     <AuthContext.Provider
@@ -244,6 +264,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         canEditOpenCloseStatus,
         canUploadMasterData,
         isFormInputViewOnly,
+        canEditMenuAccess,
+        isMenuViewOnlyAccess,
+        getPortalPermissions,
         isLoading,
         login,
         register,

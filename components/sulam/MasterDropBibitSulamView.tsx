@@ -34,7 +34,8 @@ const formatToDDMMYYYY = (dt: Date | string | null | undefined): string => {
 };
 
 export default function MasterDropBibitSulamView() {
-  const { canUploadMasterData } = useAuth();
+  const { canEditMenuAccess } = useAuth();
+  const canUploadMasterData = canEditMenuAccess('sulam', 'master_data');
   const [dataList, setDataList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [totalCount, setTotalCount] = useState(0);

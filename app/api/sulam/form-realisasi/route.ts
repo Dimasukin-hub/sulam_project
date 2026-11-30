@@ -62,11 +62,13 @@ export async function GET(request: NextRequest) {
 // POST: Simpan transaksi realisasi sulam baru
 export async function POST(request: NextRequest) {
   try {
-    const { allowed } = isAuthorizedForSulamForm(request, 'form_realisasi_sulam', [
-      'admin',
-      'super_admin',
-      'kepala_wilayah',
-    ]);
+    const { allowed } = await isAuthorizedForSulamForm(
+      request,
+      'form_realisasi_sulam',
+      ['user_wilayah', 'user', 'admin', 'super_admin', 'kepala_wilayah'],
+      null,
+      'create'
+    );
     if (!allowed) {
       return NextResponse.json(
         {
@@ -161,11 +163,13 @@ export async function POST(request: NextRequest) {
 // PUT: Edit transaksi Form Realisasi Sulam dan sinkronkan ke MasterDataRealSulam & ListSulam
 export async function PUT(request: NextRequest) {
   try {
-    const { allowed } = isAuthorizedForSulamForm(request, 'form_realisasi_sulam', [
-      'admin',
-      'super_admin',
-      'kepala_wilayah',
-    ]);
+    const { allowed } = await isAuthorizedForSulamForm(
+      request,
+      'form_realisasi_sulam',
+      ['user_wilayah', 'user', 'admin', 'super_admin', 'kepala_wilayah'],
+      null,
+      'edit'
+    );
     if (!allowed) {
       return NextResponse.json(
         { success: false, message: 'Akses ditolak untuk mengubah Form Realisasi Sulam.' },
@@ -305,11 +309,13 @@ export async function PUT(request: NextRequest) {
 // DELETE: Hapus transaksi Form Realisasi Sulam dan sinkronkan ulang MasterDataRealSulam & ListSulam
 export async function DELETE(request: NextRequest) {
   try {
-    const { allowed } = isAuthorizedForSulamForm(request, 'form_realisasi_sulam', [
-      'admin',
-      'super_admin',
-      'kepala_wilayah',
-    ]);
+    const { allowed } = await isAuthorizedForSulamForm(
+      request,
+      'form_realisasi_sulam',
+      ['user_wilayah', 'user', 'admin', 'super_admin', 'kepala_wilayah'],
+      null,
+      'delete'
+    );
     if (!allowed) {
       return NextResponse.json(
         { success: false, message: 'Akses ditolak untuk menghapus Form Realisasi Sulam.' },

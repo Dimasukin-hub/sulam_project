@@ -1,33 +1,67 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { extractSessionUser } from '@/lib/sulamRoleHelper';
-import { hasCustomMenuOverride, hasMenuAccess } from '@/lib/menuAccess';
+import {
+  canEditMenu,
+  getEffectivePortalPermissions,
+  hasCustomMenuOverride,
+  sanitizeAllowedMenus,
+} from '@/lib/menuAccess';
 import { normalizeSpekBibitLabel } from '@/lib/sulamClassOptions';
 
 export type SulamFormMenuId = 'form_order_sulam' | 'form_drop_sulam' | 'form_realisasi_sulam';
+export type SulamFormAction = 'create' | 'edit' | 'delete';
 
 /**
- * Verify whether the request's session cookie allows access to the target Sulam form menu.
- * Preserves legacy default role permissions when no custom menu override is configured.
+ * Verify whether the request's session cookie (refreshed from DB) allows write access to the target Sulam form menu
+ * and obeys View Only / per-account transaction permissions.
  */
-export function isAuthorizedForSulamForm(
+export async function isAuthorizedForSulamForm(
   request: NextRequest,
   menuId: SulamFormMenuId,
   defaultAllowedRoles: string[],
-  fallbackBodyRole?: string | null
-): { allowed: boolean; role: string } {
-  const sessionUser = extractSessionUser(request);
-  if (sessionUser) {
-    if (hasCustomMenuOverride(sessionUser, 'sulam')) {
-      return {
-        allowed: hasMenuAccess(sessionUser, 'sulam', menuId),
-        role: sessionUser.role,
-      };
+  fallbackBodyRole?: string | null,
+  action: SulamFormAction = 'create'
+): Promise<{ allowed: boolean; role: string }> {
+  const rawSession = extractSessionUser(request);
+  if (rawSession) {
+    let actor = rawSession;
+    if (rawSession.id || rawSession.name) {
+      const dbUser = await prisma.user.findFirst({
+        where: rawSession.id
+          ? { id: Number(rawSession.id) }
+          : { email: String(rawSession.name).toLowerCase() },
+        select: { id: true, role: true, email: true, allowedMenus: true },
+      });
+      if (dbUser) {
+        actor = {
+          id: dbUser.id,
+          name: dbUser.email,
+          role: dbUser.role,
+          allowedMenus: sanitizeAllowedMenus(dbUser.allowedMenus),
+        };
+      }
     }
-    const allowed =
-      defaultAllowedRoles.includes(sessionUser.role) ||
-      hasMenuAccess(sessionUser, 'sulam', menuId);
-    return { allowed, role: sessionUser.role };
+
+    const canEditThisMenu = canEditMenu(actor, 'sulam', menuId);
+    if (!canEditThisMenu) {
+      return { allowed: false, role: actor.role };
+    }
+
+    const perms = getEffectivePortalPermissions(actor, 'sulam');
+    if (action === 'edit' && !perms.canEditTransactions) {
+      return { allowed: false, role: actor.role };
+    }
+    if (action === 'delete' && !perms.canDeleteTransactions) {
+      return { allowed: false, role: actor.role };
+    }
+
+    if (hasCustomMenuOverride(actor, 'sulam')) {
+      return { allowed: true, role: actor.role };
+    }
+
+    const allowed = defaultAllowedRoles.includes(actor.role) || canEditThisMenu;
+    return { allowed, role: actor.role };
   }
 
   if (fallbackBodyRole) {
@@ -185,7 +219,35 @@ export async function applyListSulamDelta(input: ListSulamDeltaInput): Promise<v
   const positiveSulam = Math.max(0, sulamRealDelta);
   if (positiveRit === 0 && positiveDrop === 0 && positiveSulam === 0) return;
 
-  const mLoc = await prisma.masterStatusLokasi.findUnique({ where: { lokasi } });
+  const cleanLok = lokasi.trim().toUpperCase();
+  const [rawMasterLoc, stsSapRow] = await Promise.all([
+    prisma.masterStatusLokasi.findUnique({ where: { lokasi: cleanLok } }),
+    prisma.stsSap.findFirst({
+      where: { lokasi: { equals: cleanLok, mode: 'insensitive' } },
+      orderBy: [{ id: 'asc' }],
+      select: { statusLokasi: true },
+    }),
+  ]);
+  const stsSaatIni = (stsSapRow?.statusLokasi || '').trim() || null;
+  const isTwoKeyMatch =
+    rawMasterLoc &&
+    stsSaatIni &&
+    (rawMasterLoc.statusLengkap || '').trim().toUpperCase() === stsSaatIni.toUpperCase();
+  const mLoc = isTwoKeyMatch ? rawMasterLoc : null;
+
+  let tglFMax: Date | null = null;
+  if (mLoc?.forcingStd && mLoc?.fixForcing) {
+    tglFMax = mLoc.forcingStd.getTime() >= mLoc.fixForcing.getTime() ? mLoc.forcingStd : mLoc.fixForcing;
+  } else {
+    tglFMax = mLoc?.forcingStd ?? mLoc?.fixForcing ?? null;
+  }
+
+  let umurForcing: number | null = null;
+  if (mLoc?.forcingStd) {
+    const diffDays = (Date.now() - new Date(mLoc.forcingStd).getTime()) / (1000 * 60 * 60 * 24);
+    if (Number.isFinite(diffDays)) umurForcing = diffDays / 30.4;
+  }
+
   const dropDev = positiveRit - positiveDrop;
   const dropPct = positiveRit > 0 ? Number(((positiveDrop / positiveRit) * 100).toFixed(1)) : 0;
   const sulamSaldo = Math.max(0, positiveDrop - positiveSulam);
@@ -203,15 +265,17 @@ export async function applyListSulamDelta(input: ListSulamDeltaInput): Promise<v
 
   await prisma.listSulam.create({
     data: {
-      lokasi,
-      wilayah: wilayah || mLoc?.strucPlant,
-      jenisBibit: mLoc?.jenis,
-      kelasBibit: mLoc?.kelas,
-      tglRawat: mLoc?.tglRawat,
-      tglStdForcing: mLoc?.forcingStd,
-      tglFProd: mLoc?.forcingGabungan || mLoc?.forcing2027 || mLoc?.forcingProd2026,
+      lokasi: cleanLok,
+      wilayah: mLoc?.strucPlant ?? wilayah ?? null,
+      stsSaatIni,
+      jenisBibit: mLoc?.jenis ?? null,
+      kelasBibit: mLoc?.kelas ?? null,
+      tglRawat: mLoc?.tglRawat ?? null,
+      tglStdForcing: mLoc?.forcingStd ?? null,
+      tglFProd: mLoc?.fixForcing ?? null,
+      tglFMax,
       tglOrder: tglOrder ?? null,
-      umurForcing: mLoc?.umurFProd,
+      umurForcing,
       permintaanJumlah: positiveJumlah,
       permintaanRit: positiveRit,
       dropReal: positiveDrop,

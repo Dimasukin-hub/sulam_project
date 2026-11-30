@@ -63,11 +63,13 @@ export async function GET(request: NextRequest) {
 // POST: Simpan transaksi drop sulam baru
 export async function POST(request: NextRequest) {
   try {
-    const { allowed } = isAuthorizedForSulamForm(request, 'form_drop_sulam', [
-      'admin',
-      'super_admin',
-      'kepala_wilayah',
-    ]);
+    const { allowed } = await isAuthorizedForSulamForm(
+      request,
+      'form_drop_sulam',
+      ['admin', 'super_admin', 'kepala_wilayah', 'user_planting'],
+      null,
+      'create'
+    );
     if (!allowed) {
       return NextResponse.json(
         {
@@ -166,11 +168,13 @@ export async function POST(request: NextRequest) {
 // PUT: Edit data transaksi Form Drop Sulam dan sinkronkan ke MasterDataDropBibitSulam & ListSulam
 export async function PUT(request: NextRequest) {
   try {
-    const { allowed } = isAuthorizedForSulamForm(request, 'form_drop_sulam', [
-      'admin',
-      'super_admin',
-      'kepala_wilayah',
-    ]);
+    const { allowed } = await isAuthorizedForSulamForm(
+      request,
+      'form_drop_sulam',
+      ['admin', 'super_admin', 'kepala_wilayah', 'user_planting'],
+      null,
+      'edit'
+    );
     if (!allowed) {
       return NextResponse.json(
         { success: false, message: 'Akses ditolak untuk mengubah Form Drop Sulam.' },
@@ -315,11 +319,13 @@ export async function PUT(request: NextRequest) {
 // DELETE: Hapus transaksi Form Drop Sulam dan sinkronkan ulang MasterDataDropBibitSulam & ListSulam
 export async function DELETE(request: NextRequest) {
   try {
-    const { allowed } = isAuthorizedForSulamForm(request, 'form_drop_sulam', [
-      'admin',
-      'super_admin',
-      'kepala_wilayah',
-    ]);
+    const { allowed } = await isAuthorizedForSulamForm(
+      request,
+      'form_drop_sulam',
+      ['admin', 'super_admin', 'kepala_wilayah', 'user_planting'],
+      null,
+      'delete'
+    );
     if (!allowed) {
       return NextResponse.json(
         { success: false, message: 'Akses ditolak untuk menghapus Form Drop Sulam.' },
