@@ -408,90 +408,7 @@ export default function MonitorSulamView() {
         </div>
       </div>
 
-      {/* 3. Summary Monitor Sulam Per Wilayah Table */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-2xs space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-              <BarChart3 className="w-4 h-4" />
-            </span>
-            <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-              Summary Monitor Sulam Per Wilayah
-            </h3>
-          </div>
-          <span className="text-xs text-slate-400">
-            {selectedProses !== 'ALL' ? `Proses: ${selectedProses}` : 'Semua Proses'}
-          </span>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto shadow-2xs">
-          <table className="w-full text-center border-separate border-spacing-0 text-xs whitespace-nowrap">
-            <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold border-b border-slate-200 dark:border-slate-700">
-              <tr className="bg-slate-100 dark:bg-slate-800">
-                <th className="py-2.5 px-3 border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-center w-24">Wilayah</th>
-                <th className="py-2.5 px-3 border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-center">Order (Rit)</th>
-                <th className="py-2.5 px-3 border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-center">Drop (Rit)</th>
-                <th className="py-2.5 px-3 border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-center">Real Sulam (Rit)</th>
-                <th className="py-2.5 px-3 border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-center">% Drop</th>
-                <th className="py-2.5 px-3 border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-center">% Sulam</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono text-slate-800 dark:text-slate-200">
-              {wilayahSummary.map((item) => (
-                <tr key={item.wilayah} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
-                  <td className="py-2 px-3 border-r border-slate-200/70 dark:border-slate-800/70 font-bold font-sans">
-                    {item.wilayah}
-                  </td>
-                  <td className="py-2 px-3 border-r border-slate-200/70 dark:border-slate-800/70 text-blue-600 dark:text-blue-400 font-bold">
-                    {item.order}
-                  </td>
-                  <td className="py-2 px-3 border-r border-slate-200/70 dark:border-slate-800/70 text-amber-600 dark:text-amber-400 font-bold">
-                    {item.drop}
-                  </td>
-                  <td className="py-2 px-3 border-r border-slate-200/70 dark:border-slate-800/70 text-emerald-600 dark:text-emerald-400 font-bold">
-                    {item.sulam}
-                  </td>
-                  <td className="py-2 px-3 border-r border-slate-200/70 dark:border-slate-800/70 font-sans">
-                    <span className="font-semibold text-cyan-600 dark:text-cyan-400">
-                      {item.pctDrop}%
-                    </span>
-                  </td>
-                  <td className="py-2 px-3 font-sans">
-                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                      {item.pctSulam}%
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-            {/* Total Row */}
-            <tfoot className="bg-slate-100/90 dark:bg-slate-800/90 font-bold border-t-2 border-slate-300 dark:border-slate-700 font-mono text-slate-900 dark:text-white">
-              <tr>
-                <td className="py-2.5 px-3 border-r border-slate-200 dark:border-slate-700 font-sans">
-                  Total
-                </td>
-                <td className="py-2.5 px-3 border-r border-slate-200 dark:border-slate-700 text-blue-600 dark:text-blue-400">
-                  {summaryCards.order}
-                </td>
-                <td className="py-2.5 px-3 border-r border-slate-200 dark:border-slate-700 text-amber-600 dark:text-amber-400">
-                  {summaryCards.drop}
-                </td>
-                <td className="py-2.5 px-3 border-r border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400">
-                  {summaryCards.sulam}
-                </td>
-                <td className="py-2.5 px-3 border-r border-slate-200 dark:border-slate-700 text-cyan-600 dark:text-cyan-400">
-                  {summaryCards.pctDrop}%
-                </td>
-                <td className="py-2.5 px-3 text-emerald-600 dark:text-emerald-400">
-                  {summaryCards.pctSulam}%
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </div>
-
-      {/* 4. GRAFIK MONITOR SULAM: 4 VISUALISASI */}
+      {/* 3. GRAFIK MONITOR SULAM: 4 VISUALISASI */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
         {/* Baris Atas Kiri: Gabungan Grafik Batang %Drop vs %Sulam & Grafik Donat Sebaran Kebutuhan Bibit / Kelas */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
@@ -827,6 +744,89 @@ export default function MonitorSulamView() {
               </ComposedChart>
             </ResponsiveContainer>
           </div>
+        </div>
+      </div>
+
+      {/* 4. Summary Monitor Sulam Per Wilayah Table */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-2xs space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+              <BarChart3 className="w-4 h-4" />
+            </span>
+            <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+              Summary Monitor Sulam Per Wilayah
+            </h3>
+          </div>
+          <span className="text-xs text-slate-400">
+            {selectedProses !== 'ALL' ? `Proses: ${selectedProses}` : 'Semua Proses'}
+          </span>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto shadow-2xs">
+          <table className="w-full text-center border-separate border-spacing-0 text-xs whitespace-nowrap">
+            <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold border-b border-slate-200 dark:border-slate-700">
+              <tr className="bg-slate-100 dark:bg-slate-800">
+                <th className="py-2.5 px-3 border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-center w-24">Wilayah</th>
+                <th className="py-2.5 px-3 border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-center">Order (Rit)</th>
+                <th className="py-2.5 px-3 border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-center">Drop (Rit)</th>
+                <th className="py-2.5 px-3 border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-center">Real Sulam (Rit)</th>
+                <th className="py-2.5 px-3 border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-center">% Drop</th>
+                <th className="py-2.5 px-3 border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-center">% Sulam</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono text-slate-800 dark:text-slate-200">
+              {wilayahSummary.map((item) => (
+                <tr key={item.wilayah} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
+                  <td className="py-2 px-3 border-r border-slate-200/70 dark:border-slate-800/70 font-bold font-sans">
+                    {item.wilayah}
+                  </td>
+                  <td className="py-2 px-3 border-r border-slate-200/70 dark:border-slate-800/70 text-blue-600 dark:text-blue-400 font-bold">
+                    {item.order}
+                  </td>
+                  <td className="py-2 px-3 border-r border-slate-200/70 dark:border-slate-800/70 text-amber-600 dark:text-amber-400 font-bold">
+                    {item.drop}
+                  </td>
+                  <td className="py-2 px-3 border-r border-slate-200/70 dark:border-slate-800/70 text-emerald-600 dark:text-emerald-400 font-bold">
+                    {item.sulam}
+                  </td>
+                  <td className="py-2 px-3 border-r border-slate-200/70 dark:border-slate-800/70 font-sans">
+                    <span className="font-semibold text-cyan-600 dark:text-cyan-400">
+                      {item.pctDrop}%
+                    </span>
+                  </td>
+                  <td className="py-2 px-3 font-sans">
+                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                      {item.pctSulam}%
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            {/* Total Row */}
+            <tfoot className="bg-slate-100/90 dark:bg-slate-800/90 font-bold border-t-2 border-slate-300 dark:border-slate-700 font-mono text-slate-900 dark:text-white">
+              <tr>
+                <td className="py-2.5 px-3 border-r border-slate-200 dark:border-slate-700 font-sans">
+                  Total
+                </td>
+                <td className="py-2.5 px-3 border-r border-slate-200 dark:border-slate-700 text-blue-600 dark:text-blue-400">
+                  {summaryCards.order}
+                </td>
+                <td className="py-2.5 px-3 border-r border-slate-200 dark:border-slate-700 text-amber-600 dark:text-amber-400">
+                  {summaryCards.drop}
+                </td>
+                <td className="py-2.5 px-3 border-r border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400">
+                  {summaryCards.sulam}
+                </td>
+                <td className="py-2.5 px-3 border-r border-slate-200 dark:border-slate-700 text-cyan-600 dark:text-cyan-400">
+                  {summaryCards.pctDrop}%
+                </td>
+                <td className="py-2.5 px-3 text-emerald-600 dark:text-emerald-400">
+                  {summaryCards.pctSulam}%
+                </td>
+              </tr>
+            </tfoot>
+          </table>
         </div>
       </div>
 
