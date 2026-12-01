@@ -179,8 +179,6 @@ export async function POST(request: NextRequest) {
           spekBibit: kelasBibit.trim(),
           jumlah: btgPerRit,
           rit: totalRit,
-          realRit: 0,
-          manual: 0,
           keteranganProses: keterangan?.trim() || null,
         },
       });
@@ -389,8 +387,6 @@ export async function PUT(request: NextRequest) {
             spekBibit: cleanKelas,
             jumlah: newBtg,
             rit: newRit,
-            realRit: 0,
-            manual: 0,
             keteranganProses: cleanKet,
           },
         });

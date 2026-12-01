@@ -185,10 +185,10 @@ export async function computeListSulamRows(): Promise<ListSulamSummaryResult> {
     }
     const umurForcingStr = umurForcingNum !== null ? String(Math.round(umurForcingNum)) : '';
 
-    // #12-14 Permintaan Ritase (unchanged)
+    // #12-14 Permintaan Ritase (realRit dihapus dari MasterDataOrderSulam; kolom ListSulam tetap dipertahankan = 0)
     const permintaanJumlah = ord?.jumlah ?? 0;
     const permintaanRit = ord?.rit ?? 0;
-    const permintaanRealRit = ord?.realRit ?? 0;
+    const permintaanRealRit = 0;
 
     // #15-18 Monitor Drop (dropPct empty/null when division by 0 or error)
     const dropReal = drpRealRit;
@@ -202,9 +202,9 @@ export async function computeListSulamRows(): Promise<ListSulamSummaryResult> {
       }
     }
 
-    // #19-23 Monitor Sulam (unchanged)
+    // #19-23 Monitor Sulam (manual dihapus dari MasterDataOrderSulam; kolom ListSulam tetap dipertahankan = 0)
     const sulamReal = relData.totalRitPlanted;
-    const sulamManual = ord?.manual ?? 0;
+    const sulamManual = 0;
     const sulamSaldo = dropTotal - sulamReal - sulamManual;
     const pembagiSulam = dropTotal;
     let sulamPct: number | string = '-';

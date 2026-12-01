@@ -155,9 +155,7 @@ export async function POST(request: NextRequest) {
     let cRit = -1;
     let cRitCD = -1;
     let cRitFuso = -1;
-    let cRealRit = -1;
     let cSpek = -1;
-    let cManual = -1;
     let cKetProses = -1;
     let cKetMati = -1;
     let cKetRitase = -1;
@@ -174,10 +172,8 @@ export async function POST(request: NextRequest) {
         else if (str.includes('jumlah') || str === 'jml' || str.includes('batang') || str.includes('btg')) cJumlah = c;
         else if (str === 'rit cd' || str === 'rit_cd' || str === 'cd') cRitCD = c;
         else if (str === 'rit fuso' || str === 'rit_fuso' || str === 'fuso') cRitFuso = c;
-        else if (str.includes('real rit') || str.includes('real_rit')) cRealRit = c;
         else if (str === 'rit' || str.includes('permintaan rit')) { if (cRit === -1) cRit = c; }
         else if (str.includes('spek') || str.includes('bibit')) cSpek = c;
-        else if (str === 'manual') cManual = c;
         else if (str.includes('ket') && str.includes('proses')) cKetProses = c;
         else if (str.includes('ket') && str.includes('mati')) cKetMati = c;
         else if (str.includes('ket') && str.includes('ritase')) cKetRitase = c;
@@ -212,8 +208,6 @@ export async function POST(request: NextRequest) {
         jml = Math.round(rit * stdRitCD);
       }
 
-      const realRit = cRealRit !== -1 ? cleanNum(row[cRealRit]) : 0;
-      const manual = cManual !== -1 ? cleanNum(row[cManual]) : 0;
       const ketProses = cKetProses !== -1 && row[cKetProses] ? String(row[cKetProses]).trim() : null;
       const ketMati = cKetMati !== -1 && row[cKetMati] ? String(row[cKetMati]).trim() : null;
       const ketRitase = cKetRitase !== -1 && row[cKetRitase] ? String(row[cKetRitase]).trim() : null;
@@ -224,9 +218,7 @@ export async function POST(request: NextRequest) {
         tanggalOrder: tgl,
         jumlah: jml,
         rit,
-        realRit,
         spekBibit: spek,
-        manual,
         keteranganProses: ketProses,
         keteranganMati: ketMati,
         keteranganRitase: ketRitase,

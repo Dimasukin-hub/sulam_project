@@ -125,12 +125,10 @@ model MasterDataOrderSulam {
   tanggalOrder     DateTime? // 3. Tanggal Order
   jumlah           Int       @default(0) // 4. Jumlah
   rit              Float     @default(0) // 5. Rit
-  realRit          Float     @default(0) // 6. Real Rit
-  spekBibit        String?   // 7. Spek Bibit
-  manual           Float     @default(0) // 8. Manual
-  keteranganProses String?   // 9. Keterangan Proses
-  keteranganMati   String?   // 10. Keterangan Mati
-  keteranganRitase String?   // 11. Keterangan Ritase
+  spekBibit        String?   // 6. Spek Bibit
+  keteranganProses String?   // 7. Keterangan Proses
+  keteranganMati   String?   // 8. Keterangan Mati
+  keteranganRitase String?   // 9. Keterangan Ritase
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
