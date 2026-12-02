@@ -8,6 +8,7 @@ import {
   normalizeSapHeader,
   parseSapExcelDate,
 } from '@/lib/stsSapColumns';
+import { syncListSulamTable } from '@/lib/listSulamCalculator';
 
 export const dynamic = 'force-dynamic';
 
@@ -184,6 +185,7 @@ export async function POST(request: NextRequest) {
     }
 
     const totalCount = await prisma.stsSap.count();
+    await syncListSulamTable();
 
     return NextResponse.json({
       success: true,

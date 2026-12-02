@@ -2,10 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { extractSessionRole } from '@/lib/sulamRoleHelper';
 import {
-  applyListSulamDelta,
   extractRecordId,
   isAuthorizedForSulamForm,
   resolveSulamSpekRit,
+  syncListSulamTable,
 } from '@/lib/sulamFormSync';
 
 export const dynamic = 'force-dynamic';
@@ -186,17 +186,9 @@ export async function POST(request: NextRequest) {
       console.warn('Sync to MasterDataOrderSulam error:', e);
     }
 
-    // 3. Update / Sinkronisasi ke tabel database ListSulam
+    // 3. Sinkronkan penuh tabel database ListSulam
     try {
-      await applyListSulamDelta({
-        lokasi: cleanLokasi,
-        wilayah: cleanWilayah,
-        orderRitDelta: totalRit,
-        orderJumlahDelta: btgPerRit,
-        spekBibit: kelasBibit.trim(),
-        keteranganProses: keterangan?.trim() || null,
-        tglOrder: orderDate,
-      });
+      await syncListSulamTable();
     } catch (e) {
       console.warn('Sync to ListSulam error:', e);
     }
@@ -395,34 +387,9 @@ export async function PUT(request: NextRequest) {
       console.warn('Sync edit to MasterDataOrderSulam error:', e);
     }
 
-    // Sinkronkan delta ke ListSulam
+    // Sinkronkan penuh ke ListSulam
     try {
-      if (cleanLokasi === existing.lokasi) {
-        await applyListSulamDelta({
-          lokasi: cleanLokasi,
-          wilayah: cleanWilayah,
-          orderRitDelta: newRit - oldRit,
-          orderJumlahDelta: newBtg - oldBtg,
-          spekBibit: cleanKelas,
-          keteranganProses: cleanKet,
-        });
-      } else {
-        await applyListSulamDelta({
-          lokasi: existing.lokasi,
-          orderRitDelta: -oldRit,
-          orderJumlahDelta: -oldBtg,
-          recomputeOrderDate: true,
-        });
-        await applyListSulamDelta({
-          lokasi: cleanLokasi,
-          wilayah: cleanWilayah,
-          orderRitDelta: newRit,
-          orderJumlahDelta: newBtg,
-          spekBibit: cleanKelas,
-          keteranganProses: cleanKet,
-          tglOrder: existing.createdAt,
-        });
-      }
+      await syncListSulamTable();
     } catch (e) {
       console.warn('Sync edit to ListSulam error:', e);
     }
@@ -498,12 +465,7 @@ export async function DELETE(request: NextRequest) {
     }
 
     try {
-      await applyListSulamDelta({
-        lokasi: existing.lokasi,
-        orderRitDelta: -oldRit,
-        orderJumlahDelta: -oldBtg,
-        recomputeOrderDate: true,
-      });
+      await syncListSulamTable();
     } catch (e) {
       console.warn('Sync delete to ListSulam error:', e);
     }

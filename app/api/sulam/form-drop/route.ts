@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
-  applyListSulamDelta,
   extractRecordId,
   isAuthorizedForSulamForm,
   resolveSulamSpekRit,
+  syncListSulamTable,
 } from '@/lib/sulamFormSync';
 
 export const dynamic = 'force-dynamic';
@@ -139,14 +139,9 @@ export async function POST(request: NextRequest) {
       console.warn('Sync to MasterDataDropBibitSulam error:', e);
     }
 
-    // 3. Update kolom dropReal, dropTotal, dropDev, dropPct di tabel ListSulam
+    // 3. Sinkronkan penuh tabel ListSulam
     try {
-      await applyListSulamDelta({
-        lokasi: cleanLokasi,
-        wilayah: cleanWilayah,
-        dropRitDelta: totalRit,
-        spekBibit: kelasBibit?.trim() || undefined,
-      });
+      await syncListSulamTable();
     } catch (e) {
       console.warn('Sync to ListSulam error:', e);
     }
@@ -281,23 +276,7 @@ export async function PUT(request: NextRequest) {
     }
 
     try {
-      if (cleanLokasi === existing.lokasi) {
-        await applyListSulamDelta({
-          lokasi: cleanLokasi,
-          wilayah: cleanWilayah,
-          dropRitDelta: newTotalRit - oldTotalRit,
-        });
-      } else {
-        await applyListSulamDelta({
-          lokasi: existing.lokasi,
-          dropRitDelta: -oldTotalRit,
-        });
-        await applyListSulamDelta({
-          lokasi: cleanLokasi,
-          wilayah: cleanWilayah,
-          dropRitDelta: newTotalRit,
-        });
-      }
+      await syncListSulamTable();
     } catch (e) {
       console.warn('Sync edit drop to ListSulam error:', e);
     }
@@ -373,10 +352,7 @@ export async function DELETE(request: NextRequest) {
     }
 
     try {
-      await applyListSulamDelta({
-        lokasi: existing.lokasi,
-        dropRitDelta: -oldTotalRit,
-      });
+      await syncListSulamTable();
     } catch (e) {
       console.warn('Sync delete drop to ListSulam error:', e);
     }

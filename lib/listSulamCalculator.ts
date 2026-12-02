@@ -42,16 +42,55 @@ function formatToDDMMYYYY(dt: Date | string | null | undefined, emptyVal = '-'):
   return `${day}-${month}-${year}`;
 }
 
+function cleanOptionalText(val: string | null | undefined): string | null {
+  const trimmed = (val || '').trim();
+  return trimmed && trimmed !== '-' ? trimmed : null;
+}
+
 export interface ListSulamSummaryResult {
   allCalculatedRows: ListSulamCalculatedRow[];
   prosesList: string[];
+}
+
+interface ListSulamDbSyncRow {
+  wilayah: string | null;
+  lokasi: string;
+  stsSaatIni: string | null;
+  jenisBibit: string | null;
+  kelasBibit: string | null;
+  tglRawat: Date | null;
+  tglStdForcing: Date | null;
+  tglFProd: Date | null;
+  tglFMax: Date | null;
+  tglOrder: Date | null;
+  umurForcing: number | null;
+  permintaanJumlah: number;
+  permintaanRit: number;
+  permintaanRealRit: number;
+  dropReal: number;
+  dropTotal: number;
+  dropDev: number;
+  dropPct: number;
+  sulamReal: number;
+  sulamManual: number;
+  sulamSaldo: number;
+  sulamPct: number | null;
+  sulamLastDate: Date | null;
+  spekBibit: string | null;
+  keteranganProses: string | null;
+  keteranganMati: string | null;
+  keteranganRitase: string | null;
 }
 
 /**
  * Compute all 27 ListSulam columns using StsSap (Sts Saat Ini) and two-key
  * MasterStatusLokasi matching (lokasi + statusLengkap === stsSaatIni).
  */
-export async function computeListSulamRows(): Promise<ListSulamSummaryResult> {
+async function computeListSulamInternal(): Promise<{
+  allCalculatedRows: ListSulamCalculatedRow[];
+  prosesList: string[];
+  dbSyncRows: ListSulamDbSyncRow[];
+}> {
   const today = new Date();
 
   const [masterLocations, stsSapRows, allOrders, allDrops, allReals] = await Promise.all([
@@ -134,6 +173,8 @@ export async function computeListSulamRows(): Promise<ListSulamSummaryResult> {
       ent.lastDate = rel.tanggal;
     }
   }
+
+  const dbSyncMap = new Map<string, { row: ListSulamDbSyncRow; matched: boolean }>();
 
   const allCalculatedRows: ListSulamCalculatedRow[] = masterLocations.map((mLoc) => {
     const cleanLok = mLoc.lokasi.trim().toUpperCase();
@@ -219,6 +260,42 @@ export async function computeListSulamRows(): Promise<ListSulamSummaryResult> {
     const rawKp = ord?.keteranganProses?.trim();
     const canonicalKp = rawKp ? prosesMap.get(rawKp.toLowerCase()) || rawKp : '-';
 
+    const existingSyncEntry = dbSyncMap.get(cleanLok);
+    if (!existingSyncEntry || (!existingSyncEntry.matched && matchedMaster !== null)) {
+      dbSyncMap.set(cleanLok, {
+        matched: matchedMaster !== null,
+        row: {
+          wilayah: cleanOptionalText(wil),
+          lokasi: cleanLok,
+          stsSaatIni: cleanOptionalText(stsSaatIni),
+          jenisBibit: cleanOptionalText(jenisBibit),
+          kelasBibit: cleanOptionalText(kelasBibit),
+          tglRawat: matchedMaster?.tglRawat ?? null,
+          tglStdForcing: matchedMaster?.forcingStd ?? null,
+          tglFProd: matchedMaster?.fixForcing ?? null,
+          tglFMax: tglFMaxDate,
+          tglOrder: ord?.tanggalOrder ?? null,
+          umurForcing: umurForcingNum,
+          permintaanJumlah,
+          permintaanRit,
+          permintaanRealRit,
+          dropReal,
+          dropTotal,
+          dropDev,
+          dropPct: dropPct ?? 0,
+          sulamReal,
+          sulamManual,
+          sulamSaldo,
+          sulamPct: typeof sulamPct === 'number' ? sulamPct : null,
+          sulamLastDate: relData.lastDate ?? null,
+          spekBibit: cleanOptionalText(ord?.spekBibit),
+          keteranganProses: cleanOptionalText(canonicalKp),
+          keteranganMati: cleanOptionalText(ord?.keteranganMati),
+          keteranganRitase: cleanOptionalText(ord?.keteranganRitase),
+        },
+      });
+    }
+
     return {
       wilayah: wil,
       lokasi: mLoc.lokasi,
@@ -255,6 +332,34 @@ export async function computeListSulamRows(): Promise<ListSulamSummaryResult> {
   return {
     allCalculatedRows,
     prosesList: Array.from(prosesMap.values()).sort(),
+    dbSyncRows: Array.from(dbSyncMap.values()).map((entry) => entry.row),
   };
+}
+
+export async function computeListSulamRows(): Promise<ListSulamSummaryResult> {
+  const { allCalculatedRows, prosesList } = await computeListSulamInternal();
+  return { allCalculatedRows, prosesList };
+}
+
+/**
+ * Rebuild the physical ListSulam table from computeListSulamInternal() without modifying MasterStatusLokasi.
+ */
+export async function syncListSulamTable(): Promise<{ syncedCount: number }> {
+  const { dbSyncRows } = await computeListSulamInternal();
+
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.listSulam.deleteMany({});
+      for (let i = 0; i < dbSyncRows.length; i += 200) {
+        await tx.listSulam.createMany({
+          data: dbSyncRows.slice(i, i + 200),
+          skipDuplicates: true,
+        });
+      }
+    },
+    { timeout: 20000 }
+  );
+
+  return { syncedCount: dbSyncRows.length };
 }
 

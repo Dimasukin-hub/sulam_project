@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import * as XLSX from 'xlsx';
+import { syncListSulamTable } from '@/lib/listSulamCalculator';
 
 export const dynamic = 'force-dynamic';
 
@@ -276,6 +277,8 @@ export async function POST(request: NextRequest) {
         await prisma.masterDataRealSulam.create({ data: rec });
       }
     }
+
+    await syncListSulamTable();
 
     return NextResponse.json({
       success: true,

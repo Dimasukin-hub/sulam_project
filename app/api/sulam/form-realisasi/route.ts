@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
-  applyListSulamDelta,
   extractRecordId,
   isAuthorizedForSulamForm,
   resolveLocationRealSpec,
+  syncListSulamTable,
 } from '@/lib/sulamFormSync';
 
 export const dynamic = 'force-dynamic';
@@ -134,14 +134,9 @@ export async function POST(request: NextRequest) {
       console.warn('Sync to MasterDataRealSulam error:', e);
     }
 
-    // 3. Update tabel ListSulam: menambah sulamReal dan mengurangi sulamSaldo
+    // 3. Sinkronkan penuh tabel ListSulam
     try {
-      await applyListSulamDelta({
-        lokasi: cleanLokasi,
-        wilayah: cleanWilayah,
-        sulamRealDelta: ritPlanted,
-        recomputeLastSulamDate: true,
-      });
+      await syncListSulamTable();
     } catch (e) {
       console.warn('Sync to ListSulam error:', e);
     }
@@ -268,26 +263,7 @@ export async function PUT(request: NextRequest) {
     }
 
     try {
-      if (cleanLokasi === existing.lokasi) {
-        await applyListSulamDelta({
-          lokasi: cleanLokasi,
-          wilayah: cleanWilayah,
-          sulamRealDelta: newRitPlanted - oldRitPlanted,
-          recomputeLastSulamDate: true,
-        });
-      } else {
-        await applyListSulamDelta({
-          lokasi: existing.lokasi,
-          sulamRealDelta: -oldRitPlanted,
-          recomputeLastSulamDate: true,
-        });
-        await applyListSulamDelta({
-          lokasi: cleanLokasi,
-          wilayah: cleanWilayah,
-          sulamRealDelta: newRitPlanted,
-          recomputeLastSulamDate: true,
-        });
-      }
+      await syncListSulamTable();
     } catch (e) {
       console.warn('Sync edit realisasi to ListSulam error:', e);
     }
@@ -364,11 +340,7 @@ export async function DELETE(request: NextRequest) {
     }
 
     try {
-      await applyListSulamDelta({
-        lokasi: existing.lokasi,
-        sulamRealDelta: -oldRitPlanted,
-        recomputeLastSulamDate: true,
-      });
+      await syncListSulamTable();
     } catch (e) {
       console.warn('Sync delete realisasi to ListSulam error:', e);
     }
