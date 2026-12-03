@@ -40,21 +40,31 @@ export async function GET(request: NextRequest) {
     let sumPctDrop = 0;
     let sumPctSulam = 0;
 
-    const wilayahSummary = WILAYAH_DEFAULT.map((wil) => {
-      const wilRows = filteredByProsesRows.filter((r) => r.wilayah.toUpperCase() === wil);
+    // Helper agregasi Order (per baris) serta Drop & Sulam (1x per lokasi agar tidak double-count)
+    const aggregateGroupMetrics = (rows: typeof filteredByProsesRows) => {
       let order = 0;
       let drop = 0;
       let sulam = 0;
-
-      for (const r of wilRows) {
+      const seenLocs = new Set<string>();
+      for (const r of rows) {
         order += r.permintaanRit;
-        drop += r.dropTotal;
-        sulam += r.sulamReal;
+        const lokKey = r.lokasi.trim().toUpperCase();
+        if (!seenLocs.has(lokKey)) {
+          seenLocs.add(lokKey);
+          drop += r.dropTotal;
+          sulam += r.sulamReal;
+        }
       }
+      return {
+        order: parseFloat(order.toFixed(1)),
+        drop: parseFloat(drop.toFixed(1)),
+        sulam: parseFloat(sulam.toFixed(1)),
+      };
+    };
 
-      order = parseFloat(order.toFixed(1));
-      drop = parseFloat(drop.toFixed(1));
-      sulam = parseFloat(sulam.toFixed(1));
+    const wilayahSummary = WILAYAH_DEFAULT.map((wil) => {
+      const wilRows = filteredByProsesRows.filter((r) => r.wilayah.toUpperCase() === wil);
+      const { order, drop, sulam } = aggregateGroupMetrics(wilRows);
       const deviasi = parseFloat((order - drop).toFixed(1));
 
       const pctDrop = order > 0 ? parseFloat(((drop / order) * 100).toFixed(1)) : 0;
@@ -106,24 +116,16 @@ export async function GET(request: NextRequest) {
 
     const umurForcingChart = umurForcingCategories.map((cat) => {
       const catRows = filteredByProsesRows.filter((r) => cat.match(r.umurForcingNum));
-      let catOrder = 0;
-      let catDrop = 0;
-      let catSulam = 0;
-
-      for (const r of catRows) {
-        catOrder += r.permintaanRit;
-        catDrop += r.dropTotal;
-        catSulam += r.sulamReal;
-      }
+      const { order: catOrder, drop: catDrop, sulam: catSulam } = aggregateGroupMetrics(catRows);
 
       const pctDrop = catOrder > 0 ? parseFloat(((catDrop / catOrder) * 100).toFixed(1)) : 0;
       const pctSulam = catDrop > 0 ? parseFloat(((catSulam / catDrop) * 100).toFixed(1)) : 0;
 
       return {
         kategori: cat.label,
-        order: parseFloat(catOrder.toFixed(1)),
-        drop: parseFloat(catDrop.toFixed(1)),
-        sulam: parseFloat(catSulam.toFixed(1)),
+        order: catOrder,
+        drop: catDrop,
+        sulam: catSulam,
         pctDrop,
         pctSulam,
       };

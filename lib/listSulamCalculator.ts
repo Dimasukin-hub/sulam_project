@@ -95,7 +95,7 @@ async function computeListSulamInternal(): Promise<{
       orderBy: [{ strucPlant: 'asc' }, { lokasi: 'asc' }],
     }),
     prisma.stsSap.findMany({
-      select: { lokasi: true, statusLokasi: true },
+      select: { lokasi: true, statusLokasi: true, plantationCode: true },
       orderBy: [{ id: 'asc' }],
     }),
     prisma.masterDataOrderSulam.findMany({
@@ -109,19 +109,36 @@ async function computeListSulamInternal(): Promise<{
     }),
   ]);
 
-  // #3 Sts Saat Ini: exact Lokasi match -> first statusLokasi in StsSap
+  // #3 Sts Saat Ini: exact Lokasi match -> first statusLokasi & plantationCode in StsSap
   const stsSapMap = new Map<string, string>();
+  const stsSapWilMap = new Map<string, string>();
   for (const sap of stsSapRows) {
     const lok = sap.lokasi.trim().toUpperCase();
-    if (lok && !stsSapMap.has(lok)) {
+    if (!lok) continue;
+    if (!stsSapMap.has(lok)) {
       stsSapMap.set(lok, (sap.statusLokasi || '').trim());
+    }
+    if (sap.plantationCode && sap.plantationCode.trim() && !stsSapWilMap.has(lok)) {
+      stsSapWilMap.set(lok, sap.plantationCode.trim().toUpperCase());
     }
   }
 
-  // Two-key MasterStatusLokasi lookup: (lokasi + statusLengkap) -> first row
+  // Map MasterStatusLokasi by (lokasi + statusLengkap) and fallback by lokasi alone (Opsi B)
   const masterTwoKeyMap = new Map<string, (typeof masterLocations)[number]>();
+  const masterByLocationMap = new Map<string, (typeof masterLocations)[number]>();
+  const orderedLocationKeys: string[] = [];
+  const seenLocationKeys = new Set<string>();
+
   for (const mLoc of masterLocations) {
     const lok = mLoc.lokasi.trim().toUpperCase();
+    if (!lok) continue;
+    if (!seenLocationKeys.has(lok)) {
+      seenLocationKeys.add(lok);
+      orderedLocationKeys.push(lok);
+    }
+    if (!masterByLocationMap.has(lok)) {
+      masterByLocationMap.set(lok, mLoc);
+    }
     const sts = (mLoc.statusLengkap || '').trim().toUpperCase();
     const compositeKey = `${lok}||${sts}`;
     if (!masterTwoKeyMap.has(compositeKey)) {
@@ -129,16 +146,18 @@ async function computeListSulamInternal(): Promise<{
     }
   }
 
-  // Map Order per Lokasi (latest order) & distinct Keterangan Proses
-  const orderMap = new Map<string, any>();
+  // Group ALL Orders per Lokasi (keep each order row separate, newest first) & distinct Keterangan Proses
+  const ordersByLokMap = new Map<string, any[]>();
   const prosesMap = new Map<string, string>();
   prosesMap.set('proses', 'Proses');
   prosesMap.set('selesai', 'Selesai');
   for (const ord of allOrders) {
     const lok = ord.lokasi.trim().toUpperCase();
-    if (!orderMap.has(lok)) {
-      orderMap.set(lok, ord);
+    if (!lok) continue;
+    if (!ordersByLokMap.has(lok)) {
+      ordersByLokMap.set(lok, []);
     }
+    ordersByLokMap.get(lok)!.push(ord);
     if (ord.keteranganProses && ord.keteranganProses.trim()) {
       const raw = ord.keteranganProses.trim();
       const lower = raw.toLowerCase();
@@ -153,6 +172,7 @@ async function computeListSulamInternal(): Promise<{
   const dropMap = new Map<string, number>();
   for (const drp of allDrops) {
     const lok = drp.lokasi.trim().toUpperCase();
+    if (!lok) continue;
     if (drp.statusDrop === 'V') {
       dropMap.set(lok, (dropMap.get(lok) || 0) + (drp.jumlahRit || 0));
     }
@@ -162,6 +182,7 @@ async function computeListSulamInternal(): Promise<{
   const realMap = new Map<string, { totalRitPlanted: number; lastDate: Date | null }>();
   for (const rel of allReals) {
     const lok = rel.lokasi.trim().toUpperCase();
+    if (!lok) continue;
     if (!realMap.has(lok)) {
       realMap.set(lok, { totalRitPlanted: 0, lastDate: null });
     }
@@ -172,23 +193,38 @@ async function computeListSulamInternal(): Promise<{
     }
   }
 
-  const dbSyncMap = new Map<string, { row: ListSulamDbSyncRow; matched: boolean }>();
+  // Include any locations present in Order, Drop, or Real that are missing from MasterStatusLokasi
+  const extraLocations: string[] = [];
+  for (const lok of [...ordersByLokMap.keys(), ...dropMap.keys(), ...realMap.keys()]) {
+    if (!seenLocationKeys.has(lok)) {
+      seenLocationKeys.add(lok);
+      extraLocations.push(lok);
+    }
+  }
+  extraLocations.sort();
+  const allLocationKeys = [...orderedLocationKeys, ...extraLocations];
 
-  const allCalculatedRows: ListSulamCalculatedRow[] = masterLocations.map((mLoc) => {
-    const cleanLok = mLoc.lokasi.trim().toUpperCase();
+  const dbSyncMap = new Map<string, ListSulamDbSyncRow>();
+  const allCalculatedRows: ListSulamCalculatedRow[] = [];
+
+  for (const cleanLok of allLocationKeys) {
+    const mLoc = masterByLocationMap.get(cleanLok) || null;
+    const lokOrders = ordersByLokMap.get(cleanLok) || [];
+    const displayLokasi = mLoc?.lokasi || lokOrders[0]?.lokasi || cleanLok;
     const stsSaatIni = stsSapMap.get(cleanLok) || '';
 
-    // Two-criteria lookup (Lokasi === mLoc.lokasi && Sts Saat Ini === mLoc.statusLengkap)
-    const matchedMaster = stsSaatIni
+    // Two-criteria lookup first, fallback to MasterStatusLokasi by Lokasi (Opsi B)
+    const twoKeyMatched = stsSaatIni
       ? masterTwoKeyMap.get(`${cleanLok}||${stsSaatIni.trim().toUpperCase()}`) || null
       : null;
+    const matchedMaster = twoKeyMatched || mLoc;
 
-    const ord = orderMap.get(cleanLok);
     const drpRealRit = dropMap.get(cleanLok) || 0;
     const relData = realMap.get(cleanLok) || { totalRitPlanted: 0, lastDate: null };
 
-    // #1 Wilayah, #4 Jenis BB, #5 Kelas BB, #6 Tgl Rawat
-    const wil = matchedMaster?.strucPlant?.trim() || '';
+    // #1 Wilayah (fallback to Order/StsSap wilayah if not in MasterStatusLokasi), #4 Jenis BB, #5 Kelas BB, #6 Tgl Rawat
+    const fallbackOrderWil = lokOrders.find((o) => o.wilayah && o.wilayah.trim())?.wilayah?.trim().toUpperCase() || '';
+    const wil = matchedMaster?.strucPlant?.trim() || fallbackOrderWil || stsSapWilMap.get(cleanLok) || '';
     const jenisBibit = matchedMaster?.jenis?.trim() || '';
     const kelasBibit = matchedMaster?.kelas?.trim() || '';
     const tglRawatStr = matchedMaster?.tglRawat ? formatToDDMMYYYY(matchedMaster.tglRawat, '') : '';
@@ -207,9 +243,6 @@ async function computeListSulamInternal(): Promise<{
     }
     const tglFMaxStr = tglFMaxDate ? formatToDDMMYYYY(tglFMaxDate, '') : '';
 
-    // #10 Tanggal Order (unchanged)
-    const tglOrderStr = formatToDDMMYYYY(ord?.tanggalOrder);
-
     // #11 Umur Forcing: (today - Tanggal Std Forcing) / 30.4 without rounding; empty if Tanggal Std Forcing is empty
     let umurForcingNum: number | null = null;
     if (matchedMaster?.forcingStd) {
@@ -222,24 +255,8 @@ async function computeListSulamInternal(): Promise<{
     }
     const umurForcingStr = umurForcingNum !== null ? String(Math.round(umurForcingNum)) : '';
 
-    // #12-14 Permintaan Ritase (realRit dihapus dari MasterDataOrderSulam; kolom ListSulam tetap dipertahankan = 0)
-    const permintaanJumlah = ord?.jumlah ?? 0;
-    const permintaanRit = ord?.rit ?? 0;
-    const permintaanRealRit = 0;
-
-    // #15-18 Monitor Drop (dropPct empty/null when division by 0 or error)
     const dropReal = drpRealRit;
-    const dropTotal = permintaanRealRit + dropReal;
-    const dropDev = permintaanRit - dropTotal;
-    let dropPct: number | null = null;
-    if (permintaanRit > 0) {
-      const pct = (dropTotal / permintaanRit) * 100;
-      if (Number.isFinite(pct)) {
-        dropPct = Number(pct.toFixed(1));
-      }
-    }
-
-    // #19-23 Monitor Sulam (manual dihapus dari MasterDataOrderSulam; kolom ListSulam tetap dipertahankan = 0)
+    const dropTotal = dropReal;
     const sulamReal = relData.totalRitPlanted;
     const sulamManual = 0;
     const sulamSaldo = dropTotal - sulamReal - sulamManual;
@@ -252,80 +269,102 @@ async function computeListSulamInternal(): Promise<{
     }
     const sulamLastDateStr = formatToDDMMYYYY(relData.lastDate);
 
-    // #24-27 Spek & Keterangan (unchanged)
-    const rawKp = ord?.keteranganProses?.trim();
-    const canonicalKp = rawKp ? prosesMap.get(rawKp.toLowerCase()) || rawKp : '-';
+    // Emit each MasterDataOrderSulam row separately (or a single empty-order row if location has none)
+    const orderEntries = lokOrders.length > 0 ? lokOrders : [null];
+    for (const ord of orderEntries) {
+      const tglOrderStr = formatToDDMMYYYY(ord?.tanggalOrder);
+      const permintaanJumlah = ord?.jumlah ?? 0;
+      const permintaanRit = ord?.rit ?? 0;
+      const permintaanRealRit = 0;
+      const dropDev = permintaanRit - dropTotal;
+      let dropPct: number | null = null;
+      if (permintaanRit > 0) {
+        const pct = (dropTotal / permintaanRit) * 100;
+        if (Number.isFinite(pct)) {
+          dropPct = Number(pct.toFixed(1));
+        }
+      }
 
-    const existingSyncEntry = dbSyncMap.get(cleanLok);
-    if (!existingSyncEntry || (!existingSyncEntry.matched && matchedMaster !== null)) {
-      dbSyncMap.set(cleanLok, {
-        matched: matchedMaster !== null,
-        row: {
-          wilayah: cleanOptionalText(wil),
-          lokasi: cleanLok,
-          stsSaatIni: cleanOptionalText(stsSaatIni),
-          jenisBibit: cleanOptionalText(jenisBibit),
-          kelasBibit: cleanOptionalText(kelasBibit),
-          tglRawat: matchedMaster?.tglRawat ?? null,
-          tglFMax: tglFMaxDate,
-          tglOrder: ord?.tanggalOrder ?? null,
-          umurForcing: umurForcingNum,
-          permintaanJumlah,
-          permintaanRit,
-          permintaanRealRit,
-          dropReal,
-          dropTotal,
-          dropDev,
-          dropPct: dropPct ?? 0,
-          sulamReal,
-          sulamManual,
-          sulamSaldo,
-          sulamPct: typeof sulamPct === 'number' ? sulamPct : null,
-          sulamLastDate: relData.lastDate ?? null,
-          spekBibit: cleanOptionalText(ord?.spekBibit),
-          keteranganProses: cleanOptionalText(canonicalKp),
-          keteranganMati: cleanOptionalText(ord?.keteranganMati),
-          keteranganRitase: cleanOptionalText(ord?.keteranganRitase),
-        },
+      const rawKp = ord?.keteranganProses?.trim();
+      const canonicalKp = rawKp ? prosesMap.get(rawKp.toLowerCase()) || rawKp : '-';
+
+      allCalculatedRows.push({
+        wilayah: wil,
+        lokasi: displayLokasi,
+        stsSaatIni,
+        jenisBibit,
+        kelasBibit,
+        tglRawat: tglRawatStr,
+        tglFMax: tglFMaxStr,
+        tglOrder: tglOrderStr,
+        umurForcing: umurForcingStr,
+        umurForcingNum,
+        hasOrder: Boolean(ord),
+        permintaanJumlah,
+        permintaanRit,
+        permintaanRealRit,
+        dropReal,
+        dropTotal,
+        dropDev,
+        dropPct,
+        sulamReal,
+        sulamManual,
+        sulamSaldo,
+        sulamPct,
+        sulamPctNum,
+        sulamLastDate: sulamLastDateStr,
+        spekBibit: ord?.spekBibit || '-',
+        keteranganProses: canonicalKp,
+        keteranganMati: ord?.keteranganMati || '-',
+        keteranganRitase: ord?.keteranganRitase || '-',
       });
     }
 
-    return {
-      wilayah: wil,
-      lokasi: mLoc.lokasi,
-      stsSaatIni,
-      jenisBibit,
-      kelasBibit,
-      tglRawat: tglRawatStr,
-      tglFMax: tglFMaxStr,
-      tglOrder: tglOrderStr,
-      umurForcing: umurForcingStr,
-      umurForcingNum,
-      hasOrder: Boolean(ord),
-      permintaanJumlah,
-      permintaanRit,
-      permintaanRealRit,
+    // Aggregate per-location totals for physical ListSulam DB table (lokasi is @unique)
+    const latestOrd = lokOrders[0] || null;
+    const totalPermintaanJumlah = lokOrders.reduce((acc, o) => acc + (o.jumlah ?? 0), 0);
+    const totalPermintaanRit = lokOrders.reduce((acc, o) => acc + (o.rit ?? 0), 0);
+    const aggDropDev = totalPermintaanRit - dropTotal;
+    const aggDropPct =
+      totalPermintaanRit > 0 && Number.isFinite((dropTotal / totalPermintaanRit) * 100)
+        ? Number(((dropTotal / totalPermintaanRit) * 100).toFixed(1))
+        : 0;
+    const latestKpRaw = latestOrd?.keteranganProses?.trim();
+    const latestCanonicalKp = latestKpRaw ? prosesMap.get(latestKpRaw.toLowerCase()) || latestKpRaw : '-';
+
+    dbSyncMap.set(cleanLok, {
+      wilayah: cleanOptionalText(wil),
+      lokasi: cleanLok,
+      stsSaatIni: cleanOptionalText(stsSaatIni),
+      jenisBibit: cleanOptionalText(jenisBibit),
+      kelasBibit: cleanOptionalText(kelasBibit),
+      tglRawat: matchedMaster?.tglRawat ?? null,
+      tglFMax: tglFMaxDate,
+      tglOrder: latestOrd?.tanggalOrder ?? null,
+      umurForcing: umurForcingNum,
+      permintaanJumlah: totalPermintaanJumlah,
+      permintaanRit: totalPermintaanRit,
+      permintaanRealRit: 0,
       dropReal,
       dropTotal,
-      dropDev,
-      dropPct,
+      dropDev: aggDropDev,
+      dropPct: aggDropPct,
       sulamReal,
       sulamManual,
       sulamSaldo,
-      sulamPct,
-      sulamPctNum,
-      sulamLastDate: sulamLastDateStr,
-      spekBibit: ord?.spekBibit || '-',
-      keteranganProses: canonicalKp,
-      keteranganMati: ord?.keteranganMati || '-',
-      keteranganRitase: ord?.keteranganRitase || '-',
-    };
-  });
+      sulamPct: typeof sulamPct === 'number' ? sulamPct : null,
+      sulamLastDate: relData.lastDate ?? null,
+      spekBibit: cleanOptionalText(latestOrd?.spekBibit),
+      keteranganProses: cleanOptionalText(latestCanonicalKp),
+      keteranganMati: cleanOptionalText(latestOrd?.keteranganMati),
+      keteranganRitase: cleanOptionalText(latestOrd?.keteranganRitase),
+    });
+  }
 
   return {
     allCalculatedRows,
     prosesList: Array.from(prosesMap.values()).sort(),
-    dbSyncRows: Array.from(dbSyncMap.values()).map((entry) => entry.row),
+    dbSyncRows: Array.from(dbSyncMap.values()),
   };
 }
 

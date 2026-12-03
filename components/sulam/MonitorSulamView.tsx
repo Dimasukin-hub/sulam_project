@@ -1033,7 +1033,7 @@ export default function MonitorSulamView() {
 
                   return (
                   <tr
-                    key={row.lokasi || idx}
+                    key={`${row.lokasi}-${idx}`}
                     className="group hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                   >
                     {/* No */}
