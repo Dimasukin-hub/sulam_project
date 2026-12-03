@@ -15,6 +15,7 @@ export { syncListSulamTable };
 export type SulamFormMenuId =
   | 'monitor_sulam'
   | 'approval_order'
+  | 'master_data'
   | 'form_order_sulam'
   | 'form_drop_sulam'
   | 'form_realisasi_sulam';
@@ -185,5 +186,38 @@ export async function extractRecordId(request: NextRequest): Promise<number | nu
     // ignore empty/non-JSON DELETE body
   }
   return null;
+}
+
+/**
+ * Verify that the authenticated Sulam session has edit access on `master_data` and delete transaction permission.
+ */
+export async function verifySulamMasterDelete(
+  request: NextRequest
+): Promise<{ authorized: boolean; status?: number; message?: string }> {
+  const actor = await resolveSulamSessionActor(request);
+  if (!actor) {
+    return {
+      authorized: false,
+      status: 401,
+      message: 'Sesi login tidak ditemukan. Silakan login kembali.',
+    };
+  }
+  const canEditMaster = canEditMenu(
+    { role: actor.role, allowedMenus: actor.allowedMenus },
+    'sulam',
+    'master_data'
+  );
+  const perms = getEffectivePortalPermissions(
+    { role: actor.role, allowedMenus: actor.allowedMenus },
+    'sulam'
+  );
+  if (!canEditMaster || !perms.canDeleteTransactions) {
+    return {
+      authorized: false,
+      status: 403,
+      message: 'Akses ditolak. Akun Anda tidak memiliki izin menghapus Master Data Sulam.',
+    };
+  }
+  return { authorized: true };
 }
 

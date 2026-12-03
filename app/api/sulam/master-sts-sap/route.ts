@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { extractRecordId, verifySulamMasterDelete } from '@/lib/sulamFormSync';
 import { prisma } from '@/lib/prisma';
 import * as XLSX from 'xlsx';
 import {
@@ -199,6 +200,39 @@ export async function POST(request: NextRequest) {
     console.error('Error in POST /api/sulam/master-sts-sap:', error);
     return NextResponse.json(
       { success: false, message: 'Gagal mengunggah data Sts SAP: ' + error.message },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const auth = await verifySulamMasterDelete(request);
+    if (!auth.authorized) {
+      return NextResponse.json(
+        { success: false, message: auth.message || 'Anda tidak memiliki izin untuk menghapus data.' },
+        { status: auth.status || 403 }
+      );
+    }
+
+    const id = await extractRecordId(request);
+    if (!id) {
+      return NextResponse.json({ success: false, message: 'ID data tidak valid.' }, { status: 400 });
+    }
+
+    const existing = await prisma.stsSap.findUnique({ where: { id } });
+    if (!existing) {
+      return NextResponse.json({ success: false, message: 'Data master Sts SAP tidak ditemukan.' }, { status: 404 });
+    }
+
+    await prisma.stsSap.delete({ where: { id } });
+    await syncListSulamTable();
+
+    return NextResponse.json({ success: true, message: 'Data master Sts SAP berhasil dihapus.' });
+  } catch (error: any) {
+    console.error('Error in DELETE /api/sulam/master-sts-sap:', error);
+    return NextResponse.json(
+      { success: false, message: 'Gagal menghapus data Sts SAP: ' + (error?.message || 'Unknown error') },
       { status: 500 }
     );
   }

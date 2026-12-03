@@ -18,8 +18,10 @@ import {
   X,
   FileText,
   Calendar,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
+import DeleteConfirmationModal from '@/components/DeleteConfirmationModal';
 
 const WILAYAH_LIST = ['AW01', 'AW02', 'AW03', 'AW04', 'AW05', 'AW06', 'AW07'];
 const MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agt', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -35,8 +37,11 @@ const formatToDDMMYYYY = (dt: Date | string | null | undefined): string => {
 };
 
 export default function MasterOrderSulamView() {
-  const { canEditMenuAccess } = useAuth();
+  const { canEditMenuAccess, isMenuViewOnlyAccess, getPortalPermissions } = useAuth();
   const canUploadMasterData = canEditMenuAccess('sulam', 'master_data');
+  const isMasterViewOnly = isMenuViewOnlyAccess('sulam', 'master_data');
+  const sulamPerms = getPortalPermissions('sulam');
+  const canDeleteMaster = !isMasterViewOnly && canUploadMasterData && sulamPerms.canDeleteTransactions;
   const [dataList, setDataList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [totalCount, setTotalCount] = useState(0);
@@ -58,6 +63,35 @@ export default function MasterOrderSulamView() {
   const [isUploading, setIsUploading] = useState(false);
   const [uploadMessage, setUploadMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Delete modal state
+  const [deletingItem, setDeletingItem] = useState<any | null>(null);
+  const [isDeletingItem, setIsDeletingItem] = useState(false);
+
+  const handleConfirmDelete = async () => {
+    if (!deletingItem) return;
+    try {
+      setIsDeletingItem(true);
+      const res = await fetch(`/api/sulam/master-order?id=${deletingItem.id}`, {
+        method: 'DELETE',
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        alert(json.message || 'Gagal menghapus data master order sulam.');
+        return;
+      }
+      setDeletingItem(null);
+      await fetchData(true);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('sulam_updated'));
+        window.dispatchEvent(new CustomEvent('master_data_updated'));
+      }
+    } catch {
+      alert('Terjadi kesalahan koneksi saat menghapus data master order.');
+    } finally {
+      setIsDeletingItem(false);
+    }
+  };
 
   // Click Outside Listener untuk menutup MonthPicker
   useEffect(() => {
@@ -475,13 +509,16 @@ export default function MasterOrderSulamView() {
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[150px]">Spek Bibit</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[140px]">Keterangan Proses</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[130px]">Keterangan Mati</th>
-                <th className="py-3 px-3 text-center border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[140px]">Keterangan Ritase</th>
+                <th className={`py-3 px-3 text-center ${canDeleteMaster ? 'border-r ' : ''}border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[140px]`}>Keterangan Ritase</th>
+                {canDeleteMaster && (
+                  <th className="py-3 px-3 text-center border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[70px]">Aksi</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
               {loading ? (
                 <tr>
-                  <td colSpan={10} className="py-16 text-center text-slate-400">
+                  <td colSpan={canDeleteMaster ? 11 : 10} className="py-16 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <RefreshCw className="w-6 h-6 animate-spin text-emerald-500" />
                       <p className="text-xs font-semibold">Memuat master data order sulam...</p>
@@ -490,7 +527,7 @@ export default function MasterOrderSulamView() {
                 </tr>
               ) : dataList.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-16 text-center text-slate-400">
+                  <td colSpan={canDeleteMaster ? 11 : 10} className="py-16 text-center text-slate-400">
                     <p className="text-xs font-semibold">Tidak ada data order sulam yang cocok.</p>
                   </td>
                 </tr>
@@ -527,9 +564,21 @@ export default function MasterOrderSulamView() {
                     <td className="py-2.5 px-3 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70">
                       {row.keteranganMati || '-'}
                     </td>
-                    <td className="py-2.5 px-3 text-center text-slate-600 dark:text-slate-400">
+                    <td className={`py-2.5 px-3 text-center text-slate-600 dark:text-slate-400${canDeleteMaster ? ' border-r border-slate-200/70 dark:border-slate-800/70' : ''}`}>
                       {row.keteranganRitase || '-'}
                     </td>
+                    {canDeleteMaster && (
+                      <td className="py-2.5 px-3 text-center">
+                        <button
+                          type="button"
+                          onClick={() => setDeletingItem(row)}
+                          className="inline-flex items-center justify-center p-1.5 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 transition-colors cursor-pointer"
+                          title="Hapus Data"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
@@ -675,6 +724,15 @@ export default function MasterOrderSulamView() {
           </div>
         </div>
       )}
+
+      <DeleteConfirmationModal
+        isOpen={Boolean(deletingItem)}
+        onClose={() => !isDeletingItem && setDeletingItem(null)}
+        onConfirm={handleConfirmDelete}
+        title="Hapus Data Master Order Sulam"
+        itemLabel={deletingItem ? `${deletingItem.lokasi}${deletingItem.tanggalOrder ? ` (${formatToDDMMYYYY(deletingItem.tanggalOrder)})` : ''}` : undefined}
+        isDeleting={isDeletingItem}
+      />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { extractRecordId, verifySulamMasterDelete } from '@/lib/sulamFormSync';
 import { prisma } from '@/lib/prisma';
 import * as XLSX from 'xlsx';
 import { syncListSulamTable } from '@/lib/listSulamCalculator';
@@ -327,6 +328,39 @@ export async function POST(request: NextRequest) {
     console.error('Error in POST /api/sulam/master-drop:', error);
     return NextResponse.json(
       { success: false, message: 'Gagal memproses unggahan data master drop bibit sulam.' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const auth = await verifySulamMasterDelete(request);
+    if (!auth.authorized) {
+      return NextResponse.json(
+        { success: false, message: auth.message || 'Anda tidak memiliki izin untuk menghapus data.' },
+        { status: auth.status || 403 }
+      );
+    }
+
+    const id = await extractRecordId(request);
+    if (!id) {
+      return NextResponse.json({ success: false, message: 'ID data tidak valid.' }, { status: 400 });
+    }
+
+    const existing = await prisma.masterDataDropBibitSulam.findUnique({ where: { id } });
+    if (!existing) {
+      return NextResponse.json({ success: false, message: 'Data master drop bibit tidak ditemukan.' }, { status: 404 });
+    }
+
+    await prisma.masterDataDropBibitSulam.delete({ where: { id } });
+    await syncListSulamTable();
+
+    return NextResponse.json({ success: true, message: 'Data master drop bibit sulam berhasil dihapus.' });
+  } catch (error: any) {
+    console.error('Error in DELETE /api/sulam/master-drop:', error);
+    return NextResponse.json(
+      { success: false, message: 'Gagal menghapus data master drop bibit sulam: ' + (error?.message || 'Unknown error') },
       { status: 500 }
     );
   }

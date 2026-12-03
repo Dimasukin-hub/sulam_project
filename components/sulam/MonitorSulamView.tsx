@@ -41,6 +41,31 @@ import {
 
 const WILAYAH_LIST = ['AW01', 'AW02', 'AW03', 'AW04', 'AW05', 'AW06', 'AW07'];
 
+// Custom Tooltip Donut Sebaran Kebutuhan Bibit / Kelas (hanya kelas bibit & kebutuhan rit)
+const CustomSebaranBibitTooltip = ({ active, payload }: any) => {
+  if (!active || !payload || !payload.length) return null;
+  const data = payload[0];
+  const item = data?.payload || {};
+  const label = item.name || '-';
+  const rit = Number(item.value ?? data.value ?? 0);
+  const color = item.color || data.fill || '#10b981';
+
+  return (
+    <div className="bg-[#0f172a] text-white p-2.5 rounded-xl border border-slate-700 shadow-2xl text-xs space-y-1.5 min-w-[155px] z-50 pointer-events-none">
+      <div className="flex items-center gap-2 font-bold pb-1 border-b border-slate-700/80">
+        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
+        <span className="text-sm font-black text-slate-100">{label}</span>
+      </div>
+      <div className="flex items-center justify-between gap-3 pt-0.5 font-bold">
+        <span className="text-slate-400 font-medium">Kebutuhan:</span>
+        <span className="font-mono text-emerald-400 font-black text-sm">
+          {rit.toLocaleString('id-ID')} Rit
+        </span>
+      </div>
+    </div>
+  );
+};
+
 // Custom Label untuk Nilai Bar: tanpa badge, ketebalan sedang (600), kontras di mode terang & gelap
 const renderCustomBarVal = (props: any) => {
   const { x, y, width, value } = props;
@@ -123,8 +148,6 @@ export default function MonitorSulamView() {
 
   const [showOverallDrop, setShowOverallDrop] = useState(true);
   const [showOverallSulam, setShowOverallSulam] = useState(true);
-
-  const [hiddenDonutItems, setHiddenDonutItems] = useState<Record<string, boolean>>({});
 
   // Filter Bar
   const [search, setSearch] = useState('');
@@ -539,77 +562,51 @@ export default function MonitorSulamView() {
                 Proporsi kebutuhan ritase bibit sulam per kelas ({selectedProses === 'ALL' ? 'Semua Proses' : selectedProses})
               </p>
             </div>
-            <div className="h-56 flex-1 min-h-[210px] w-full pt-1">
+            <div className="flex flex-col items-center justify-center flex-1 py-1">
               {sebaranBibitChart.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-xs text-slate-400 italic">
+                <div className="py-16 flex items-center justify-center text-xs text-slate-400 italic">
                   Tidak ada data bibit untuk ditampilkan.
                 </div>
               ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: 'rgba(15, 23, 42, 0.95)',
-                        borderRadius: '12px',
-                        border: '1px solid #334155',
-                        color: '#fff',
-                        fontSize: '11px',
-                      }}
-                      formatter={(val: any) => [`${val} Rit`, 'Kebutuhan']}
-                    />
-                    <Pie
-                      data={sebaranBibitChart.filter((d) => !hiddenDonutItems[d.name])}
-                      dataKey="value"
-                      nameKey="name"
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={42}
-                      outerRadius={74}
-                      paddingAngle={3}
-                    >
-                      {sebaranBibitChart
-                        .filter((d) => !hiddenDonutItems[d.name])
-                        .map((entry, index) => (
-                          <Cell key={`donut-${index}`} fill={entry.color} />
-                        ))}
-                    </Pie>
-                  </PieChart>
-                </ResponsiveContainer>
+                <div className="w-full flex flex-col items-center justify-center py-2">
+                  <div className="relative w-[220px] h-[220px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={sebaranBibitChart}
+                          dataKey="value"
+                          nameKey="name"
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={60}
+                          outerRadius={96}
+                          paddingAngle={3}
+                          stroke="none"
+                        >
+                          {sebaranBibitChart.map((entry, index) => (
+                            <Cell key={`donut-${index}`} fill={entry.color} />
+                          ))}
+                        </Pie>
+                        <Tooltip
+                          content={<CustomSebaranBibitTooltip />}
+                          wrapperStyle={{ zIndex: 9999, outline: 'none' }}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                      <span className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+                        {Number(
+                          sebaranBibitChart.reduce((acc, d) => acc + Number(d.value || 0), 0).toFixed(1)
+                        ).toLocaleString('id-ID')}
+                      </span>
+                      <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider mt-0.5">
+                        Total Rit
+                      </span>
+                    </div>
+                  </div>
+                </div>
               )}
             </div>
-            {/* Tombol Legenda di Bawah */}
-            {sebaranBibitChart.length > 0 && (
-              <div
-                className={
-                  sebaranBibitChart.length === 1
-                    ? 'flex items-center justify-center pt-1 pb-1.5'
-                    : 'grid grid-cols-2 gap-x-3 gap-y-1.5 w-fit max-w-full mx-auto pt-1 pb-1.5'
-                }
-              >
-                {sebaranBibitChart.map((entry) => {
-                  const isHidden = !!hiddenDonutItems[entry.name];
-                  return (
-                    <button
-                      key={entry.name}
-                      type="button"
-                      onClick={() => {
-                        setHiddenDonutItems((prev) => ({
-                          ...prev,
-                          [entry.name]: !prev[entry.name],
-                        }));
-                      }}
-                      className={`inline-flex items-center justify-start gap-1.5 text-[11px] leading-tight text-left font-semibold cursor-pointer transition-opacity duration-150 select-none ${
-                        !isHidden ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
-                      }`}
-                      title={`Klik untuk tampilkan/sembunyikan ${entry.name}`}
-                    >
-                      <span className="w-2.5 h-2.5 rounded-xs shrink-0" style={{ backgroundColor: entry.color }} />
-                      <span>{entry.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
         </div>
 
