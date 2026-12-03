@@ -28,6 +28,12 @@ interface MasterLokasiItem {
   lokasi: string;
   wilayah: string | null;
   status?: string | null;
+  dropRitTotal?: number;
+  dropBtgTotal?: number;
+  dropSpek?: string | null;
+  dropStdRit?: number;
+  realBtgTotal?: number;
+  saldoBibitBtg?: number;
 }
 
 export default function FormRealisasiSulamView() {
@@ -48,6 +54,7 @@ export default function FormRealisasiSulamView() {
   const [wilayah, setWilayah] = useState('');
   const [statusTanaman, setStatusTanaman] = useState('');
   const [spekBibit, setSpekBibit] = useState('');
+  const [selectedLokasiDetail, setSelectedLokasiDetail] = useState<MasterLokasiItem | null>(null);
 
   // Datepicker states
   const today = new Date();
@@ -78,18 +85,19 @@ export default function FormRealisasiSulamView() {
   const [isDeletingItem, setIsDeletingItem] = useState(false);
 
   // 1. Fetch lokasi options
-  useEffect(() => {
-    async function fetchLokasiOptions() {
-      try {
-        const res = await fetch('/api/sulam/lookup-lokasi');
-        const json = await res.json();
-        if (json.success && Array.isArray(json.lokasiList)) {
-          setLokasiList(json.lokasiList);
-        }
-      } catch (e) {
-        console.error('Error fetching lokasi options:', e);
+  async function fetchLokasiOptions() {
+    try {
+      const res = await fetch('/api/sulam/lookup-lokasi');
+      const json = await res.json();
+      if (json.success && Array.isArray(json.lokasiList)) {
+        setLokasiList(json.lokasiList);
       }
+    } catch (e) {
+      console.error('Error fetching lokasi options:', e);
     }
+  }
+
+  useEffect(() => {
     fetchLokasiOptions();
     fetchRealHistory();
   }, []);
@@ -131,6 +139,8 @@ export default function FormRealisasiSulamView() {
     setWilayah(wil || '');
     setIsLokasiDropdownOpen(false);
     setFormMessage(null);
+    const listMatch = lokasiList.find((item) => item.lokasi.trim().toUpperCase() === lok.trim().toUpperCase());
+    setSelectedLokasiDetail(listMatch || null);
 
     try {
       const res = await fetch(`/api/sulam/lookup-lokasi?lokasi=${encodeURIComponent(lok)}`);
@@ -139,6 +149,17 @@ export default function FormRealisasiSulamView() {
         if (json.data.wilayah) setWilayah(json.data.wilayah);
         setStatusTanaman(json.data.keterangan || '-');
         setSpekBibit(json.data.spekBB || '-');
+        setSelectedLokasiDetail({
+          lokasi: json.data.lokasi || lok,
+          wilayah: json.data.wilayah || wil,
+          status: json.data.keterangan || null,
+          dropRitTotal: json.data.dropRitTotal ?? 0,
+          dropBtgTotal: json.data.dropBtgTotal ?? 0,
+          dropSpek: json.data.dropSpek ?? null,
+          dropStdRit: json.data.dropStdRit ?? 0,
+          realBtgTotal: json.data.realBtgTotal ?? 0,
+          saldoBibitBtg: json.data.saldoBibitBtg ?? 0,
+        });
       }
     } catch (e) {
       console.warn('Error fetching detail lokasi:', e);
@@ -221,6 +242,10 @@ export default function FormRealisasiSulamView() {
       setJumlahTk('');
       setJumlahBibit('');
       fetchRealHistory();
+      fetchLokasiOptions();
+      if (selectedLokasi) {
+        handleSelectLokasi(selectedLokasi, wilayah || null);
+      }
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('sulam_updated'));
         window.dispatchEvent(new CustomEvent('master_data_updated'));
@@ -289,6 +314,7 @@ export default function FormRealisasiSulamView() {
       setFormMessage({ type: 'success', text: json.message || 'Data Form Realisasi Sulam berhasil diperbarui.' });
       setEditingItem(null);
       fetchRealHistory();
+      fetchLokasiOptions();
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('sulam_updated'));
         window.dispatchEvent(new CustomEvent('master_data_updated'));
@@ -315,6 +341,7 @@ export default function FormRealisasiSulamView() {
       setFormMessage({ type: 'success', text: json.message || 'Data Form Realisasi Sulam berhasil dihapus.' });
       setDeletingItem(null);
       fetchRealHistory();
+      fetchLokasiOptions();
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('sulam_updated'));
         window.dispatchEvent(new CustomEvent('master_data_updated'));
@@ -331,6 +358,14 @@ export default function FormRealisasiSulamView() {
     item.lokasi.toLowerCase().includes((selectedLokasi || '').toLowerCase()) ||
     (item.wilayah && item.wilayah.toLowerCase().includes((selectedLokasi || '').toLowerCase()))
   );
+
+  const selectedLokasiMeta =
+    selectedLokasiDetail &&
+    selectedLokasiDetail.lokasi.trim().toUpperCase() === selectedLokasi.trim().toUpperCase()
+      ? selectedLokasiDetail
+      : lokasiList.find(
+          (item) => item.lokasi.trim().toUpperCase() === selectedLokasi.trim().toUpperCase()
+        ) || null;
 
   return (
     <div className="space-y-4 sm:space-y-6 w-full pb-12">
@@ -397,6 +432,8 @@ export default function FormRealisasiSulamView() {
                   const match = lokasiList.find((item) => item.lokasi.trim().toUpperCase() === val.trim());
                   if (match) {
                     handleSelectLokasi(match.lokasi, match.wilayah);
+                  } else {
+                    setSelectedLokasiDetail(null);
                   }
                 }}
                 onFocus={() => setIsLokasiDropdownOpen(true)}
@@ -410,6 +447,9 @@ export default function FormRealisasiSulamView() {
                   onClick={() => {
                     setSelectedLokasi('');
                     setWilayah('');
+                    setStatusTanaman('');
+                    setSpekBibit('');
+                    setSelectedLokasiDetail(null);
                     setIsLokasiDropdownOpen(false);
                   }}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer p-0.5"
@@ -436,12 +476,61 @@ export default function FormRealisasiSulamView() {
                         handleSelectLokasi(item.lokasi, item.wilayah);
                         setIsLokasiDropdownOpen(false);
                       }}
-                      className="w-full px-3.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between cursor-pointer transition-colors"
+                      className="w-full px-3.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2 cursor-pointer transition-colors"
                     >
                       <span className="font-bold text-teal-600">{item.lokasi}</span>
-                      <span className="text-[10.5px] font-mono text-slate-400">{item.wilayah || '-'}</span>
+                      <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                        {((item.dropBtgTotal ?? 0) > 0 || (item.realBtgTotal ?? 0) > 0) && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              (item.saldoBibitBtg ?? 0) > 0
+                                ? 'bg-teal-100 text-teal-800 dark:bg-teal-900/50 dark:text-teal-300'
+                                : 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300'
+                            }`}
+                          >
+                            Saldo {(item.saldoBibitBtg ?? 0).toLocaleString('id-ID')} btg • Drop {item.dropRitTotal ?? 0} rit
+                          </span>
+                        )}
+                        <span className="text-[10.5px] font-mono text-slate-400">{item.wilayah || '-'}</span>
+                      </div>
                     </button>
                   ))
+                )}
+              </div>
+            )}
+
+            {/* Badge Saldo Bibit yang Sudah Di-Drop */}
+            {selectedLokasiMeta && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {(selectedLokasiMeta.dropBtgTotal ?? 0) > 0 || (selectedLokasiMeta.realBtgTotal ?? 0) > 0 ? (
+                  <div
+                    className={`w-full px-2.5 py-2 rounded-xl border text-[11px] font-semibold leading-relaxed ${
+                      (selectedLokasiMeta.saldoBibitBtg ?? 0) > 0
+                        ? 'bg-teal-50/80 dark:bg-teal-950/40 border-teal-200 dark:border-teal-800 text-teal-900 dark:text-teal-200'
+                        : 'bg-amber-50/80 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                      <Sprout className="w-3.5 h-3.5 shrink-0" />
+                      <span className="font-bold">
+                        Drop: {selectedLokasiMeta.dropRitTotal ?? 0} Rit
+                        {selectedLokasiMeta.dropSpek ? ` (${selectedLokasiMeta.dropSpek})` : ''}
+                      </span>
+                      <span>• Total {(selectedLokasiMeta.dropBtgTotal ?? 0).toLocaleString('id-ID')} Btg</span>
+                    </div>
+                    <div className="mt-0.5 text-[10.5px] flex flex-wrap items-center gap-x-2">
+                      <span>Terpakai: {(selectedLokasiMeta.realBtgTotal ?? 0).toLocaleString('id-ID')} Btg</span>
+                      <span>|</span>
+                      <span className="font-extrabold">
+                        Sisa Saldo: {(selectedLokasiMeta.saldoBibitBtg ?? 0).toLocaleString('id-ID')} Btg
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    Belum ada riwayat Drop Bibit (Sisa Saldo: 0 Btg)
+                  </span>
                 )}
               </div>
             )}
@@ -548,6 +637,42 @@ export default function FormRealisasiSulamView() {
                 </div>
               </div>
             )}
+
+            {/* Badge Saldo Bibit yang Sudah Di-Drop */}
+            {selectedLokasiMeta && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {(selectedLokasiMeta.dropBtgTotal ?? 0) > 0 || (selectedLokasiMeta.realBtgTotal ?? 0) > 0 ? (
+                  <div
+                    className={`w-full px-2.5 py-2 rounded-xl border text-[11px] font-semibold leading-relaxed ${
+                      (selectedLokasiMeta.saldoBibitBtg ?? 0) > 0
+                        ? 'bg-teal-50/80 dark:bg-teal-950/40 border-teal-200 dark:border-teal-800 text-teal-900 dark:text-teal-200'
+                        : 'bg-amber-50/80 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                      <Sprout className="w-3.5 h-3.5 shrink-0" />
+                      <span className="font-bold">
+                        Drop: {selectedLokasiMeta.dropRitTotal ?? 0} Rit
+                        {selectedLokasiMeta.dropSpek ? ` (${selectedLokasiMeta.dropSpek})` : ''}
+                      </span>
+                      <span>• Total {(selectedLokasiMeta.dropBtgTotal ?? 0).toLocaleString('id-ID')} Btg</span>
+                    </div>
+                    <div className="mt-0.5 text-[10.5px] flex flex-wrap items-center gap-x-2">
+                      <span>Terpakai: {(selectedLokasiMeta.realBtgTotal ?? 0).toLocaleString('id-ID')} Btg</span>
+                      <span>|</span>
+                      <span className="font-extrabold">
+                        Sisa Saldo: {(selectedLokasiMeta.saldoBibitBtg ?? 0).toLocaleString('id-ID')} Btg
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    Belum ada riwayat Drop Bibit (Sisa Saldo: 0 Btg)
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -586,6 +711,19 @@ export default function FormRealisasiSulamView() {
               <span className="text-[10px] text-slate-400 block text-center mt-0.5 font-semibold">Batang</span>
             </div>
           </div>
+
+          {selectedLokasiMeta &&
+            ((selectedLokasiMeta.saldoBibitBtg ?? 0) <= 0 ||
+              (Number(jumlahBibit) > 0 && Number(jumlahBibit) > (selectedLokasiMeta.saldoBibitBtg ?? 0))) && (
+              <div className="mt-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 text-amber-800 dark:text-amber-300 text-xs font-semibold flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+                <span>
+                  {(selectedLokasiMeta.saldoBibitBtg ?? 0) <= 0
+                    ? `Perhatian: Sisa saldo bibit di lokasi ${selectedLokasiMeta.lokasi} saat ini 0 batang (Drop: ${(selectedLokasiMeta.dropBtgTotal ?? 0).toLocaleString('id-ID')} btg, Terpakai: ${(selectedLokasiMeta.realBtgTotal ?? 0).toLocaleString('id-ID')} btg). Data tetap dapat disimpan.`
+                    : `Perhatian: Jumlah bibit diinput (${Number(jumlahBibit).toLocaleString('id-ID')} btg) melebihi sisa saldo bibit (${(selectedLokasiMeta.saldoBibitBtg ?? 0).toLocaleString('id-ID')} btg). Data tetap dapat disimpan.`}
+                </span>
+              </div>
+            )}
         </div>
 
         {/* TOMBOL SUBMIT */}

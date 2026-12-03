@@ -30,6 +30,7 @@ const CANONICAL_SPEK_MAP = new Map<string, string>([
   ['no. 2 pangkas prod', 'No. 2 Pangkas Prod'],
   ['no. 3 pangkas prod', 'No. 3 Pangkas Prod'],
   ['no. 2 / 3 crown', 'No. 2 / 3 Crown'],
+  ['no. 4 crown', 'No. 4 Crown'],
   // Normalized variants (Digabung -> No. 2 / 3 Crown)
   ['crown no 3', 'No. 2 / 3 Crown'],
   ['crown no. 3', 'No. 2 / 3 Crown'],

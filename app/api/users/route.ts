@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ensureDefaultUsersInDb } from '@/lib/auth';
 import {
+  FIELD_WILAYAH_ROLES,
+  VALID_USER_ROLES,
   canEditMenu,
   hasMenuAccess,
   sanitizeAllowedMenus,
@@ -122,7 +124,7 @@ export async function GET(req: Request) {
     return NextResponse.json({
       success: true,
       data: users.map((u) => {
-        const isFieldRole = ['kepala_wilayah', 'user_wilayah', 'user', 'user_fe'].includes(u.role);
+        const isFieldRole = FIELD_WILAYAH_ROLES.includes(u.role);
         const effectiveWilayah = isFieldRole ? (u.wilayah || detectWilayah(u.email)) : null;
         return {
           id: u.id,
@@ -195,19 +197,7 @@ export async function POST(req: Request) {
 
     const cleanUsername = rawUsername.trim().toLowerCase();
     const cleanName = rawName?.trim() || cleanUsername;
-    const validRoles = [
-      'super_admin',
-      'admin',
-      'user',
-      'user_fe',
-      'user_wilayah',
-      'user_planting',
-      'kepala_bagian_fe',
-      'manajer_fe',
-      'manajer_fm',
-      'manajer_osd',
-      'kepala_wilayah',
-    ];
+    const validRoles: readonly string[] = VALID_USER_ROLES;
     const role = validRoles.includes(rawRole) ? rawRole : 'user_wilayah';
 
     // Jika yang membuat bukan Super Admin, dilarang membuat akun Admin atau Super Admin
@@ -240,8 +230,8 @@ export async function POST(req: Request) {
       ? String(rawWilayah).trim().toUpperCase()
       : null;
 
-    // Hanya role kepala_wilayah, user_wilayah, user, dan user_fe yang memiliki wilayah tugas
-    if (!['kepala_wilayah', 'user_wilayah', 'user', 'user_fe'].includes(role)) {
+    // Hanya role lapangan (termasuk Kasbun Wil & Ka Div Wil) yang memiliki wilayah tugas
+    if (!FIELD_WILAYAH_ROLES.includes(role)) {
       cleanWilayah = null;
     } else if (!cleanWilayah) {
       // Auto deteksi dari username jika mengandung w01..w07

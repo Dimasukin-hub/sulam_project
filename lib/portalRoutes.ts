@@ -375,12 +375,15 @@ export const SULAM_ROUTES = {
   // Menu 1: Monitoring Sulam
   monitor: '/sulam/monitor-sulam',
 
-  // Menu 2: Form Order Sulam
-  formOrder: '/sulam/form-order-sulam',
-  formDrop: '/sulam/form-drop-sulam',
-  formReal: '/sulam/form-realisasi-sulam',
+  // Menu 2: Form Input (3 sub-menu)
+  formOrder: '/sulam/form-input/form-order-sulam',
+  formDrop: '/sulam/form-input/form-drop-sulam',
+  formReal: '/sulam/form-input/form-realisasi-sulam',
 
-  // Menu 3: Master Data
+  // Menu 3: Approval Order
+  approvalOrder: '/sulam/approval-order',
+
+  // Menu 4: Master Data
   masterStatusLokasi: '/sulam/master-data/master-status-lokasi',
   masterOrder: '/sulam/master-data/master-data-order-sulam',
   masterDrop: '/sulam/master-data/master-data-drop-bibit',
@@ -388,7 +391,7 @@ export const SULAM_ROUTES = {
   masterSpek: '/sulam/master-data/master-data-spek-bibit-sulam',
   masterStsSap: '/sulam/master-data/sts-sap',
 
-  // Menu 4: Manajemen User
+  // Menu 5: Manajemen User
   userManagement: '/sulam/manajemen-user',
 } as const;
 
@@ -396,13 +399,18 @@ export function getSulamRoute(activeTab: string, subTab?: string): string {
   switch (activeTab) {
     case 'monitor_sulam':
       return SULAM_ROUTES.monitor;
-    case 'form_order_sulam':
     case 'form_input':
+      if (subTab === 'form_drop_sulam' || subTab === 'form_drop') return SULAM_ROUTES.formDrop;
+      if (subTab === 'form_realisasi_sulam' || subTab === 'form_realisasi') return SULAM_ROUTES.formReal;
+      return SULAM_ROUTES.formOrder;
+    case 'form_order_sulam':
       return SULAM_ROUTES.formOrder;
     case 'form_drop_sulam':
       return SULAM_ROUTES.formDrop;
     case 'form_realisasi_sulam':
       return SULAM_ROUTES.formReal;
+    case 'approval_order':
+      return SULAM_ROUTES.approvalOrder;
     case 'master_data':
     case 'master_data_sulam':
       if (subTab === 'master_order') return SULAM_ROUTES.masterOrder;
@@ -425,6 +433,7 @@ export function parseSulamPathname(pathname: string) {
   if (clean === '/sulam') {
     return {
       activeTab: 'monitor_sulam',
+      formInputSubTab: 'form_order_sulam',
       masterDataSubTab: 'master_status_lokasi',
       redirectTo: SULAM_ROUTES.monitor,
     };
@@ -434,42 +443,69 @@ export function parseSulamPathname(pathname: string) {
   if (clean === '/sulam/monitor-sulam') {
     return {
       activeTab: 'monitor_sulam',
+      formInputSubTab: 'form_order_sulam',
       masterDataSubTab: 'master_status_lokasi',
       redirectTo: null,
     };
   }
 
-  // 2. Form Order
-  if (clean === '/sulam/form-order-sulam' || clean === '/sulam/form-input') {
+  // 2. Form Input (redirect /sulam/form-input -> /sulam/form-input/form-order-sulam)
+  if (clean === '/sulam/form-input') {
     return {
-      activeTab: 'form_order_sulam',
+      activeTab: 'form_input',
+      formInputSubTab: 'form_order_sulam',
       masterDataSubTab: 'master_status_lokasi',
-      redirectTo: null,
+      redirectTo: SULAM_ROUTES.formOrder,
     };
   }
-
-  // 2.1 Form Drop
-  if (clean === '/sulam/form-drop-sulam' || clean === '/sulam/form-drop') {
+  if (clean === '/sulam/form-input/form-order-sulam' || clean === '/sulam/form-order-sulam') {
     return {
-      activeTab: 'form_drop_sulam',
+      activeTab: 'form_input',
+      formInputSubTab: 'form_order_sulam',
       masterDataSubTab: 'master_status_lokasi',
       redirectTo: null,
     };
   }
-
-  // 2.2 Form Realisasi
-  if (clean === '/sulam/form-realisasi-sulam' || clean === '/sulam/form-realisasi') {
+  if (
+    clean === '/sulam/form-input/form-drop-sulam' ||
+    clean === '/sulam/form-drop-sulam' ||
+    clean === '/sulam/form-drop'
+  ) {
     return {
-      activeTab: 'form_realisasi_sulam',
+      activeTab: 'form_input',
+      formInputSubTab: 'form_drop_sulam',
+      masterDataSubTab: 'master_status_lokasi',
+      redirectTo: null,
+    };
+  }
+  if (
+    clean === '/sulam/form-input/form-realisasi-sulam' ||
+    clean === '/sulam/form-realisasi-sulam' ||
+    clean === '/sulam/form-realisasi'
+  ) {
+    return {
+      activeTab: 'form_input',
+      formInputSubTab: 'form_realisasi_sulam',
       masterDataSubTab: 'master_status_lokasi',
       redirectTo: null,
     };
   }
 
-  // 3. Master Data
+  // 3. Approval Order
+  if (clean === '/sulam/approval-order') {
+    return {
+      activeTab: 'approval_order',
+      formInputSubTab: 'form_order_sulam',
+      masterDataSubTab: 'master_status_lokasi',
+      redirectTo: null,
+    };
+  }
+
+  // 4. Master Data
   if (clean === '/sulam/master-data') {
     return {
       activeTab: 'master_data',
+      formInputSubTab: 'form_order_sulam',
       masterDataSubTab: 'master_status_lokasi',
       redirectTo: SULAM_ROUTES.masterStatusLokasi,
     };
@@ -477,6 +513,7 @@ export function parseSulamPathname(pathname: string) {
   if (clean === '/sulam/master-data/master-status-lokasi') {
     return {
       activeTab: 'master_data',
+      formInputSubTab: 'form_order_sulam',
       masterDataSubTab: 'master_status_lokasi',
       redirectTo: null,
     };
@@ -484,6 +521,7 @@ export function parseSulamPathname(pathname: string) {
   if (clean === '/sulam/master-data/master-data-order-sulam' || clean === '/sulam/master-data/master-data-order') {
     return {
       activeTab: 'master_data',
+      formInputSubTab: 'form_order_sulam',
       masterDataSubTab: 'master_order',
       redirectTo: null,
     };
@@ -491,6 +529,7 @@ export function parseSulamPathname(pathname: string) {
   if (clean === '/sulam/master-data/master-data-drop-bibit' || clean === '/sulam/master-data/master-data-drop') {
     return {
       activeTab: 'master_data',
+      formInputSubTab: 'form_order_sulam',
       masterDataSubTab: 'master_drop',
       redirectTo: null,
     };
@@ -498,6 +537,7 @@ export function parseSulamPathname(pathname: string) {
   if (clean === '/sulam/master-data/master-data-real-sulam' || clean === '/sulam/master-data/master-data-real') {
     return {
       activeTab: 'master_data',
+      formInputSubTab: 'form_order_sulam',
       masterDataSubTab: 'master_real',
       redirectTo: null,
     };
@@ -505,6 +545,7 @@ export function parseSulamPathname(pathname: string) {
   if (clean === '/sulam/master-data/master-data-spek-bibit-sulam' || clean === '/sulam/master-data/master-spek') {
     return {
       activeTab: 'master_data',
+      formInputSubTab: 'form_order_sulam',
       masterDataSubTab: 'master_spek',
       redirectTo: null,
     };
@@ -512,15 +553,17 @@ export function parseSulamPathname(pathname: string) {
   if (clean === '/sulam/master-data/sts-sap' || clean === '/sulam/master-data/master-sts-sap') {
     return {
       activeTab: 'master_data',
+      formInputSubTab: 'form_order_sulam',
       masterDataSubTab: 'master_sts_sap',
       redirectTo: null,
     };
   }
 
-  // 4. Manajemen User
+  // 5. Manajemen User
   if (clean === '/sulam/manajemen-user') {
     return {
       activeTab: 'user_management',
+      formInputSubTab: 'form_order_sulam',
       masterDataSubTab: 'master_status_lokasi',
       redirectTo: null,
     };
@@ -528,6 +571,7 @@ export function parseSulamPathname(pathname: string) {
 
   return {
     activeTab: 'monitor_sulam',
+    formInputSubTab: 'form_order_sulam',
     masterDataSubTab: 'master_status_lokasi',
     redirectTo: SULAM_ROUTES.monitor,
   };

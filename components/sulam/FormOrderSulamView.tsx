@@ -29,26 +29,21 @@ import DeleteConfirmationModal from '@/components/DeleteConfirmationModal';
 import SulamSelectDropdown from '@/components/sulam/SulamSelectDropdown';
 
 const KELAS_BIBIT_OPTIONS = [
-  'Sucker No. 0',
-  'Sucker No. 1',
-  'Sucker No. 2',
-  'Sucker No. 3',
-  'Sucker No. 4',
-  'Sucker No. 5',
-  'Sucker No. 6',
-  'Crown No. 0',
-  'Crown No. 1',
-  'Crown No. 2',
-  'Crown No. 3',
-  'Crown No. 4',
-  'Crown No. 5',
-  'Crown No. 6',
+  'No. 0+ Panjang',
+  'No. 0 Pangkas 60cm',
+  'No. 1 Panjang',
+  'No. 1 Pangkas Prod',
+  'No. 2 Panjang',
+  'No. 2 Pangkas Prod',
+  'No. 3 Pangkas Prod',
+  'No. 2 / 3 Crown',
+  'No. 4 Crown',
 ];
 
 export const KETERANGAN_SULAM_OPTIONS = [
   'Pangkas Produksi',
-  'Pangkas Samping',
-  'Proses',
+  'Pangkas 60',
+  'Tanpa Pangkas (Panjang)',
 ];
 
 interface GeneratedFormDoc {
@@ -60,6 +55,28 @@ interface GeneratedFormDoc {
   ritFuso: number;
   keterangan: string;
   dateStr: string;
+  kasbunApprovedByName?: string | null;
+  kaDivApprovedByName?: string | null;
+  kaBagPlantingApprovedByName?: string | null;
+  managerPmApprovedByName?: string | null;
+}
+
+interface LokasiLookupOption {
+  lokasi: string;
+  wilayah: string | null;
+  lastOrderDate?: string | null;
+  lastOrderRit?: number | null;
+}
+
+function formatShortIndoDate(iso?: string | null) {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '-';
+  return d.toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
 }
 
 export default function FormOrderSulamView() {
@@ -79,10 +96,9 @@ export default function FormOrderSulamView() {
   const sulamPerms = getPortalPermissions('sulam');
   const canEditTicket = !isOrderViewOnly && canEditOrderForm && sulamPerms.canEditTransactions;
   const canDeleteTicket = !isOrderViewOnly && canEditOrderForm && sulamPerms.canDeleteTransactions;
-  const canApproveTicket = canEditOrderForm && (isAdmin || isUserPlanting);
 
   // Form states
-  const [lokasiList, setLokasiList] = useState<{ lokasi: string; wilayah: string | null }[]>([]);
+  const [lokasiList, setLokasiList] = useState<LokasiLookupOption[]>([]);
   const [selectedLokasi, setSelectedLokasi] = useState('');
   const [lokasiSearch, setLokasiSearch] = useState('');
   const [isLokasiDropdownOpen, setIsLokasiDropdownOpen] = useState(false);
@@ -91,7 +107,7 @@ export default function FormOrderSulamView() {
   const [usiaDisplay, setUsiaDisplay] = useState('');
   const [usiaVal, setUsiaVal] = useState<number | null>(null);
 
-  const [kelasBibit, setKelasBibit] = useState('Sucker No. 0');
+  const [kelasBibit, setKelasBibit] = useState('No. 0+ Panjang');
   const [isKelasDropdownOpen, setIsKelasDropdownOpen] = useState(false);
 
   const [ritCD, setRitCD] = useState<number | ''>('');
@@ -109,7 +125,6 @@ export default function FormOrderSulamView() {
   const [ticketLoading, setTicketLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [actionLoadingId, setActionLoadingId] = useState<number | null>(null);
 
   // Physical Form Order Generator Modal State
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
@@ -122,7 +137,7 @@ export default function FormOrderSulamView() {
     wilayah: '',
     usiaVal: null as number | null,
     usiaDisplay: '',
-    kelasBibit: 'Sucker No. 0',
+    kelasBibit: 'No. 0+ Panjang',
     ritCD: 0 as number | '',
     ritFuso: 0 as number | '',
     keterangan: 'Pangkas Produksi',
@@ -219,7 +234,7 @@ export default function FormOrderSulamView() {
       setWilayah('');
       setUsiaDisplay('');
       setUsiaVal(null);
-      setKelasBibit('Sucker No. 0');
+      setKelasBibit('No. 0+ Panjang');
       setRitCD('');
       setRitFuso('');
       setKeterangan('Pangkas Produksi');
@@ -235,12 +250,18 @@ export default function FormOrderSulamView() {
         setWilayah(d.wilayah || '');
         setUsiaVal(d.usia !== undefined ? d.usia : null);
         setUsiaDisplay(d.usia !== null && d.usia !== undefined ? `${d.usia} Bulan` : '');
-        if (d.kelasBibit && KELAS_BIBIT_OPTIONS.includes(d.kelasBibit)) {
-          setKelasBibit(d.kelasBibit);
+        const matchedKelas = d.kelasBibit
+          ? KELAS_BIBIT_OPTIONS.find((opt) => opt.toLowerCase() === String(d.kelasBibit).trim().toLowerCase())
+          : undefined;
+        if (matchedKelas) {
+          setKelasBibit(matchedKelas);
         }
         setRitCD(d.ritCD || '');
         setRitFuso(d.ritFuso || '');
-        setKeterangan(d.keterangan || 'Pangkas Produksi');
+        const matchedKet = d.keterangan
+          ? KETERANGAN_SULAM_OPTIONS.find((opt) => opt.toLowerCase() === String(d.keterangan).trim().toLowerCase())
+          : undefined;
+        setKeterangan(matchedKet || 'Pangkas Produksi');
       }
     } catch (err) {
       console.error('Lookup failed:', err);
@@ -306,7 +327,7 @@ export default function FormOrderSulamView() {
         setWilayah('');
         setUsiaDisplay('');
         setUsiaVal(null);
-        setKelasBibit('Sucker No. 0');
+        setKelasBibit('No. 0+ Panjang');
         setRitCD('');
         setRitFuso('');
         setKeterangan('Pangkas Produksi');
@@ -325,37 +346,6 @@ export default function FormOrderSulamView() {
     }
   };
 
-  // Workflow update (Approval by Planting or progress updates)
-  const handleUpdateStatus = async (ticketId: number, nextStatus: string) => {
-    try {
-      setActionLoadingId(ticketId);
-      const res = await fetch('/api/sulam/form-order', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: ticketId,
-          status: nextStatus,
-          approverName: user?.name || user?.email || 'User Planting',
-          approverRole: user?.role || (isAdmin ? 'admin' : 'user_planting'),
-        }),
-      });
-      const json = await res.json();
-      if (json.success) {
-        fetchTickets();
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('sulam_updated'));
-          window.dispatchEvent(new CustomEvent('master_data_updated'));
-        }
-      } else {
-        alert(json.message || 'Gagal mengubah status');
-      }
-    } catch (err) {
-      alert('Terjadi kesalahan koneksi.');
-    } finally {
-      setActionLoadingId(null);
-    }
-  };
-
   const openEditModal = (t: any) => {
     setEditingTicket(t);
     setEditForm({
@@ -363,7 +353,7 @@ export default function FormOrderSulamView() {
       wilayah: t.wilayah || '',
       usiaVal: t.usia !== null && t.usia !== undefined ? Number(t.usia) : null,
       usiaDisplay: t.usia !== null && t.usia !== undefined ? `${t.usia} Bulan` : '',
-      kelasBibit: t.kelasBibit || 'Sucker No. 0',
+      kelasBibit: t.kelasBibit || 'No. 0+ Panjang',
       ritCD: t.ritCD ?? 0,
       ritFuso: t.ritFuso ?? 0,
       keterangan: t.keterangan || 'Pangkas Produksi',
@@ -470,43 +460,29 @@ export default function FormOrderSulamView() {
       case 'DIAJUKAN':
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 font-bold text-[11px] border border-amber-300/60 dark:border-amber-700/50">
-            <Clock className="w-3 h-3" /> Diajukan
+            <Clock className="w-3 h-3" /> Submitted
+          </span>
+        );
+      case 'PROSES_APPROVAL':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-bold text-[11px] border border-blue-300/60 dark:border-blue-700/50">
+            <Layers className="w-3 h-3" /> Proses Approved
           </span>
         );
       case 'APPROVED':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-bold text-[11px] border border-blue-300/60 dark:border-blue-700/50">
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 font-bold text-[11px] border border-emerald-300/60 dark:border-emerald-700/50">
             <ShieldCheck className="w-3 h-3" /> Approved
-          </span>
-        );
-      case 'ANTRIAN':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950/70 text-purple-700 dark:text-purple-300 font-bold text-[11px] border border-purple-300/60 dark:border-purple-700/50">
-            <Layers className="w-3 h-3" /> Masuk Antrian
-          </span>
-        );
-      case 'REAL_DROP':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 font-bold text-[11px] border border-indigo-300/60 dark:border-indigo-700/50">
-            <Truck className="w-3 h-3" /> Real Drop
-          </span>
-        );
-      case 'REAL_TANAM':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-teal-100 dark:bg-teal-950/70 text-teal-700 dark:text-teal-300 font-bold text-[11px] border border-teal-300/60 dark:border-teal-700/50">
-            <CheckSquare className="w-3 h-3" /> Real Tanam
-          </span>
-        );
-      case 'CLOSE':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-[11px]">
-            <CheckCircle2 className="w-3 h-3" /> Close
           </span>
         );
       default:
         return <span>{status}</span>;
     }
   };
+
+  const selectedLokasiMeta = lokasiList.find(
+    (item) => item.lokasi.trim().toUpperCase() === selectedLokasi.trim().toUpperCase()
+  );
 
   const filteredLokasiList = lokasiList.filter(
     (item) =>
@@ -572,38 +548,38 @@ export default function FormOrderSulamView() {
       <div className="p-4 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-800/50">
         <div className="flex items-center gap-2 mb-2 text-xs font-bold text-emerald-800 dark:text-emerald-300">
           <Sparkles className="w-4 h-4 text-emerald-600" />
-          <span>Siklus Kerja Order Sulam:</span>
+          <span>Alur Pengajuan &amp; Approval Order Sulam:</span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center text-[11px] font-semibold">
           <div className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
             <span className="text-slate-400 block text-[9px] uppercase">Langkah 1</span>
-            <span className="text-amber-600 dark:text-amber-400 font-bold">1. Order Diajukan</span>
+            <span className="text-amber-600 dark:text-amber-400 font-bold">1. Submitted</span>
           </div>
           <div className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
             <span className="text-slate-400 block text-[9px] uppercase">Langkah 2</span>
-            <span className="text-blue-600 dark:text-blue-400 font-bold">2. Approved Planting</span>
+            <span className="text-blue-600 dark:text-blue-400 font-bold">2. Kasbun Wil</span>
           </div>
           <div className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
             <span className="text-slate-400 block text-[9px] uppercase">Langkah 3</span>
-            <span className="text-purple-600 dark:text-purple-400 font-bold">3. Masuk Antrian</span>
+            <span className="text-blue-600 dark:text-blue-400 font-bold">3. Ka Div Wil</span>
           </div>
           <div className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
             <span className="text-slate-400 block text-[9px] uppercase">Langkah 4</span>
-            <span className="text-indigo-600 dark:text-indigo-400 font-bold">4. Real Drop</span>
+            <span className="text-indigo-600 dark:text-indigo-400 font-bold">4. Ka Bag Planting</span>
           </div>
           <div className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
             <span className="text-slate-400 block text-[9px] uppercase">Langkah 5</span>
-            <span className="text-teal-600 dark:text-teal-400 font-bold">5. Real Tanam</span>
+            <span className="text-emerald-600 dark:text-emerald-400 font-bold">5. Manager PM</span>
           </div>
           <div className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
             <span className="text-slate-400 block text-[9px] uppercase">Langkah 6</span>
-            <span className="text-slate-600 dark:text-slate-400 font-bold">6. Tiket Close</span>
+            <span className="text-teal-600 dark:text-teal-400 font-bold">6. Masuk Monitoring</span>
           </div>
         </div>
       </div>
 
-      {/* 1. BAGIAN FORM INPUT (DI POSISI ATAS - Disembunyikan untuk User Planting) */}
-      {!isUserPlanting && (
+      {/* 1. BAGIAN FORM INPUT */}
+      {true && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 gap-2">
             <div>
@@ -719,14 +695,31 @@ export default function FormOrderSulamView() {
                         }`}
                       >
                         <span className="font-bold">{item.lokasi}</span>
-                        {item.wilayah && (
-                          <span className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 font-semibold">
-                            {item.wilayah}
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                          {(item.lastOrderDate || (item.lastOrderRit !== null && item.lastOrderRit !== undefined && item.lastOrderRit > 0)) && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-bold">
+                              Order: {formatShortIndoDate(item.lastOrderDate)} • {item.lastOrderRit ?? 0} Rit
+                            </span>
+                          )}
+                          {item.wilayah && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 font-semibold">
+                              {item.wilayah}
+                            </span>
+                          )}
+                        </div>
                       </button>
                     ))
                   )}
+                </div>
+              )}
+
+              {/* Badge info order terakhir di bawah kotak lokasi saat dipilih */}
+              {selectedLokasi && selectedLokasiMeta && (selectedLokasiMeta.lastOrderDate || (selectedLokasiMeta.lastOrderRit !== null && selectedLokasiMeta.lastOrderRit !== undefined && selectedLokasiMeta.lastOrderRit > 0)) && (
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300">
+                    <Clock className="w-3 h-3" />
+                    Order terakhir: {formatShortIndoDate(selectedLokasiMeta.lastOrderDate)} • {selectedLokasiMeta.lastOrderRit ?? 0} Rit
+                  </span>
                 </div>
               )}
             </div>
@@ -760,7 +753,7 @@ export default function FormOrderSulamView() {
               />
             </div>
 
-            {/* 4. Kelas Bibit (Dropdown 14 Opsi dengan Chevron berputar yang sejajar) */}
+            {/* 4. Kelas Bibit (Dropdown 9 Opsi dengan Chevron berputar yang sejajar) */}
             <div className="relative kelasbibit-dropdown-container">
               <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                 Kelas Bibit <span className="text-rose-500">*</span>
@@ -916,7 +909,7 @@ export default function FormOrderSulamView() {
                   lokasi: selectedLokasi,
                   wilayah: wilayah || '',
                   usiaDisplay: usiaDisplay || '',
-                  kelasBibit: kelasBibit || 'Sucker No. 0',
+                  kelasBibit: kelasBibit || 'No. 0+ Panjang',
                   ritCD: Number(ritCD) || 0,
                   ritFuso: Number(ritFuso) || 0,
                   keterangan: keterangan || '',
@@ -953,33 +946,38 @@ export default function FormOrderSulamView() {
       </div>
       )}
 
-      {/* 2. BAGIAN DAFTAR PENGAJUAN & APPROVAL TIKET (DI POSISI BAWAH) */}
+      {/* 2. BAGIAN DAFTAR PENGAJUAN TIKET (Approval terpisah di menu Approval Order) */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 gap-3">
           <div>
             <h2 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
               <CheckSquare className="w-5 h-5 text-emerald-600" />
-              <span>Daftar Pengajuan &amp; Approval Tiket</span>
+              <span>Daftar Pengajuan Tiket Order Sulam</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Persetujuan User Planting dan pelacakan progres realisasi tiket order sulam
+              Riwayat pengajuan order, cetak dokumen F/NS/PLT/PL.06, serta status approval berjenjang
             </p>
           </div>
 
           {/* Filter Status Quick Pills */}
           <div className="flex items-center gap-1.5 overflow-x-auto text-[11px] font-bold py-1">
-            {['ALL', 'DIAJUKAN', 'APPROVED', 'ANTRIAN', 'REAL_DROP', 'REAL_TANAM', 'CLOSE'].map((st) => (
+            {[
+              { id: 'ALL', label: 'Semua' },
+              { id: 'DIAJUKAN', label: 'Submitted' },
+              { id: 'PROSES_APPROVAL', label: 'Proses Approved' },
+              { id: 'APPROVED', label: 'Approved' },
+            ].map((st) => (
               <button
-                key={st}
+                key={st.id}
                 type="button"
-                onClick={() => setStatusFilter(st)}
+                onClick={() => setStatusFilter(st.id)}
                 className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer whitespace-nowrap ${
-                  statusFilter === st
+                  statusFilter === st.id
                     ? 'bg-emerald-600 text-white shadow-2xs'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
-                {st === 'ALL' ? 'Semua' : st}
+                {st.label}
               </button>
             ))}
           </div>
@@ -1030,11 +1028,15 @@ export default function FormOrderSulamView() {
                           lokasi: t.lokasi,
                           wilayah: t.wilayah || '',
                           usiaDisplay: t.usia !== null && t.usia !== undefined ? `${t.usia} Bulan` : '',
-                          kelasBibit: t.kelasBibit || 'Sucker No. 0',
+                          kelasBibit: t.kelasBibit || 'No. 0+ Panjang',
                           ritCD: t.ritCD || 0,
                           ritFuso: t.ritFuso || 0,
                           keterangan: t.keterangan || '',
                           dateStr: getIndonesianDateString(new Date(t.createdAt)),
+                          kasbunApprovedByName: t.kasbunApprovedByName || null,
+                          kaDivApprovedByName: t.kaDivApprovedByName || null,
+                          kaBagPlantingApprovedByName: t.kaBagPlantingApprovedByName || null,
+                          managerPmApprovedByName: t.managerPmApprovedByName || null,
                         });
                         setIsPreviewModalOpen(true);
                       }}
@@ -1106,78 +1108,32 @@ export default function FormOrderSulamView() {
                   </p>
                 )}
 
-                {/* Actions for User Planting / Admin */}
-                {canApproveTicket && (
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
-                    <span className="text-[11px] text-slate-400">
-                      {t.approvedByName && (
-                        <span>Diapprove oleh: <strong className="text-slate-600 dark:text-slate-300">{t.approvedByName}</strong></span>
-                      )}
-                    </span>
-
-                    <div className="flex items-center gap-1.5">
-                      {t.status === 'DIAJUKAN' && (
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateStatus(t.id, 'APPROVED')}
-                          disabled={actionLoadingId === t.id}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-colors shadow-2xs cursor-pointer"
-                        >
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          <span>Setujui (Approve)</span>
-                        </button>
-                      )}
-
-                      {t.status === 'APPROVED' && (
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateStatus(t.id, 'ANTRIAN')}
-                          disabled={actionLoadingId === t.id}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs transition-colors shadow-2xs cursor-pointer"
-                        >
-                          <Layers className="w-3.5 h-3.5" />
-                          <span>Masukkan Antrian</span>
-                        </button>
-                      )}
-
-                      {t.status === 'ANTRIAN' && (
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateStatus(t.id, 'REAL_DROP')}
-                          disabled={actionLoadingId === t.id}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs transition-colors shadow-2xs cursor-pointer"
-                        >
-                          <Truck className="w-3.5 h-3.5" />
-                          <span>Real Drop Bibit</span>
-                        </button>
-                      )}
-
-                      {t.status === 'REAL_DROP' && (
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateStatus(t.id, 'REAL_TANAM')}
-                          disabled={actionLoadingId === t.id}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs transition-colors shadow-2xs cursor-pointer"
-                        >
-                          <CheckSquare className="w-3.5 h-3.5" />
-                          <span>Mulai Real Tanam</span>
-                        </button>
-                      )}
-
-                      {t.status === 'REAL_TANAM' && (
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateStatus(t.id, 'CLOSE')}
-                          disabled={actionLoadingId === t.id}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-800 text-white font-bold text-xs transition-colors shadow-2xs cursor-pointer"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Tutup Tiket (Close)</span>
-                        </button>
-                      )}
+                {/* Ringkasan Progress Approval 4 Level */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[10.5px]">
+                  {[
+                    { label: '1. Kasbun Wil', name: t.kasbunApprovedByName, at: t.kasbunApprovedAt },
+                    { label: '2. Ka Div Wil', name: t.kaDivApprovedByName, at: t.kaDivApprovedAt },
+                    { label: '3. Ka Bag Planting', name: t.kaBagPlantingApprovedByName, at: t.kaBagPlantingApprovedAt },
+                    { label: '4. Manager PM', name: t.managerPmApprovedByName, at: t.managerPmApprovedAt },
+                  ].map((step) => (
+                    <div
+                      key={step.label}
+                      className={`px-2.5 py-1.5 rounded-xl border ${
+                        step.at
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                          : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-800 text-slate-500'
+                      }`}
+                    >
+                      <div className="font-bold flex items-center gap-1">
+                        {step.at ? <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" /> : <Clock className="w-3 h-3 shrink-0" />}
+                        <span className="truncate">{step.label}</span>
+                      </div>
+                      <div className="text-[10px] truncate mt-0.5">
+                        {step.at ? step.name || 'Approved' : 'Menunggu'}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  ))}
+                </div>
               </div>
             ))
           )}
@@ -1345,8 +1301,12 @@ export default function FormOrderSulamView() {
                   {/* Kolom 1: Kasbun Wil */}
                   <div className="flex flex-col items-center">
                     <span className="font-medium text-slate-800">Diajukan,</span>
-                    <div className="h-16 w-full flex items-center justify-center">
-                      {/* Ruang tanda tangan */}
+                    <div className="h-16 w-full flex flex-col items-center justify-center">
+                      {activeFormDoc.kasbunApprovedByName && (
+                        <span className="text-[10px] font-bold text-emerald-700 border border-emerald-600 px-2 py-0.5 rounded">
+                          {activeFormDoc.kasbunApprovedByName}
+                        </span>
+                      )}
                     </div>
                     <div className="border-b border-black w-32 sm:w-36 mb-1"></div>
                     <span className="font-bold text-slate-900">Kasbun Wil</span>
@@ -1355,8 +1315,12 @@ export default function FormOrderSulamView() {
                   {/* Kolom 2: Ka Div Wil */}
                   <div className="flex flex-col items-center">
                     <span className="font-medium text-slate-800">Disetujui,</span>
-                    <div className="h-16 w-full flex items-center justify-center">
-                      {/* Ruang tanda tangan */}
+                    <div className="h-16 w-full flex flex-col items-center justify-center">
+                      {activeFormDoc.kaDivApprovedByName && (
+                        <span className="text-[10px] font-bold text-emerald-700 border border-emerald-600 px-2 py-0.5 rounded">
+                          {activeFormDoc.kaDivApprovedByName}
+                        </span>
+                      )}
                     </div>
                     <div className="border-b border-black w-32 sm:w-36 mb-1"></div>
                     <span className="font-bold text-slate-900">Ka Div Wil</span>
@@ -1365,8 +1329,12 @@ export default function FormOrderSulamView() {
                   {/* Kolom 3: Ka Bag Planting PG */}
                   <div className="flex flex-col items-center">
                     <span className="font-medium text-slate-800">Disetujui,</span>
-                    <div className="h-16 w-full flex items-center justify-center">
-                      {/* Ruang tanda tangan */}
+                    <div className="h-16 w-full flex flex-col items-center justify-center">
+                      {activeFormDoc.kaBagPlantingApprovedByName && (
+                        <span className="text-[10px] font-bold text-emerald-700 border border-emerald-600 px-2 py-0.5 rounded">
+                          {activeFormDoc.kaBagPlantingApprovedByName}
+                        </span>
+                      )}
                     </div>
                     <div className="border-b border-black w-32 sm:w-36 mb-1"></div>
                     <span className="font-bold text-slate-900">Ka Bag Planting PG</span>
@@ -1375,8 +1343,12 @@ export default function FormOrderSulamView() {
                   {/* Kolom 4: Manager PM */}
                   <div className="flex flex-col items-center">
                     <span className="font-medium text-slate-800">Diketahui,</span>
-                    <div className="h-16 w-full flex items-center justify-center">
-                      {/* Ruang tanda tangan */}
+                    <div className="h-16 w-full flex flex-col items-center justify-center">
+                      {activeFormDoc.managerPmApprovedByName && (
+                        <span className="text-[10px] font-bold text-emerald-700 border border-emerald-600 px-2 py-0.5 rounded">
+                          {activeFormDoc.managerPmApprovedByName}
+                        </span>
+                      )}
                     </div>
                     <div className="border-b border-black w-32 sm:w-36 mb-1"></div>
                     <span className="font-bold text-slate-900">Manager PM</span>

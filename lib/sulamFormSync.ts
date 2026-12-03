@@ -12,8 +12,56 @@ import { syncListSulamTable } from '@/lib/listSulamCalculator';
 
 export { syncListSulamTable };
 
-export type SulamFormMenuId = 'form_order_sulam' | 'form_drop_sulam' | 'form_realisasi_sulam';
+export type SulamFormMenuId =
+  | 'monitor_sulam'
+  | 'approval_order'
+  | 'form_order_sulam'
+  | 'form_drop_sulam'
+  | 'form_realisasi_sulam';
 export type SulamFormAction = 'create' | 'edit' | 'delete';
+
+export interface ResolvedSulamActor {
+  id?: number;
+  displayName: string;
+  email: string;
+  role: string;
+  wilayah: string | null;
+  allowedMenus: ReturnType<typeof sanitizeAllowedMenus>;
+}
+
+/**
+ * Resolve the authenticated user from ggf_session cookie and refresh name/role/wilayah/permissions from DB.
+ */
+export async function resolveSulamSessionActor(request: NextRequest): Promise<ResolvedSulamActor | null> {
+  const rawSession = extractSessionUser(request);
+  if (!rawSession) return null;
+  if (rawSession.id || rawSession.name) {
+    const dbUser = await prisma.user.findFirst({
+      where: rawSession.id
+        ? { id: Number(rawSession.id) }
+        : { email: String(rawSession.name).toLowerCase() },
+      select: { id: true, name: true, email: true, role: true, wilayah: true, allowedMenus: true },
+    });
+    if (dbUser) {
+      return {
+        id: dbUser.id,
+        displayName: dbUser.name || dbUser.email,
+        email: dbUser.email,
+        role: dbUser.role,
+        wilayah: dbUser.wilayah ? dbUser.wilayah.trim().toUpperCase() : null,
+        allowedMenus: sanitizeAllowedMenus(dbUser.allowedMenus),
+      };
+    }
+  }
+  return {
+    id: rawSession.id,
+    displayName: rawSession.name || rawSession.role || 'User',
+    email: rawSession.name || '',
+    role: rawSession.role,
+    wilayah: null,
+    allowedMenus: rawSession.allowedMenus,
+  };
+}
 
 /**
  * Verify whether the request's session cookie (refreshed from DB) allows write access to the target Sulam form menu

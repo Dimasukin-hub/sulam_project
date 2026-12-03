@@ -7,12 +7,11 @@ export interface ListSulamCalculatedRow {
   jenisBibit: string;
   kelasBibit: string;
   tglRawat: string;
-  tglStdForcing: string;
-  tglFProd: string;
   tglFMax: string;
   tglOrder: string;
   umurForcing: string;
   umurForcingNum: number | null;
+  hasOrder: boolean;
   permintaanJumlah: number;
   permintaanRit: number;
   permintaanRealRit: number;
@@ -59,8 +58,6 @@ interface ListSulamDbSyncRow {
   jenisBibit: string | null;
   kelasBibit: string | null;
   tglRawat: Date | null;
-  tglStdForcing: Date | null;
-  tglFProd: Date | null;
   tglFMax: Date | null;
   tglOrder: Date | null;
   umurForcing: number | null;
@@ -136,6 +133,7 @@ async function computeListSulamInternal(): Promise<{
   const orderMap = new Map<string, any>();
   const prosesMap = new Map<string, string>();
   prosesMap.set('proses', 'Proses');
+  prosesMap.set('selesai', 'Selesai');
   for (const ord of allOrders) {
     const lok = ord.lokasi.trim().toUpperCase();
     if (!orderMap.has(lok)) {
@@ -189,15 +187,13 @@ async function computeListSulamInternal(): Promise<{
     const drpRealRit = dropMap.get(cleanLok) || 0;
     const relData = realMap.get(cleanLok) || { totalRitPlanted: 0, lastDate: null };
 
-    // #1 Wilayah, #4 Jenis BB, #5 Kelas BB, #6 Tgl Rawat, #7 Tgl Std Forcing, #8 Tgl F Prod (fixForcing)
+    // #1 Wilayah, #4 Jenis BB, #5 Kelas BB, #6 Tgl Rawat
     const wil = matchedMaster?.strucPlant?.trim() || '';
     const jenisBibit = matchedMaster?.jenis?.trim() || '';
     const kelasBibit = matchedMaster?.kelas?.trim() || '';
     const tglRawatStr = matchedMaster?.tglRawat ? formatToDDMMYYYY(matchedMaster.tglRawat, '') : '';
-    const tglStdForcingStr = matchedMaster?.forcingStd ? formatToDDMMYYYY(matchedMaster.forcingStd, '') : '';
-    const tglFProdStr = matchedMaster?.fixForcing ? formatToDDMMYYYY(matchedMaster.fixForcing, '') : '';
 
-    // #9 Tanggal F Max: MAX(Tanggal Std Forcing, Tanggal F Prod)
+    // Tanggal F Max: MAX(forcingStd, fixForcing)
     let tglFMaxDate: Date | null = null;
     if (matchedMaster?.forcingStd && matchedMaster?.fixForcing) {
       tglFMaxDate =
@@ -271,8 +267,6 @@ async function computeListSulamInternal(): Promise<{
           jenisBibit: cleanOptionalText(jenisBibit),
           kelasBibit: cleanOptionalText(kelasBibit),
           tglRawat: matchedMaster?.tglRawat ?? null,
-          tglStdForcing: matchedMaster?.forcingStd ?? null,
-          tglFProd: matchedMaster?.fixForcing ?? null,
           tglFMax: tglFMaxDate,
           tglOrder: ord?.tanggalOrder ?? null,
           umurForcing: umurForcingNum,
@@ -303,12 +297,11 @@ async function computeListSulamInternal(): Promise<{
       jenisBibit,
       kelasBibit,
       tglRawat: tglRawatStr,
-      tglStdForcing: tglStdForcingStr,
-      tglFProd: tglFProdStr,
       tglFMax: tglFMaxStr,
       tglOrder: tglOrderStr,
       umurForcing: umurForcingStr,
       umurForcingNum,
+      hasOrder: Boolean(ord),
       permintaanJumlah,
       permintaanRit,
       permintaanRealRit,

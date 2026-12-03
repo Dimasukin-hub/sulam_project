@@ -27,11 +27,13 @@ import {
 import { useAuth, getRoleDisplayName, UserRole } from '@/components/AuthProvider';
 import {
   AllowedMenusMap,
+  FIELD_WILAYAH_ROLES,
   MenuAccessLevel,
   PORTAL_MENUS,
   PortalAccessConfig,
   PortalKey,
   PortalMenuPermissions,
+  SULAM_ONLY_ROLES,
   normalizePortalKey,
   getDefaultMenusForRole,
   getDefaultMenuLevelForRole,
@@ -68,6 +70,10 @@ const ALL_ASSIGNABLE_ROLES: { role: UserRole; label: string; requireSuperAdmin?:
   { role: 'user_fe', label: 'Verifikator FE' },
   { role: 'user_wilayah', label: 'Mandor Wilayah' },
   { role: 'user_planting', label: 'User Planting' },
+  { role: 'kasbun_wil', label: 'Kasbun Wil' },
+  { role: 'ka_div_wil', label: 'Ka Div Wil' },
+  { role: 'ka_bag_planting_pg', label: 'Ka Bag Planting PG' },
+  { role: 'manager_pm', label: 'Manager PM' },
 ];
 
 const WILAYAH_OPTIONS = [
@@ -94,9 +100,9 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
   const pathname = usePathname();
   const isGorongGorong = portal === 'gorong-gorong' || (pathname && pathname.includes('/gorong-gorong'));
 
-  // Daftar peran yang dapat dipilih (User Planting disembunyikan di portal Gorong-Gorong)
+  // Daftar peran yang dapat dipilih (Role khusus Sulam disembunyikan di portal Gorong-Gorong)
   const assignableRoles = ALL_ASSIGNABLE_ROLES.filter((r) => {
-    if (isGorongGorong && r.role === 'user_planting') return false;
+    if (isGorongGorong && SULAM_ONLY_ROLES.includes(r.role)) return false;
     return true;
   });
 
@@ -241,9 +247,9 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [isMenuDropdownOpen]);
 
-  // Filtered users list (User Planting disembunyikan jika di portal Gorong-Gorong)
+  // Filtered users list (Role khusus Sulam disembunyikan jika di portal Gorong-Gorong)
   const filteredUsers = users.filter((u) => {
-    if (isGorongGorong && u.role === 'user_planting') return false;
+    if (isGorongGorong && SULAM_ONLY_ROLES.includes(u.role)) return false;
     const matchesSearch =
       u.username.toLowerCase().includes(search.toLowerCase()) ||
       u.name.toLowerCase().includes(search.toLowerCase());
@@ -290,7 +296,7 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
 
     try {
       setIsSubmittingAdd(true);
-      const isFieldRole = ['kepala_wilayah', 'user_wilayah', 'user', 'user_fe'].includes(addForm.role);
+      const isFieldRole = FIELD_WILAYAH_ROLES.includes(addForm.role);
       const res = await fetch('/api/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
@@ -336,7 +342,7 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
       showToast('error', 'Hanya Super Admin atau akun berizin khusus yang berhak mengubah akun Admin atau Super Admin.');
       return;
     }
-    const isFieldRole = ['kepala_wilayah', 'user_wilayah', 'user', 'user_fe'].includes(target.role);
+    const isFieldRole = FIELD_WILAYAH_ROLES.includes(target.role);
     const initialWil = target.wilayah || (isFieldRole ? detectWilayahFromUsernameOrName(target.username, target.name) : null) || '';
     const initialMenus = getEffectiveMenusForPortal(target, currentPortalKey);
     const initialLevels = getEffectiveMenuLevelsForPortal(target, currentPortalKey);
@@ -391,7 +397,7 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
 
     try {
       setIsSubmittingEdit(true);
-      const isFieldRole = ['kepala_wilayah', 'user_wilayah', 'user', 'user_fe'].includes(editForm.role);
+      const isFieldRole = FIELD_WILAYAH_ROLES.includes(editForm.role);
       const hadOverride = hasCustomMenuOverride(editingUser, currentPortalKey);
 
       const normalizedLevels: Record<string, MenuAccessLevel> = {};
@@ -563,6 +569,16 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-teal-100 dark:bg-teal-950/70 border border-teal-300/60 dark:border-teal-700/50 text-teal-800 dark:text-teal-300 text-[11px] font-bold">
             <User className="w-3 h-3" />
+            <span>{getRoleDisplayName(role)}</span>
+          </span>
+        );
+      case 'kasbun_wil':
+      case 'ka_div_wil':
+      case 'ka_bag_planting_pg':
+      case 'manager_pm':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950/70 border border-indigo-300/60 dark:border-indigo-700/50 text-indigo-800 dark:text-indigo-300 text-[11px] font-bold">
+            <ShieldCheck className="w-3 h-3" />
             <span>{getRoleDisplayName(role)}</span>
           </span>
         );
@@ -814,7 +830,7 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              Semua ({users.filter(u => !isGorongGorong || u.role !== 'user_planting').length})
+              Semua ({users.filter(u => !isGorongGorong || !SULAM_ONLY_ROLES.includes(u.role)).length})
             </button>
             {assignableRoles.map((r) => {
               const count = users.filter((u) => u.role === r.role).length;
@@ -948,7 +964,7 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
                       </td>
                       <td className="py-3 px-4 text-center">
                         {(() => {
-                          const isFieldRole = ['kepala_wilayah', 'user_wilayah', 'user', 'user_fe'].includes(item.role);
+                          const isFieldRole = FIELD_WILAYAH_ROLES.includes(item.role);
                           const effectiveWil = item.wilayah || (isFieldRole ? detectWilayahFromUsernameOrName(item.username, item.name) : null);
                           if (effectiveWil) {
                             return (
@@ -1152,7 +1168,7 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
               </div>
 
               {/* Wilayah Tugas (Untuk Kepala Wilayah, Mandor Wilayah & Verifikator FE) */}
-              {['kepala_wilayah', 'user_wilayah', 'user', 'user_fe'].includes(addForm.role) && (
+              {FIELD_WILAYAH_ROLES.includes(addForm.role) && (
                 <div className="space-y-1 pt-0.5">
                   <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                     Wilayah Tugas
@@ -1366,7 +1382,7 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
               </div>
 
               {/* Wilayah Tugas (Untuk Kepala Wilayah, Mandor Wilayah & Verifikator FE) */}
-              {['kepala_wilayah', 'user_wilayah', 'user', 'user_fe'].includes(editForm.role) && (
+              {FIELD_WILAYAH_ROLES.includes(editForm.role) && (
                 <div className="space-y-1 pt-0.5">
                   <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                     Wilayah Tugas

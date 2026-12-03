@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import {
+  FIELD_WILAYAH_ROLES,
+  VALID_USER_ROLES,
   canEditMenu,
   getEffectivePortalPermissions,
   hasMenuAccess,
@@ -177,19 +179,7 @@ export async function PUT(
       }
     }
 
-    const validRoles = [
-      'super_admin',
-      'admin',
-      'user',
-      'user_fe',
-      'user_wilayah',
-      'user_planting',
-      'kepala_bagian_fe',
-      'manajer_fe',
-      'manajer_fm',
-      'manajer_osd',
-      'kepala_wilayah',
-    ];
+    const validRoles: readonly string[] = VALID_USER_ROLES;
     if (role && validRoles.includes(role)) {
       // Jika bukan Super Admin, dilarang menaikkan atau mengubah role Admin / Super Admin
       if (
@@ -243,7 +233,7 @@ export async function PUT(
     }
 
     const targetRole = role || existingUser.role;
-    if (!['kepala_wilayah', 'user_wilayah', 'user', 'user_fe'].includes(targetRole)) {
+    if (!FIELD_WILAYAH_ROLES.includes(targetRole)) {
       updateData.wilayah = null;
     } else if (wilayah !== undefined) {
       let cleanWilayah = wilayah && String(wilayah).trim().toUpperCase() !== 'ALL'

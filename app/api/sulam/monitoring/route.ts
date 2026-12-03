@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
 import { formatSulamClassLabel } from '@/lib/sulamClassOptions';
-import { computeListSulamRows } from '@/lib/listSulamCalculator';
+import { computeListSulamRows, syncListSulamTable } from '@/lib/listSulamCalculator';
+import { isAuthorizedForSulamForm } from '@/lib/sulamFormSync';
 
 export const dynamic = 'force-dynamic';
 
@@ -205,6 +207,65 @@ export async function GET(request: NextRequest) {
     console.error('Error in GET /api/sulam/monitoring:', error);
     return NextResponse.json(
       { success: false, message: 'Gagal memuat monitoring sulam.', error: error.message },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(request: NextRequest) {
+  try {
+    const { allowed } = await isAuthorizedForSulamForm(
+      request,
+      'monitor_sulam',
+      ['admin', 'super_admin', 'user_planting', 'user_wilayah', 'kepala_wilayah', 'user'],
+      null,
+      'create'
+    );
+    if (!allowed) {
+      return NextResponse.json(
+        { success: false, message: 'Akses ditolak. Anda tidak memiliki izin mengubah status proses sulam.' },
+        { status: 403 }
+      );
+    }
+
+    const body = await request.json();
+    const cleanLokasi = String(body?.lokasi || '').trim().toUpperCase();
+    const rawKet = String(body?.keteranganProses || '').trim().toLowerCase();
+
+    if (!cleanLokasi) {
+      return NextResponse.json({ success: false, message: 'Lokasi wajib diisi.' }, { status: 400 });
+    }
+    if (rawKet !== 'proses' && rawKet !== 'selesai') {
+      return NextResponse.json(
+        { success: false, message: 'Pilihan Keterangan Proses hanya Proses atau Selesai.' },
+        { status: 400 }
+      );
+    }
+
+    const nextStatus = rawKet === 'selesai' ? 'Selesai' : 'Proses';
+    const updated = await prisma.masterDataOrderSulam.updateMany({
+      where: { lokasi: { equals: cleanLokasi, mode: 'insensitive' } },
+      data: { keteranganProses: nextStatus },
+    });
+
+    if (updated.count === 0) {
+      return NextResponse.json(
+        { success: false, message: `Data order untuk lokasi ${cleanLokasi} tidak ditemukan.` },
+        { status: 404 }
+      );
+    }
+
+    await syncListSulamTable();
+
+    return NextResponse.json({
+      success: true,
+      message: `Status proses lokasi ${cleanLokasi} berhasil diubah menjadi ${nextStatus}.`,
+      data: { lokasi: cleanLokasi, keteranganProses: nextStatus },
+    });
+  } catch (error: any) {
+    console.error('Error in PATCH /api/sulam/monitoring:', error);
+    return NextResponse.json(
+      { success: false, message: 'Gagal mengubah keterangan proses sulam.', error: error.message },
       { status: 500 }
     );
   }

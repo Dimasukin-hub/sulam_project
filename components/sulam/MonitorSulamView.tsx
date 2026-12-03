@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { useAuth } from '@/components/AuthProvider';
 import {
   Sprout,
   Search,
@@ -87,9 +88,13 @@ const renderCustomLineVal = (props: any) => {
 };
 
 export default function MonitorSulamView() {
+  const { canEditMenuAccess, isMenuViewOnlyAccess } = useAuth();
+  const canEditMonitor = canEditMenuAccess('sulam', 'monitor_sulam') && !isMenuViewOnlyAccess('sulam', 'monitor_sulam');
   const [loading, setLoading] = useState(true);
   const [dataRows, setDataRows] = useState<any[]>([]);
   const [totalCount, setTotalCount] = useState(0);
+  const [openRowProsesLokasi, setOpenRowProsesLokasi] = useState<string | null>(null);
+  const [updatingProsesLokasi, setUpdatingProsesLokasi] = useState<string | null>(null);
 
   // Summary & Charts State
   const [summaryCards, setSummaryCards] = useState<any>({
@@ -141,6 +146,43 @@ export default function MonitorSulamView() {
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, [isProsesOpen]);
+
+  useEffect(() => {
+    if (!openRowProsesLokasi) return;
+    const handleRowDropdownOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (!target.closest('.row-ketproses-dropdown')) {
+        setOpenRowProsesLokasi(null);
+      }
+    };
+    document.addEventListener('mousedown', handleRowDropdownOutside);
+    return () => document.removeEventListener('mousedown', handleRowDropdownOutside);
+  }, [openRowProsesLokasi]);
+
+  const handleRowProsesChange = async (lokasi: string, nextStatus: 'Proses' | 'Selesai') => {
+    try {
+      setUpdatingProsesLokasi(lokasi);
+      setOpenRowProsesLokasi(null);
+      const res = await fetch('/api/sulam/monitoring', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lokasi, keteranganProses: nextStatus }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        alert(json.message || 'Gagal mengubah keterangan proses.');
+        return;
+      }
+      await fetchData(true);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('sulam_updated'));
+      }
+    } catch {
+      alert('Terjadi kesalahan jaringan saat mengubah status proses.');
+    } finally {
+      setUpdatingProsesLokasi(null);
+    }
+  };
 
   const fetchData = async (isSilent = false) => {
     try {
@@ -416,7 +458,7 @@ export default function MonitorSulamView() {
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-2xs flex flex-col justify-between space-y-2">
             <div className="space-y-0.5">
               <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                Grafik Batang %Drop vs %Sulam
+                %Drop vs %Sulam
               </h4>
               <p className="text-[11px] text-slate-500 leading-snug">
                 Perbandingan rata-rata %Drop dan %Sulam
@@ -491,7 +533,7 @@ export default function MonitorSulamView() {
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-2xs flex flex-col justify-between space-y-2">
             <div className="space-y-0.5">
               <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                Grafik Donat Sebaran Kebutuhan Bibit / Kelas
+                Sebaran Kebutuhan Bibit / Kelas
               </h4>
               <p className="text-[11px] text-slate-500 leading-snug">
                 Proporsi kebutuhan ritase bibit sulam per kelas ({selectedProses === 'ALL' ? 'Semua Proses' : selectedProses})
@@ -576,7 +618,7 @@ export default function MonitorSulamView() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="space-y-0.5">
               <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                Grafik Distribusi/Umur Tanaman
+                Distribusi/Umur Tanaman
               </h4>
               <p className="text-[11px] text-slate-500">
                 Batang: %Drop • Garis: %Sulam berdasarkan tahapan umur forcing
@@ -641,7 +683,7 @@ export default function MonitorSulamView() {
           <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
             <div className="space-y-0.5">
               <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                Grafik Progres Drop % Sulam Per Wilayah
+                Progres Drop % Sulam Per Wilayah
               </h4>
               <p className="text-[11px] text-slate-500">
                 Batang: Order, Drop, Sulam (Rit) • Garis: %Drop & %Sulam
@@ -916,25 +958,24 @@ export default function MonitorSulamView() {
         </div>
       </div>
 
-      {/* 6. Main Table: 17 Kolom Berurutan List Sulam */}
+      {/* 6. Main Table: Freeze Panes (No s/d Umur Forcing) + Spek Bibit sebelum Permintaan Ritase */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xs overflow-hidden">
         <div className="max-h-[640px] overflow-x-auto overflow-y-auto">
           <table className="w-full text-xs border-separate border-spacing-0">
-            <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 uppercase font-bold tracking-wider shadow-xs">
+            <thead className="sticky top-0 z-30 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 uppercase font-bold tracking-wider shadow-xs">
               {/* Baris 1 Header Grup */}
               <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
-                <th rowSpan={2} className="py-2.5 px-2.5 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[45px]">No</th>
-                <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[70px]">Wilayah</th>
-                <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[85px]">Lokasi</th>
-                <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[100px]">Sts Saat Ini</th>
-                <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[80px]">Jenis Bibit</th>
-                <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[80px]">Kelas Bibit</th>
-                <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[100px]">Tgl Rawat</th>
-                <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[105px]">Tgl STD Forcing</th>
-                <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[105px]">Tgl F Prod</th>
-                <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[105px]">Tgl F Max</th>
-                <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[105px]">Tgl Order</th>
-                <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[95px]">Umur Forcing</th>
+                <th rowSpan={2} className="sticky left-0 z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[38px] min-w-[38px] max-w-[38px]">No</th>
+                <th rowSpan={2} className="sticky left-[38px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[54px] min-w-[54px] max-w-[54px]">Wil</th>
+                <th rowSpan={2} className="sticky left-[92px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[60px] min-w-[60px] max-w-[60px]">Lokasi</th>
+                <th rowSpan={2} className="sticky left-[152px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[78px] min-w-[78px] max-w-[78px]">Sts Saat Ini</th>
+                <th rowSpan={2} className="sticky left-[230px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[56px] min-w-[56px] max-w-[56px]">Jenis Bibit</th>
+                <th rowSpan={2} className="sticky left-[286px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[56px] min-w-[56px] max-w-[56px]">Kelas Bibit</th>
+                <th rowSpan={2} className="sticky left-[342px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[82px] min-w-[82px] max-w-[82px]">Tgl Rawat</th>
+                <th rowSpan={2} className="sticky left-[424px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[82px] min-w-[82px] max-w-[82px]">Tgl F Max</th>
+                <th rowSpan={2} className="sticky left-[506px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[82px] min-w-[82px] max-w-[82px]">Tgl Order</th>
+                <th rowSpan={2} className="sticky left-[588px] z-40 py-2 px-1 text-center border-r-2 border-b border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 w-[68px] min-w-[68px] max-w-[68px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.18)]">Umur Forcing</th>
+                <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[140px]">Spek Bibit</th>
                 <th colSpan={3} className="py-2 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-blue-100 dark:bg-blue-950 text-blue-900 dark:text-blue-200 font-extrabold">
                   Permintaan Ritase
                 </th>
@@ -944,7 +985,6 @@ export default function MonitorSulamView() {
                 <th colSpan={5} className="py-2 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-100 dark:bg-emerald-950 text-emerald-900 dark:text-emerald-200 font-extrabold">
                   Monitor Sulam
                 </th>
-                <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[140px]">Spek Bibit</th>
                 <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[130px]">Ket Proses</th>
                 <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[120px]">Ket Mati</th>
                 <th rowSpan={2} className="py-2.5 px-3 text-center border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[130px]">Ket Ritase</th>
@@ -973,7 +1013,7 @@ export default function MonitorSulamView() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
               {loading ? (
                 <tr>
-                  <td colSpan={25} className="py-16 text-center text-slate-400">
+                  <td colSpan={26} className="py-16 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <RefreshCw className="w-6 h-6 animate-spin text-emerald-500" />
                       <p className="text-xs font-semibold">Mengkalkulasi summary list sulam...</p>
@@ -982,77 +1022,79 @@ export default function MonitorSulamView() {
                 </tr>
               ) : dataRows.length === 0 ? (
                 <tr>
-                  <td colSpan={25} className="py-16 text-center text-slate-400">
+                  <td colSpan={26} className="py-16 text-center text-slate-400">
                     <p className="text-xs font-semibold">Tidak ada data lokasi yang cocok.</p>
                   </td>
                 </tr>
               ) : (
-                dataRows.map((row, idx) => (
+                dataRows.map((row, idx) => {
+                  const isDropdownOpen = openRowProsesLokasi === row.lokasi;
+                  const isUpdatingRow = updatingProsesLokasi === row.lokasi;
+                  const openUpward = dataRows.length > 3 && idx >= dataRows.length - 3;
+                  const currentKetProses =
+                    row.keteranganProses?.trim().toLowerCase() === 'selesai' ? 'Selesai' : 'Proses';
+
+                  return (
                   <tr
                     key={row.lokasi || idx}
-                    className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors"
+                    className="group hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                   >
                     {/* No */}
-                    <td className="py-2 px-2 text-center text-slate-500 border-r border-slate-200/70 dark:border-slate-800/70 font-mono">
+                    <td className="sticky left-0 z-20 py-2 px-1 text-center text-slate-500 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono w-[38px] min-w-[38px] max-w-[38px]">
                       {(page - 1) * pageSize + idx + 1}
                     </td>
 
                     {/* 1. Wilayah */}
-                    <td className="py-2 px-2.5 text-center font-bold text-slate-700 dark:text-slate-300 border-r border-slate-200/70 dark:border-slate-800/70">
+                    <td className="sticky left-[38px] z-20 py-2 px-1 text-center font-bold text-slate-700 dark:text-slate-300 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[54px] min-w-[54px] max-w-[54px]">
                       {row.wilayah}
                     </td>
 
                     {/* 2. Lokasi */}
-                    <td className="py-2 px-2.5 text-center font-black text-slate-900 dark:text-white border-r border-slate-200/70 dark:border-slate-800/70">
+                    <td className="sticky left-[92px] z-20 py-2 px-1 text-center font-black text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[60px] min-w-[60px] max-w-[60px]">
                       {row.lokasi}
                     </td>
 
                     {/* 3. Sts Saat Ini */}
-                    <td className="py-2 px-2.5 text-center font-semibold text-emerald-700 dark:text-emerald-300 border-r border-slate-200/70 dark:border-slate-800/70 font-mono text-[11px]">
+                    <td className="sticky left-[152px] z-20 py-2 px-1 text-center font-semibold text-emerald-700 dark:text-emerald-300 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[78px] min-w-[78px] max-w-[78px] truncate">
                       {row.stsSaatIni}
                     </td>
 
                     {/* 4. Jenis Bibit */}
-                    <td className="py-2 px-2.5 text-center text-slate-700 dark:text-slate-300 border-r border-slate-200/70 dark:border-slate-800/70">
+                    <td className="sticky left-[230px] z-20 py-2 px-1 text-center text-slate-700 dark:text-slate-300 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[56px] min-w-[56px] max-w-[56px]">
                       {row.jenisBibit}
                     </td>
 
                     {/* 5. Kelas Bibit */}
-                    <td className="py-2 px-2.5 text-center text-slate-700 dark:text-slate-300 border-r border-slate-200/70 dark:border-slate-800/70">
+                    <td className="sticky left-[286px] z-20 py-2 px-1 text-center text-slate-700 dark:text-slate-300 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[56px] min-w-[56px] max-w-[56px]">
                       {row.kelasBibit}
                     </td>
 
                     {/* 6. Tanggal Rawat */}
-                    <td className="py-2 px-2 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70 font-mono text-[11px]">
+                    <td className="sticky left-[342px] z-20 py-2 px-1 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[82px] min-w-[82px] max-w-[82px]">
                       {row.tglRawat}
                     </td>
 
-                    {/* 7. Tanggal STD Forcing */}
-                    <td className="py-2 px-2 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70 font-mono text-[11px]">
-                      {row.tglStdForcing}
-                    </td>
-
-                    {/* 8. Tanggal F Prod */}
-                    <td className="py-2 px-2 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70 font-mono text-[11px]">
-                      {row.tglFProd}
-                    </td>
-
-                    {/* 9. Tanggal F Max */}
-                    <td className="py-2 px-2 text-center text-slate-700 dark:text-slate-300 font-semibold border-r border-slate-200/70 dark:border-slate-800/70 font-mono text-[11px]">
+                    {/* 7. Tanggal F Max */}
+                    <td className="sticky left-[424px] z-20 py-2 px-1 text-center text-slate-700 dark:text-slate-300 font-semibold border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[82px] min-w-[82px] max-w-[82px]">
                       {row.tglFMax}
                     </td>
 
-                    {/* 10. Tanggal Order */}
-                    <td className="py-2 px-2 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70 font-mono text-[11px]">
+                    {/* 8. Tanggal Order */}
+                    <td className="sticky left-[506px] z-20 py-2 px-1 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[82px] min-w-[82px] max-w-[82px]">
                       {row.tglOrder}
                     </td>
 
-                    {/* 11. Umur Forcing */}
+                    {/* 9. Umur Forcing */}
                     <td
-                      className="py-2 px-2 text-center font-bold text-teal-700 dark:text-teal-400 border-r border-slate-200/70 dark:border-slate-800/70"
+                      className="sticky left-[588px] z-20 py-2 px-1 text-center font-bold text-teal-700 dark:text-teal-400 border-r-2 border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[68px] min-w-[68px] max-w-[68px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.18)]"
                       title={row.umurForcingNum !== null && row.umurForcingNum !== undefined ? `${Number(row.umurForcingNum).toFixed(4)} bulan` : undefined}
                     >
                       {row.umurForcing !== '' && row.umurForcing !== '-' ? `${row.umurForcing} bln` : ''}
+                    </td>
+
+                    {/* 10. Spek Bibit (sebelum Permintaan Ritase) */}
+                    <td className="py-2 px-2.5 text-center font-semibold text-emerald-700 dark:text-emerald-300 border-r border-slate-200/70 dark:border-slate-800/70 whitespace-nowrap">
+                      {row.spekBibit}
                     </td>
 
                     {/* 11. Permintaan Ritase (Jumlah, Rit, Real Rit) */}
@@ -1119,14 +1161,75 @@ export default function MonitorSulamView() {
                       {row.sulamLastDate}
                     </td>
 
-                    {/* 14. Spek Bibit */}
-                    <td className="py-2 px-2.5 text-center font-semibold text-emerald-700 dark:text-emerald-300 border-r border-slate-200/70 dark:border-slate-800/70">
-                      {row.spekBibit}
-                    </td>
+                    {/* 15. Keterangan Proses (Dropdown Proses / Selesai untuk lokasi yang punya order) */}
+                    <td className="py-2 px-2.5 text-center border-r border-slate-200/70 dark:border-slate-800/70">
+                      {!row.hasOrder ? (
+                        <span className="text-slate-400">-</span>
+                      ) : !canEditMonitor ? (
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                            currentKetProses === 'Selesai'
+                              ? 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
+                              : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                          }`}
+                        >
+                          {currentKetProses}
+                        </span>
+                      ) : (
+                        <div className="relative inline-block row-ketproses-dropdown">
+                          <button
+                            type="button"
+                            disabled={isUpdatingRow}
+                            onClick={() =>
+                              setOpenRowProsesLokasi((prev) => (prev === row.lokasi ? null : row.lokasi))
+                            }
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
+                              currentKetProses === 'Selesai'
+                                ? 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-600'
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+                            }`}
+                          >
+                            <span>{isUpdatingRow ? '...' : currentKetProses}</span>
+                            <ChevronDown
+                              className={`w-3 h-3 transition-transform duration-150 ${
+                                isDropdownOpen ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </button>
 
-                    {/* 15. Keterangan Proses */}
-                    <td className="py-2 px-2.5 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70">
-                      {row.keteranganProses}
+                          {isDropdownOpen && (
+                            <div
+                              className={`absolute right-0 w-28 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl z-50 py-1 overflow-hidden ${
+                                openUpward ? 'bottom-full mb-1' : 'top-full mt-1'
+                              }`}
+                            >
+                              {(['Proses', 'Selesai'] as const).map((opt) => (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  onClick={() => {
+                                    if (opt === currentKetProses) {
+                                      setOpenRowProsesLokasi(null);
+                                      return;
+                                    }
+                                    handleRowProsesChange(row.lokasi, opt);
+                                  }}
+                                  className={`w-full px-3 py-1.5 text-left text-[11px] flex items-center justify-between cursor-pointer transition-colors ${
+                                    currentKetProses === opt
+                                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-bold'
+                                      : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium'
+                                  }`}
+                                >
+                                  <span>{opt}</span>
+                                  {currentKetProses === opt && (
+                                    <Check className="w-3 h-3 text-emerald-600 shrink-0" />
+                                  )}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </td>
 
                     {/* 16. Keterangan Mati */}
@@ -1139,7 +1242,8 @@ export default function MonitorSulamView() {
                       {row.keteranganRitase}
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

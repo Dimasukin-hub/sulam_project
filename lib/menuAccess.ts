@@ -26,6 +26,41 @@ export interface PortalMenuOption {
   label: string;
 }
 
+export const VALID_USER_ROLES = [
+  'super_admin',
+  'admin',
+  'user',
+  'user_fe',
+  'user_wilayah',
+  'user_planting',
+  'kepala_bagian_fe',
+  'manajer_fe',
+  'manajer_fm',
+  'manajer_osd',
+  'kepala_wilayah',
+  'kasbun_wil',
+  'ka_div_wil',
+  'ka_bag_planting_pg',
+  'manager_pm',
+] as const;
+
+export const FIELD_WILAYAH_ROLES: string[] = [
+  'kepala_wilayah',
+  'user_wilayah',
+  'user',
+  'user_fe',
+  'kasbun_wil',
+  'ka_div_wil',
+];
+
+export const SULAM_ONLY_ROLES: string[] = [
+  'user_planting',
+  'kasbun_wil',
+  'ka_div_wil',
+  'ka_bag_planting_pg',
+  'manager_pm',
+];
+
 export const PORTAL_MENUS: Record<PortalKey, PortalMenuOption[]> = {
   labita: [
     { id: 'executive_summary', label: 'Executive Summary' },
@@ -42,9 +77,8 @@ export const PORTAL_MENUS: Record<PortalKey, PortalMenuOption[]> = {
   ],
   sulam: [
     { id: 'monitor_sulam', label: 'Monitoring Sulam' },
-    { id: 'form_order_sulam', label: 'Form Order Sulam' },
-    { id: 'form_drop_sulam', label: 'Form Drop Sulam' },
-    { id: 'form_realisasi_sulam', label: 'Form Realisasi Sulam' },
+    { id: 'form_input', label: 'Form Input' },
+    { id: 'approval_order', label: 'Approval Order' },
     { id: 'master_data', label: 'Master Data' },
     { id: 'user_management', label: 'Manajemen User' },
   ],
@@ -61,7 +95,12 @@ export function normalizePortalKey(portal?: string | null): PortalKey {
 export function normalizeMenuId(portal: PortalKey, menuId: string): string {
   if (portal === 'gorong_gorong' && menuId === 'order_wilayah') return 'form_input';
   if (portal === 'sulam' && menuId === 'master_data_sulam') return 'master_data';
-  if (portal === 'sulam' && menuId === 'form_input') return 'form_order_sulam';
+  if (
+    portal === 'sulam' &&
+    (menuId === 'form_order_sulam' || menuId === 'form_drop_sulam' || menuId === 'form_realisasi_sulam')
+  ) {
+    return 'form_input';
+  }
   return menuId;
 }
 
@@ -170,18 +209,17 @@ export function getDefaultMenusForRole(role: string | null | undefined, portal: 
   if (r === 'super_admin') {
     return [
       'monitor_sulam',
-      'form_order_sulam',
-      'form_drop_sulam',
-      'form_realisasi_sulam',
+      'form_input',
+      'approval_order',
       'master_data',
       'user_management',
     ];
   }
-  if (r === 'user_wilayah' || r === 'user') {
-    return ['form_order_sulam', 'form_realisasi_sulam'];
+  if (['kasbun_wil', 'ka_div_wil', 'ka_bag_planting_pg', 'manager_pm'].includes(r)) {
+    return ['monitor_sulam', 'form_input', 'approval_order'];
   }
-  if (r === 'user_planting') {
-    return ['form_order_sulam', 'form_drop_sulam'];
+  if (r === 'user_wilayah' || r === 'user' || r === 'user_planting') {
+    return ['form_input'];
   }
   return [];
 }
@@ -209,14 +247,14 @@ export function getDefaultMenuLevelForRole(
   }
 
   if (portal === 'sulam') {
-    if (r === 'user_wilayah' || r === 'user') {
-      return norm === 'form_order_sulam' || norm === 'form_realisasi_sulam' ? 'edit' : 'view';
+    if (['kasbun_wil', 'ka_div_wil', 'ka_bag_planting_pg', 'manager_pm'].includes(r)) {
+      return norm === 'approval_order' || norm === 'form_input' ? 'edit' : 'view';
     }
-    if (r === 'user_planting') {
-      return norm === 'form_order_sulam' || norm === 'form_drop_sulam' ? 'edit' : 'view';
+    if (r === 'user_wilayah' || r === 'user' || r === 'user_planting') {
+      return norm === 'form_input' ? 'edit' : 'view';
     }
     if (r === 'kepala_wilayah') {
-      return norm.startsWith('form_') ? 'edit' : 'view';
+      return norm === 'form_input' ? 'edit' : 'view';
     }
     return 'view';
   }

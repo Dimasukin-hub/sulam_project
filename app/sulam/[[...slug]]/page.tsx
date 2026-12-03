@@ -8,6 +8,7 @@ import MonitorSulamView from '@/components/sulam/MonitorSulamView';
 import FormOrderSulamView from '@/components/sulam/FormOrderSulamView';
 import FormDropSulamView from '@/components/sulam/FormDropSulamView';
 import FormRealisasiSulamView from '@/components/sulam/FormRealisasiSulamView';
+import ApprovalOrderView from '@/components/sulam/ApprovalOrderView';
 import MasterStatusLokasiView from '@/components/MasterStatusLokasiView';
 import MasterOrderSulamView from '@/components/sulam/MasterOrderSulamView';
 import MasterDropBibitSulamView from '@/components/sulam/MasterDropBibitSulamView';
@@ -24,7 +25,6 @@ import {
 import {
   parseSulamPathname,
   getSulamRoute,
-  SULAM_ROUTES,
 } from '@/lib/portalRoutes';
 
 export default function SulamPage() {
@@ -33,9 +33,11 @@ export default function SulamPage() {
   const router = useRouter();
   const canAccessSulam = Boolean(user && hasPortalAccess(user, 'sulam'));
   const canAccessMonitorSulam = hasMenuAccess(user, 'sulam', 'monitor_sulam');
-  const canAccessOrderSulam = hasMenuAccess(user, 'sulam', 'form_order_sulam');
-  const canAccessDropSulam = hasMenuAccess(user, 'sulam', 'form_drop_sulam');
-  const canAccessRealisasiSulam = hasMenuAccess(user, 'sulam', 'form_realisasi_sulam');
+  const canAccessFormInput = hasMenuAccess(user, 'sulam', 'form_input');
+  const canAccessOrderSulam = canAccessFormInput || hasMenuAccess(user, 'sulam', 'form_order_sulam');
+  const canAccessDropSulam = canAccessFormInput || hasMenuAccess(user, 'sulam', 'form_drop_sulam');
+  const canAccessRealisasiSulam = canAccessFormInput || hasMenuAccess(user, 'sulam', 'form_realisasi_sulam');
+  const canAccessApprovalOrder = hasMenuAccess(user, 'sulam', 'approval_order');
   const canAccessMasterSulam = hasMenuAccess(user, 'sulam', 'master_data');
   const canAccessUserMgmtSulam = hasMenuAccess(user, 'sulam', 'user_management');
 
@@ -57,6 +59,7 @@ export default function SulamPage() {
   // Inisialisasi awal berdasarkan URL saat ini
   const initial = parseSulamPathname(pathname || '/sulam');
   const [activeTab, setActiveTab] = useState<string>(initial.activeTab);
+  const [formInputSubTab, setFormInputSubTab] = useState<string>(initial.formInputSubTab || 'form_order_sulam');
   const [masterDataSubTab, setMasterDataSubTab] = useState<string>(initial.masterDataSubTab);
 
   // Rekam portal aktif di sesi & sinkronisasi tab dari URL
@@ -70,6 +73,8 @@ export default function SulamPage() {
         if (fallbackRoute && fallbackRoute !== pathname) {
           const fallbackParsed = parseSulamPathname(fallbackRoute);
           setActiveTab(fallbackParsed.activeTab);
+          setFormInputSubTab(fallbackParsed.formInputSubTab || 'form_order_sulam');
+          setMasterDataSubTab(fallbackParsed.masterDataSubTab);
           router.replace(fallbackRoute);
           return;
         }
@@ -82,6 +87,7 @@ export default function SulamPage() {
     }
 
     setActiveTab(parsed.activeTab);
+    setFormInputSubTab(parsed.formInputSubTab || 'form_order_sulam');
     setMasterDataSubTab(parsed.masterDataSubTab);
 
     if (typeof window !== 'undefined') {
@@ -95,6 +101,7 @@ export default function SulamPage() {
       if (typeof window !== 'undefined') {
         const parsed = parseSulamPathname(window.location.pathname);
         setActiveTab(parsed.activeTab);
+        setFormInputSubTab(parsed.formInputSubTab || 'form_order_sulam');
         setMasterDataSubTab(parsed.masterDataSubTab);
       }
     };
@@ -107,8 +114,21 @@ export default function SulamPage() {
     setActiveTab(newTab);
     const targetRoute = getSulamRoute(
       newTab,
-      newTab === 'master_data' || newTab === 'master_data_sulam' ? masterDataSubTab : undefined
+      newTab === 'master_data' || newTab === 'master_data_sulam'
+        ? masterDataSubTab
+        : newTab === 'form_input'
+        ? formInputSubTab
+        : undefined
     );
+    if (typeof window !== 'undefined') {
+      window.history.pushState(null, '', targetRoute);
+      sessionStorage.setItem('ggf_active_portal', targetRoute);
+    }
+  };
+
+  const handleFormInputSubTabChange = (newSubTab: string) => {
+    setFormInputSubTab(newSubTab);
+    const targetRoute = getSulamRoute('form_input', newSubTab);
     if (typeof window !== 'undefined') {
       window.history.pushState(null, '', targetRoute);
       sessionStorage.setItem('ggf_active_portal', targetRoute);
@@ -145,6 +165,8 @@ export default function SulamPage() {
         activeTab={activeTab}
         onTabChange={handleTabChange}
         currentPortal="sulam"
+        formInputSubTab={formInputSubTab}
+        onFormInputSubTabChange={handleFormInputSubTabChange}
         masterDataSubTab={masterDataSubTab}
         onMasterDataSubTabChange={handleMasterDataSubTabChange}
       />
@@ -157,19 +179,28 @@ export default function SulamPage() {
             <MonitorSulamView />
           </div>
         )}
-        {canAccessOrderSulam && (
-          <div className={(activeTab === 'form_order_sulam' || activeTab === 'form_input') ? 'space-y-6 animate-in fade-in duration-150' : 'hidden'}>
-            <FormOrderSulamView />
+        {(canAccessOrderSulam || canAccessDropSulam || canAccessRealisasiSulam) && (
+          <div className={activeTab === 'form_input' ? 'space-y-6 animate-in fade-in duration-150' : 'hidden'}>
+            {canAccessOrderSulam && (
+              <div className={formInputSubTab === 'form_order_sulam' ? 'block' : 'hidden'}>
+                <FormOrderSulamView />
+              </div>
+            )}
+            {canAccessDropSulam && (
+              <div className={formInputSubTab === 'form_drop_sulam' ? 'block' : 'hidden'}>
+                <FormDropSulamView />
+              </div>
+            )}
+            {canAccessRealisasiSulam && (
+              <div className={formInputSubTab === 'form_realisasi_sulam' ? 'block' : 'hidden'}>
+                <FormRealisasiSulamView />
+              </div>
+            )}
           </div>
         )}
-        {canAccessDropSulam && (
-          <div className={activeTab === 'form_drop_sulam' ? 'space-y-6 animate-in fade-in duration-150' : 'hidden'}>
-            <FormDropSulamView />
-          </div>
-        )}
-        {canAccessRealisasiSulam && (
-          <div className={activeTab === 'form_realisasi_sulam' ? 'space-y-6 animate-in fade-in duration-150' : 'hidden'}>
-            <FormRealisasiSulamView />
+        {canAccessApprovalOrder && (
+          <div className={activeTab === 'approval_order' ? 'space-y-6 animate-in fade-in duration-150' : 'hidden'}>
+            <ApprovalOrderView />
           </div>
         )}
         {canAccessMasterSulam && (

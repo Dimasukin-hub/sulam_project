@@ -55,9 +55,8 @@ export const GORONG_GORONG_MAIN_MENU_ITEMS: MainMenuItem[] = [
 
 export const SULAM_MAIN_MENU_ITEMS: MainMenuItem[] = [
   { id: 'monitor_sulam', label: 'Monitoring Sulam' },
-  { id: 'form_order_sulam', label: 'Form Order Sulam' },
-  { id: 'form_drop_sulam', label: 'Form Drop Sulam' },
-  { id: 'form_realisasi_sulam', label: 'Form Realisasi Sulam' },
+  { id: 'form_input', label: 'Form Input' },
+  { id: 'approval_order', label: 'Approval Order' },
   { id: 'master_data', label: 'Master Data' },
   { id: 'user_management', label: 'Manajemen User' },
 ];
@@ -94,6 +93,12 @@ export const ORDER_WILAYAH_SUB_MENUS: SubMenuItem[] = [
   { id: 'order_gorong_gorong', label: 'Order Gorong-Gorong' },
 ];
 export const FORM_INPUT_SUB_MENUS = ORDER_WILAYAH_SUB_MENUS;
+
+export const SULAM_FORM_INPUT_SUB_MENUS: SubMenuItem[] = [
+  { id: 'form_order_sulam', label: 'Form Order Sulam' },
+  { id: 'form_drop_sulam', label: 'Form Drop Sulam' },
+  { id: 'form_realisasi_sulam', label: 'Form Realisasi Sulam' },
+];
 
 export const MASTER_DATA_SUB_MENUS: SubMenuItem[] = [
   { id: 'master_status_lokasi', label: 'Master Status Lokasi' },
@@ -159,8 +164,8 @@ const MENU_META: Record<string, MenuVisualMeta> = {
     icon: Sprout,
   },
   form_order_sulam: {
-    subtitle: 'Order & Approval',
-    description: 'Pengajuan kebutuhan bibit sulam, cetak & approval tiket',
+    subtitle: 'Order Bibit',
+    description: 'Pengajuan kebutuhan bibit sulam, edit & cetak formulir',
     icon: FileText,
   },
   form_drop_sulam: {
@@ -172,6 +177,11 @@ const MENU_META: Record<string, MenuVisualMeta> = {
     subtitle: 'Realisasi Tanam',
     description: 'Input realisasi tanam sulam & jumlah tenaga kerja',
     icon: CheckSquare,
+  },
+  approval_order: {
+    subtitle: 'Persetujuan Tiket',
+    description: 'Approval berjenjang 4 level order bibit sulam PG 1',
+    icon: ShieldCheck,
   },
   master_data: {
     subtitle: 'Tabel Referensi',
@@ -233,6 +243,7 @@ interface HeaderProps {
   setOrderWilayahSubTab?: (subTab: string) => void;
   formInputSubTab?: string;
   setFormInputSubTab?: (subTab: string) => void;
+  onFormInputSubTabChange?: (subTab: string) => void;
   masterDataSubTab?: string;
   setMasterDataSubTab?: (subTab: string) => void;
   onMasterDataSubTabChange?: (subTab: string) => void;
@@ -255,6 +266,9 @@ export default function Header({
   setPlantingSubTab,
   orderWilayahSubTab,
   setOrderWilayahSubTab,
+  formInputSubTab,
+  setFormInputSubTab,
+  onFormInputSubTabChange,
   masterDataSubTab,
   setMasterDataSubTab,
   onMasterDataSubTabChange,
@@ -360,6 +374,29 @@ export default function Header({
         onSelect: (id) => setOrderWilayahSubTab?.(id),
       };
     }
+    if (normalizedActiveTab === 'form_input' && currentPortal === 'sulam') {
+      const r = (user?.role || '').toLowerCase();
+      const allowedSubMenus = SULAM_FORM_INPUT_SUB_MENUS.filter((item) => {
+        if (!user) return false;
+        if (r === 'user_wilayah' || r === 'user') return item.id !== 'form_drop_sulam';
+        if (r === 'user_planting') return item.id !== 'form_realisasi_sulam';
+        return true;
+      });
+      const subItems = allowedSubMenus.length > 0 ? allowedSubMenus : SULAM_FORM_INPUT_SUB_MENUS;
+      return {
+        label: 'Sub Menu Form Input',
+        items: subItems,
+        activeId: formInputSubTab || subItems[0].id,
+        getHref: (id) => getSulamRoute('form_input', id),
+        onSelect: (id) => {
+          if (onFormInputSubTabChange) {
+            onFormInputSubTabChange(id);
+          } else {
+            setFormInputSubTab?.(id);
+          }
+        },
+      };
+    }
     if (normalizedActiveTab === 'master_data') {
       return {
         label: 'Sub Menu Master Data',
@@ -383,7 +420,14 @@ export default function Header({
 
   const getMainItemHref = (itemId: string) => {
     if (currentPortal === 'sulam') {
-      return getSulamRoute(itemId, itemId === 'master_data' ? masterDataSubTab : undefined);
+      return getSulamRoute(
+        itemId,
+        itemId === 'master_data'
+          ? masterDataSubTab
+          : itemId === 'form_input'
+          ? formInputSubTab
+          : undefined
+      );
     }
     if (currentPortal === 'gorong_gorong') {
       return getGorongGorongRoute(itemId, itemId === 'master_data' ? masterDataSubTab : undefined);
