@@ -248,10 +248,10 @@ async function computeListSulamInternal(): Promise<{
         : null;
     const umurForcingStr = umurForcingNum !== null ? String(Math.round(umurForcingNum)) : '';
 
-    const dropReal = drpRealRit;
-    const dropTotal = dropReal;
-    const sulamReal = relData.totalRitPlanted;
-    const sulamManual = 0;
+    const dropReal = 0;
+    const dropTotal = drpRealRit;
+    const sulamReal = 0;
+    const sulamManual = relData.totalRitPlanted;
     const sulamSaldo = dropTotal - sulamReal - sulamManual;
     const pembagiSulam = dropTotal;
     let sulamPct: number | string = '-';

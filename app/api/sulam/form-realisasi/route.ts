@@ -143,7 +143,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `Form Realisasi Sulam untuk lokasi ${cleanLokasi} berhasil disimpan (${nBibit.toLocaleString('id-ID')} btg / ~${ritPlanted} Rit). Kolom sulamReal bertambah dan sulamSaldo berkurang di ListSulam.`,
+      message: `Form Realisasi Sulam untuk lokasi ${cleanLokasi} berhasil disimpan (${nBibit.toLocaleString('id-ID')} btg / ~${ritPlanted} Rit). Kolom sulamManual bertambah dan sulamSaldo berkurang di ListSulam.`,
       data: createdForm,
     });
   } catch (error: any) {

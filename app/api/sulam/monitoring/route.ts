@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
     // 1) Order: Total permintaanRit
     // 2) Drop: Total dropTotal
     // 3) Deviasi: Order - Drop
-    // 4) Sulam: Total sulamReal
+    // 4) Sulam: Total sulamReal + sulamManual
     // 5) %Drop: (Drop / Order) * 100
     // 6) %Sulam: (Sulam / Drop) * 100
     // 7) Total Card: Jumlah masing-masing, untuk %drop dan %sulam dijumlahkan lalu dibagi 7
@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
         if (!seenLocs.has(lokKey)) {
           seenLocs.add(lokKey);
           drop += r.dropTotal;
-          sulam += r.sulamReal;
+          sulam += r.sulamReal + r.sulamManual;
         }
       }
       return {
