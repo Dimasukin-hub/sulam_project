@@ -107,12 +107,12 @@ export default function FormOrderSulamView() {
   const [usiaDisplay, setUsiaDisplay] = useState('');
   const [usiaVal, setUsiaVal] = useState<number | null>(null);
 
-  const [kelasBibit, setKelasBibit] = useState('No. 0+ Panjang');
+  const [kelasBibit, setKelasBibit] = useState('');
   const [isKelasDropdownOpen, setIsKelasDropdownOpen] = useState(false);
 
   const [ritCD, setRitCD] = useState<number | ''>('');
   const [ritFuso, setRitFuso] = useState<number | ''>('');
-  const [keterangan, setKeterangan] = useState('Pangkas Produksi');
+  const [keterangan, setKeterangan] = useState('');
   const [isKeteranganDropdownOpen, setIsKeteranganDropdownOpen] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -234,10 +234,10 @@ export default function FormOrderSulamView() {
       setWilayah('');
       setUsiaDisplay('');
       setUsiaVal(null);
-      setKelasBibit('No. 0+ Panjang');
+      setKelasBibit('');
       setRitCD('');
       setRitFuso('');
-      setKeterangan('Pangkas Produksi');
+      setKeterangan('');
       return;
     }
 
@@ -253,15 +253,13 @@ export default function FormOrderSulamView() {
         const matchedKelas = d.kelasBibit
           ? KELAS_BIBIT_OPTIONS.find((opt) => opt.toLowerCase() === String(d.kelasBibit).trim().toLowerCase())
           : undefined;
-        if (matchedKelas) {
-          setKelasBibit(matchedKelas);
-        }
+        setKelasBibit(matchedKelas || '');
         setRitCD(d.ritCD || '');
         setRitFuso(d.ritFuso || '');
         const matchedKet = d.keterangan
           ? KETERANGAN_SULAM_OPTIONS.find((opt) => opt.toLowerCase() === String(d.keterangan).trim().toLowerCase())
           : undefined;
-        setKeterangan(matchedKet || 'Pangkas Produksi');
+        setKeterangan(matchedKet || '');
       }
     } catch (err) {
       console.error('Lookup failed:', err);
@@ -279,6 +277,10 @@ export default function FormOrderSulamView() {
     }
     if (!selectedLokasi) {
       setFormMessage({ type: 'error', text: 'Pilih Lokasi terlebih dahulu!' });
+      return;
+    }
+    if (!kelasBibit) {
+      setFormMessage({ type: 'error', text: 'Pilih Kelas Bibit terlebih dahulu!' });
       return;
     }
 
@@ -327,10 +329,10 @@ export default function FormOrderSulamView() {
         setWilayah('');
         setUsiaDisplay('');
         setUsiaVal(null);
-        setKelasBibit('No. 0+ Panjang');
+        setKelasBibit('');
         setRitCD('');
         setRitFuso('');
-        setKeterangan('Pangkas Produksi');
+        setKeterangan('');
         
         fetchTickets();
         if (typeof window !== 'undefined') {
@@ -764,8 +766,8 @@ export default function FormOrderSulamView() {
                   onClick={() => setIsKelasDropdownOpen(!isKelasDropdownOpen)}
                   className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs text-left cursor-pointer flex items-center justify-between"
                 >
-                  <span className={kelasBibit ? 'text-slate-900 dark:text-slate-100 font-bold' : 'text-slate-400'}>
-                    {kelasBibit || 'Pilih Kelas Bibit'}
+                  <span className={kelasBibit ? 'text-slate-900 dark:text-slate-100 font-bold' : 'text-slate-400 inline-block min-h-[16px]'}>
+                    {kelasBibit}
                   </span>
                   <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
                     <ChevronDown
@@ -851,8 +853,8 @@ export default function FormOrderSulamView() {
                 onClick={() => setIsKeteranganDropdownOpen(!isKeteranganDropdownOpen)}
                 className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs text-left cursor-pointer flex items-center justify-between"
               >
-                <span className={keterangan ? 'text-slate-900 dark:text-slate-100 font-bold' : 'text-slate-400'}>
-                  {keterangan || 'Pilih Keterangan'}
+                <span className={keterangan ? 'text-slate-900 dark:text-slate-100 font-bold' : 'text-slate-400 inline-block min-h-[16px]'}>
+                  {keterangan}
                 </span>
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
                   <ChevronDown
@@ -909,7 +911,7 @@ export default function FormOrderSulamView() {
                   lokasi: selectedLokasi,
                   wilayah: wilayah || '',
                   usiaDisplay: usiaDisplay || '',
-                  kelasBibit: kelasBibit || 'No. 0+ Panjang',
+                  kelasBibit: kelasBibit || '',
                   ritCD: Number(ritCD) || 0,
                   ritFuso: Number(ritFuso) || 0,
                   keterangan: keterangan || '',

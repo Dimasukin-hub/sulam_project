@@ -3,9 +3,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ChevronDown, Check, Search } from 'lucide-react';
 
+export type SulamSelectOption = string | { value: string; label: string };
+
 interface SulamSelectDropdownProps {
   value: string;
-  options: string[];
+  options: SulamSelectOption[];
   onChange: (value: string) => void;
   placeholder?: string;
   searchable?: boolean;
@@ -55,10 +57,18 @@ export default function SulamSelectDropdown({
     };
   }, [isOpen]);
 
+  const normalizedOptions = options.map((opt) =>
+    typeof opt === 'string' ? { value: opt, label: opt } : opt
+  );
+
+  const selectedOption = normalizedOptions.find((opt) => opt.value === value);
+
   const filteredOptions =
     searchable && query.trim()
-      ? options.filter((opt) => opt.toLowerCase().includes(query.trim().toLowerCase()))
-      : options;
+      ? normalizedOptions.filter((opt) =>
+          opt.label.toLowerCase().includes(query.trim().toLowerCase())
+        )
+      : normalizedOptions;
 
   const focusRing =
     accent === 'teal'
@@ -92,11 +102,13 @@ export default function SulamSelectDropdown({
         }`}
       >
         <span
-          className={`truncate font-bold ${
-            value ? 'text-slate-900 dark:text-slate-100' : 'text-slate-400 font-normal'
+          className={`truncate min-h-[16px] ${
+            selectedOption
+              ? 'font-bold text-slate-900 dark:text-slate-100'
+              : 'text-slate-400 font-normal'
           }`}
         >
-          {value || placeholder}
+          {selectedOption ? selectedOption.label : placeholder}
         </span>
         <ChevronDown
           className={`w-4 h-4 shrink-0 absolute right-3 top-1/2 -translate-y-1/2 transition-transform duration-200 ${
@@ -130,13 +142,13 @@ export default function SulamSelectDropdown({
               </div>
             ) : (
               filteredOptions.map((opt) => {
-                const isSelected = opt === value;
+                const isSelected = opt.value === value;
                 return (
                   <button
-                    key={opt}
+                    key={opt.value || '__empty__'}
                     type="button"
                     onClick={() => {
-                      onChange(opt);
+                      onChange(opt.value);
                       setIsOpen(false);
                     }}
                     className={`w-full px-3.5 py-2 text-left text-xs flex items-center justify-between transition-colors cursor-pointer ${
@@ -145,7 +157,7 @@ export default function SulamSelectDropdown({
                         : `text-slate-700 dark:text-slate-300 ${hoverRow}`
                     }`}
                   >
-                    <span className="truncate">{opt}</span>
+                    <span className="truncate">{opt.label}</span>
                     {isSelected && <Check className={`w-3.5 h-3.5 shrink-0 ${activeText}`} />}
                   </button>
                 );

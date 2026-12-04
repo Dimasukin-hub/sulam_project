@@ -1,17 +1,20 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '@/components/AuthProvider';
+import { useTheme } from '@/components/ThemeProvider';
 import {
   Sprout,
   Search,
   Filter,
   Download,
   RefreshCw,
+  ChevronUp,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Check,
+  Plus,
   TrendingUp,
   Truck,
   CheckCircle2,
@@ -41,6 +44,24 @@ import {
 
 const WILAYAH_LIST = ['AW01', 'AW02', 'AW03', 'AW04', 'AW05', 'AW06', 'AW07'];
 
+function formatUiDateDDMMYYYY(val: string | null | undefined): string {
+  const s = String(val ?? '').trim();
+  if (!s || s === '-') return s;
+  if (/^\d{2}-\d{2}-\d{4}$/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+    const [y, m, d] = s.slice(0, 10).split('-');
+    return `${d}-${m}-${y}`;
+  }
+  const dt = new Date(s);
+  if (!isNaN(dt.getTime())) {
+    const d = String(dt.getUTCDate()).padStart(2, '0');
+    const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+    const y = dt.getUTCFullYear();
+    return `${d}-${m}-${y}`;
+  }
+  return s;
+}
+
 // Custom Tooltip Donut Sebaran Kebutuhan Bibit / Kelas (hanya kelas bibit & kebutuhan rit)
 const CustomSebaranBibitTooltip = ({ active, payload }: any) => {
   if (!active || !payload || !payload.length) return null;
@@ -67,21 +88,21 @@ const CustomSebaranBibitTooltip = ({ active, payload }: any) => {
 };
 
 // Custom Label untuk Nilai Bar: tanpa badge, ketebalan sedang (600), kontras di mode terang & gelap
-const renderCustomBarVal = (props: any) => {
+const renderCustomBarVal = (props: any, isDark: boolean) => {
   const { x, y, width, value } = props;
   if (!value || value === 0) return null;
   return (
     <text
       x={x + width / 2}
       y={y - 6}
-      fill="#0ea5e9"
-      stroke="#0f172a"
-      strokeWidth={2}
+      fill={isDark ? '#38bdf8' : '#0284c7'}
+      stroke={isDark ? '#0f172a' : '#ffffff'}
+      strokeWidth={2.5}
       strokeLinejoin="round"
       paintOrder="stroke fill"
       textAnchor="middle"
       fontSize={10.5}
-      fontWeight="600"
+      fontWeight="700"
       className="select-none pointer-events-none"
     >
       {value}
@@ -89,22 +110,22 @@ const renderCustomBarVal = (props: any) => {
   );
 };
 
-// Custom Label untuk Persentase Line: tanpa badge, ketebalan sedang (600), kontras di mode terang & gelap
-const renderCustomLineVal = (props: any) => {
+// Custom Label untuk Persentase Line: tanpa badge, ketebalan sedang (700), kontras di mode terang & gelap
+const renderCustomLineVal = (props: any, isDark: boolean) => {
   const { x, y, value } = props;
   if (value === undefined || value === null) return null;
   return (
     <text
       x={x}
       y={y - 8}
-      fill="#10b981"
-      stroke="#0f172a"
-      strokeWidth={2}
+      fill={isDark ? '#10b981' : '#059669'}
+      stroke={isDark ? '#0f172a' : '#ffffff'}
+      strokeWidth={2.5}
       strokeLinejoin="round"
       paintOrder="stroke fill"
       textAnchor="middle"
       fontSize={10.5}
-      fontWeight="600"
+      fontWeight="700"
       className="select-none pointer-events-none"
     >
       {value}%
@@ -114,6 +135,8 @@ const renderCustomLineVal = (props: any) => {
 
 export default function MonitorSulamView() {
   const { canEditMenuAccess, isMenuViewOnlyAccess } = useAuth();
+  const { theme } = useTheme();
+  const isDark = theme === 'dark';
   const canEditMonitor = canEditMenuAccess('sulam', 'monitor_sulam') && !isMenuViewOnlyAccess('sulam', 'monitor_sulam');
   const [loading, setLoading] = useState(true);
   const [dataRows, setDataRows] = useState<any[]>([]);
@@ -149,15 +172,102 @@ export default function MonitorSulamView() {
   const [showOverallDrop, setShowOverallDrop] = useState(true);
   const [showOverallSulam, setShowOverallSulam] = useState(true);
 
-  // Filter Bar
+  // Filter Bar & Multi-Search & Sort
   const [search, setSearch] = useState('');
+  const [selectedSearchLocations, setSelectedSearchLocations] = useState<string[]>([]);
+  const [isSearchDropdownOpen, setIsSearchDropdownOpen] = useState(false);
+  const [availableLocations, setAvailableLocations] = useState<string[]>([]);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [selectedWilayah, setSelectedWilayah] = useState<string[]>([]);
   const [selectedProses, setSelectedProses] = useState<string>('Proses');
   const [isWilayahOpen, setIsWilayahOpen] = useState(false);
   const [isProsesOpen, setIsProsesOpen] = useState(false);
   const prosesDropdownRef = useRef<HTMLDivElement>(null);
+  const [sortBy, setSortBy] = useState<string>('');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [page, setPage] = useState(1);
   const pageSize = 50;
+
+  useEffect(() => {
+    const handleGlobalOutsideClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (isSearchDropdownOpen && !target.closest('.multisearch-container')) {
+        setIsSearchDropdownOpen(false);
+      }
+      if (isWilayahOpen && !target.closest('.wilayah-dropdown-container')) {
+        setIsWilayahOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleGlobalOutsideClick);
+    return () => document.removeEventListener('mousedown', handleGlobalOutsideClick);
+  }, [isSearchDropdownOpen, isWilayahOpen]);
+
+  const searchSuggestions = useMemo(() => {
+    const q = search.toUpperCase().trim();
+    if (!q) {
+      return availableLocations.filter((loc) => !selectedSearchLocations.includes(loc)).slice(0, 30);
+    }
+    return availableLocations
+      .filter((loc) => loc.toUpperCase().includes(q) && !selectedSearchLocations.includes(loc))
+      .slice(0, 30);
+  }, [availableLocations, search, selectedSearchLocations]);
+
+  const handleSort = (field: string, direction?: 'asc' | 'desc') => {
+    if (direction) {
+      setSortBy(field);
+      setSortOrder(direction);
+    } else if (sortBy === field) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(field);
+      setSortOrder('asc');
+    }
+    setPage(1);
+  };
+
+  const renderSortArrows = (field: string) => {
+    const isFieldActive = sortBy === field;
+    return (
+      <span className="inline-flex flex-col ml-0.5 shrink-0 align-middle">
+        <span
+          role="button"
+          tabIndex={0}
+          title="Urutkan Naik (A-Z / Kecil-Besar / Terlama)"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleSort(field, 'asc');
+          }}
+          className="p-0 cursor-pointer leading-none"
+        >
+          <ChevronUp
+            className={`w-2.5 h-2.5 -mb-0.5 transition-colors ${
+              isFieldActive && sortOrder === 'asc'
+                ? 'text-[#00873D] dark:text-emerald-400 font-extrabold stroke-[3]'
+                : 'text-slate-300 dark:text-slate-600 hover:text-emerald-500'
+            }`}
+          />
+        </span>
+        <span
+          role="button"
+          tabIndex={0}
+          title="Urutkan Turun (Z-A / Besar-Kecil / Terbaru)"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleSort(field, 'desc');
+          }}
+          className="p-0 cursor-pointer leading-none"
+        >
+          <ChevronDown
+            className={`w-2.5 h-2.5 transition-colors ${
+              isFieldActive && sortOrder === 'desc'
+                ? 'text-[#00873D] dark:text-emerald-400 font-extrabold stroke-[3]'
+                : 'text-slate-300 dark:text-slate-600 hover:text-emerald-500'
+            }`}
+          />
+        </span>
+      </span>
+    );
+  };
 
   useEffect(() => {
     if (!isProsesOpen) return;
@@ -218,9 +328,14 @@ export default function MonitorSulamView() {
         page: page.toString(),
         limit: pageSize.toString(),
       });
-      if (search) params.set('search', search);
+      if (search.trim()) params.set('search', search.trim());
+      if (selectedSearchLocations.length > 0) params.set('locations', selectedSearchLocations.join(','));
       if (wilParam) params.set('wilayah', wilParam);
       if (selectedProses && selectedProses !== 'ALL') params.set('proses', selectedProses);
+      if (sortBy) {
+        params.set('sortBy', sortBy);
+        params.set('sortOrder', sortOrder);
+      }
 
       const res = await fetch(`/api/sulam/monitoring?${params.toString()}`);
       const json = await res.json();
@@ -232,6 +347,7 @@ export default function MonitorSulamView() {
         if (json.overallDropVsSulam) setOverallDropVsSulam(json.overallDropVsSulam);
         if (json.sebaranBibitChart) setSebaranBibitChart(json.sebaranBibitChart);
         if (json.prosesList) setProsesList(json.prosesList);
+        if (Array.isArray(json.availableLocations)) setAvailableLocations(json.availableLocations);
         if (json.pagination) setTotalCount(json.pagination.total);
       }
     } catch (err) {
@@ -243,7 +359,7 @@ export default function MonitorSulamView() {
 
   useEffect(() => {
     fetchData();
-  }, [page, search, selectedWilayah, selectedProses]);
+  }, [page, search, selectedSearchLocations, selectedWilayah, selectedProses, sortBy, sortOrder]);
 
   // Real-time auto-sync saat ada pembaruan data master sulam
   useEffect(() => {
@@ -256,7 +372,7 @@ export default function MonitorSulamView() {
       window.removeEventListener('sulam_updated', handleSync);
       window.removeEventListener('master_data_updated', handleSync);
     };
-  }, [page, search, selectedWilayah, selectedProses]);
+  }, [page, search, selectedSearchLocations, selectedWilayah, selectedProses, sortBy, sortOrder]);
 
   const handleToggleWilayah = (wil: string) => {
     if (selectedWilayah.includes(wil)) {
@@ -497,9 +613,26 @@ export default function MonitorSulamView() {
                   })}
                   margin={{ top: 20, right: 16, bottom: 6, left: -10 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.2} />
-                  <XAxis dataKey="name" tick={false} tickLine={false} height={6} axisLine={{ stroke: '#64748b', opacity: 0.3 }} />
-                  <YAxis domain={[0, 100]} tick={{ fontSize: 10.5, fill: '#64748b' }} tickLine={false} axisLine={false} unit="%" />
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                    stroke={isDark ? '#334155' : '#cbd5e1'}
+                    opacity={isDark ? 0.25 : 0.8}
+                  />
+                  <XAxis
+                    dataKey="name"
+                    tick={false}
+                    tickLine={false}
+                    height={6}
+                    axisLine={{ stroke: isDark ? '#64748b' : '#94a3b8', opacity: isDark ? 0.3 : 0.7 }}
+                  />
+                  <YAxis
+                    domain={[0, 100]}
+                    tick={{ fontSize: 10.5, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 700 }}
+                    tickLine={false}
+                    axisLine={false}
+                    unit="%"
+                  />
                   <Tooltip
                     contentStyle={{
                       backgroundColor: 'rgba(15, 23, 42, 0.95)',
@@ -510,7 +643,12 @@ export default function MonitorSulamView() {
                     }}
                     formatter={(val: any) => [`${val}%`, 'Persentase']}
                   />
-                  <Bar dataKey="value" radius={[8, 8, 0, 0]} maxBarSize={52} label={renderCustomBarVal}>
+                  <Bar
+                    dataKey="value"
+                    radius={[8, 8, 0, 0]}
+                    maxBarSize={52}
+                    label={(props: any) => renderCustomBarVal(props, isDark)}
+                  >
                     {overallDropVsSulam
                       .filter((d) => {
                         if (d.name === '% Drop') return showOverallDrop;
@@ -518,7 +656,16 @@ export default function MonitorSulamView() {
                         return true;
                       })
                       .map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.fill} />
+                        <Cell
+                          key={`cell-${index}`}
+                          fill={
+                            entry.name === '% Drop'
+                              ? (isDark ? '#0ea5e9' : '#0284c7')
+                              : entry.name === '% Sulam'
+                                ? (isDark ? '#10b981' : '#059669')
+                                : entry.fill
+                          }
+                        />
                       ))}
                   </Bar>
                 </BarChart>
@@ -534,7 +681,7 @@ export default function MonitorSulamView() {
                 }`}
                 title="Klik untuk tampilkan/sembunyikan % Drop"
               >
-                <span className="w-2.5 h-2.5 rounded-xs shrink-0 bg-[#0ea5e9]" />
+                <span className="w-2.5 h-2.5 rounded-xs shrink-0 bg-[#0284c7] dark:bg-[#0ea5e9]" />
                 <span>% Drop</span>
               </button>
 
@@ -546,7 +693,7 @@ export default function MonitorSulamView() {
                 }`}
                 title="Klik untuk tampilkan/sembunyikan % Sulam"
               >
-                <span className="w-2.5 h-2.5 rounded-xs shrink-0 bg-[#10b981]" />
+                <span className="w-2.5 h-2.5 rounded-xs shrink-0 bg-[#059669] dark:bg-[#10b981]" />
                 <span>% Sulam</span>
               </button>
             </div>
@@ -631,7 +778,7 @@ export default function MonitorSulamView() {
                 }`}
                 title="Klik untuk tampilkan/sembunyikan % Drop"
               >
-                <span className="w-2.5 h-2.5 rounded-xs bg-[#0ea5e9]" />
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#0284c7] dark:bg-[#0ea5e9]" />
                 <span>% Drop</span>
               </button>
 
@@ -643,7 +790,7 @@ export default function MonitorSulamView() {
                 }`}
                 title="Klik untuk tampilkan/sembunyikan % Sulam"
               >
-                <span className="w-2.5 h-0.5 rounded-full bg-[#10b981]" />
+                <span className="w-2.5 h-0.5 rounded-full bg-[#059669] dark:bg-[#10b981]" />
                 <span>% Sulam</span>
               </button>
             </div>
@@ -651,9 +798,25 @@ export default function MonitorSulamView() {
           <div className="h-72 w-full pt-2">
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={umurForcingChart} margin={{ top: 20, right: 15, bottom: 20, left: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.2} />
-                <XAxis dataKey="kategori" tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} />
-                <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} axisLine={false} unit="%" />
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  vertical={false}
+                  stroke={isDark ? '#334155' : '#cbd5e1'}
+                  opacity={isDark ? 0.25 : 0.8}
+                />
+                <XAxis
+                  dataKey="kategori"
+                  tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 700 }}
+                  tickLine={false}
+                  axisLine={{ stroke: isDark ? '#475569' : '#94a3b8' }}
+                />
+                <YAxis
+                  domain={[0, 100]}
+                  tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 600 }}
+                  tickLine={false}
+                  axisLine={false}
+                  unit="%"
+                />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: 'rgba(15, 23, 42, 0.95)',
@@ -665,10 +828,25 @@ export default function MonitorSulamView() {
                   formatter={(val: any, name: any) => [`${val}%`, name]}
                 />
                 {showForcingDrop && (
-                  <Bar dataKey="pctDrop" name="% Drop" fill="#0ea5e9" radius={[6, 6, 0, 0]} maxBarSize={40} label={renderCustomBarVal} />
+                  <Bar
+                    dataKey="pctDrop"
+                    name="% Drop"
+                    fill={isDark ? '#0ea5e9' : '#0284c7'}
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={40}
+                    label={(props: any) => renderCustomBarVal(props, isDark)}
+                  />
                 )}
                 {showForcingSulam && (
-                  <Line type="linear" dataKey="pctSulam" name="% Sulam" stroke="#10b981" strokeWidth={2.5} dot={{ r: 4, fill: '#10b981' }} label={renderCustomLineVal} />
+                  <Line
+                    type="linear"
+                    dataKey="pctSulam"
+                    name="% Sulam"
+                    stroke={isDark ? '#10b981' : '#059669'}
+                    strokeWidth={isDark ? 2.5 : 3}
+                    dot={{ r: 4, fill: isDark ? '#10b981' : '#059669', stroke: isDark ? '#0f172a' : '#ffffff', strokeWidth: 1.5 }}
+                    label={(props: any) => renderCustomLineVal(props, isDark)}
+                  />
                 )}
               </ComposedChart>
             </ResponsiveContainer>
@@ -696,7 +874,7 @@ export default function MonitorSulamView() {
                 }`}
                 title="Klik untuk tampilkan/sembunyikan % Drop"
               >
-                <span className="w-2.5 h-0.5 rounded-full bg-[#06b6d4]" />
+                <span className="w-2.5 h-0.5 rounded-full bg-[#0891b2] dark:bg-[#06b6d4]" />
                 <span>% Drop</span>
               </button>
 
@@ -708,7 +886,7 @@ export default function MonitorSulamView() {
                 }`}
                 title="Klik untuk tampilkan/sembunyikan % Sulam"
               >
-                <span className="w-2.5 h-0.5 rounded-full bg-[#8b5cf6]" />
+                <span className="w-2.5 h-0.5 rounded-full bg-[#7c3aed] dark:bg-[#8b5cf6]" />
                 <span>% Sulam</span>
               </button>
 
@@ -720,7 +898,7 @@ export default function MonitorSulamView() {
                 }`}
                 title="Klik untuk tampilkan/sembunyikan Drop"
               >
-                <span className="w-2.5 h-2.5 rounded-xs bg-[#f59e0b]" />
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#d97706] dark:bg-[#f59e0b]" />
                 <span>Drop</span>
               </button>
 
@@ -732,7 +910,7 @@ export default function MonitorSulamView() {
                 }`}
                 title="Klik untuk tampilkan/sembunyikan Order"
               >
-                <span className="w-2.5 h-2.5 rounded-xs bg-[#3b82f6]" />
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#2563eb] dark:bg-[#3b82f6]" />
                 <span>Order</span>
               </button>
 
@@ -744,7 +922,7 @@ export default function MonitorSulamView() {
                 }`}
                 title="Klik untuk tampilkan/sembunyikan Sulam"
               >
-                <span className="w-2.5 h-2.5 rounded-xs bg-[#10b981]" />
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#059669] dark:bg-[#10b981]" />
                 <span>Sulam</span>
               </button>
             </div>
@@ -752,10 +930,34 @@ export default function MonitorSulamView() {
           <div className="h-72 sm:h-80 w-full pt-2">
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={wilayahSummary} margin={{ top: 20, right: 15, bottom: 20, left: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.2} />
-                <XAxis dataKey="wilayah" tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} />
-                <YAxis yAxisId="left" tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} axisLine={false} unit=" Rit" />
-                <YAxis yAxisId="right" orientation="right" domain={[0, 100]} tick={{ fontSize: 11, fill: '#10b981' }} tickLine={false} axisLine={false} unit="%" />
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  vertical={false}
+                  stroke={isDark ? '#334155' : '#cbd5e1'}
+                  opacity={isDark ? 0.25 : 0.8}
+                />
+                <XAxis
+                  dataKey="wilayah"
+                  tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 700 }}
+                  tickLine={false}
+                  axisLine={{ stroke: isDark ? '#475569' : '#94a3b8' }}
+                />
+                <YAxis
+                  yAxisId="left"
+                  tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 600 }}
+                  tickLine={false}
+                  axisLine={false}
+                  unit=" Rit"
+                />
+                <YAxis
+                  yAxisId="right"
+                  orientation="right"
+                  domain={[0, 100]}
+                  tick={{ fontSize: 11, fill: isDark ? '#10b981' : '#059669', fontWeight: 700 }}
+                  tickLine={false}
+                  axisLine={false}
+                  unit="%"
+                />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: 'rgba(15, 23, 42, 0.95)',
@@ -766,19 +968,35 @@ export default function MonitorSulamView() {
                   }}
                 />
                 {showWilayahOrder && (
-                  <Bar yAxisId="left" dataKey="order" name="Order" fill="#3b82f6" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                  <Bar yAxisId="left" dataKey="order" name="Order" fill={isDark ? '#3b82f6' : '#2563eb'} radius={[4, 4, 0, 0]} maxBarSize={28} />
                 )}
                 {showWilayahDrop && (
-                  <Bar yAxisId="left" dataKey="drop" name="Drop" fill="#f59e0b" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                  <Bar yAxisId="left" dataKey="drop" name="Drop" fill={isDark ? '#f59e0b' : '#d97706'} radius={[4, 4, 0, 0]} maxBarSize={28} />
                 )}
                 {showWilayahSulam && (
-                  <Bar yAxisId="left" dataKey="sulam" name="Sulam" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                  <Bar yAxisId="left" dataKey="sulam" name="Sulam" fill={isDark ? '#10b981' : '#059669'} radius={[4, 4, 0, 0]} maxBarSize={28} />
                 )}
                 {showWilayahPctDrop && (
-                  <Line yAxisId="right" type="linear" dataKey="pctDrop" name="% Drop" stroke="#06b6d4" strokeWidth={2} dot={{ r: 3 }} />
+                  <Line
+                    yAxisId="right"
+                    type="linear"
+                    dataKey="pctDrop"
+                    name="% Drop"
+                    stroke={isDark ? '#06b6d4' : '#0891b2'}
+                    strokeWidth={isDark ? 2 : 2.5}
+                    dot={{ r: 3.5, fill: isDark ? '#06b6d4' : '#0891b2', stroke: isDark ? '#0f172a' : '#ffffff', strokeWidth: 1.5 }}
+                  />
                 )}
                 {showWilayahPctSulam && (
-                  <Line yAxisId="right" type="linear" dataKey="pctSulam" name="% Sulam" stroke="#8b5cf6" strokeWidth={2} dot={{ r: 3 }} />
+                  <Line
+                    yAxisId="right"
+                    type="linear"
+                    dataKey="pctSulam"
+                    name="% Sulam"
+                    stroke={isDark ? '#8b5cf6' : '#7c3aed'}
+                    strokeWidth={isDark ? 2 : 2.5}
+                    dot={{ r: 3.5, fill: isDark ? '#8b5cf6' : '#7c3aed', stroke: isDark ? '#0f172a' : '#ffffff', strokeWidth: 1.5 }}
+                  />
                 )}
               </ComposedChart>
             </ResponsiveContainer>
@@ -797,9 +1015,6 @@ export default function MonitorSulamView() {
               Summary Monitor Sulam Per Wilayah
             </h3>
           </div>
-          <span className="text-xs text-slate-400">
-            {selectedProses !== 'ALL' ? `Proses: ${selectedProses}` : 'Semua Proses'}
-          </span>
         </div>
 
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto shadow-2xs">
@@ -870,34 +1085,128 @@ export default function MonitorSulamView() {
       </div>
 
       {/* 5. Filter Bar & Controls Untuk Main Table */}
-      <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-wrap items-center justify-between gap-3 relative z-30">
-        <div className="relative w-full sm:w-80">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
+      <div className={`p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-wrap items-center justify-between gap-3 relative ${isSearchDropdownOpen || isWilayahOpen ? 'z-50' : 'z-40'}`}>
+        {/* Multi-Search Box Cepat dengan Tags Lokasi & Tombol Silang Lingkaran */}
+        <div className={`relative w-full sm:w-80 multisearch-container ${isSearchDropdownOpen ? 'z-50' : 'z-20'}`}>
+          <div
+            onClick={() => {
+              setIsSearchDropdownOpen(true);
+              searchInputRef.current?.focus();
             }}
-            placeholder="Cari Lokasi"
-            className="w-full pl-8 pr-8 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearch('');
+            className="w-full min-h-[38px] px-2.5 py-1 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center gap-1.5 cursor-text focus-within:ring-2 focus-within:ring-emerald-500 focus-within:border-transparent transition-all shadow-2xs"
+          >
+            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+
+            {/* Tag chips lokasi yang dipilih */}
+            {selectedSearchLocations.map((loc) => (
+              <span
+                key={loc}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 text-xs font-bold shadow-2xs"
+              >
+                <span>{loc}</span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedSearchLocations((prev) => prev.filter((item) => item !== loc));
+                    setPage(1);
+                  }}
+                  className="text-emerald-500 hover:text-emerald-700 dark:hover:text-emerald-200 cursor-pointer p-0.5 transition-colors"
+                  title={`Hapus filter ${loc}`}
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                </button>
+              </span>
+            ))}
+
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={search}
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsSearchDropdownOpen(true);
+              }}
+              onFocus={() => setIsSearchDropdownOpen(true)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setIsSearchDropdownOpen(true);
                 setPage(1);
               }}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-            >
-              <XCircle className="w-3.5 h-3.5" />
-            </button>
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && search.trim()) {
+                  e.preventDefault();
+                  const val = search.trim().toUpperCase();
+                  if (!selectedSearchLocations.includes(val)) {
+                    setSelectedSearchLocations((prev) => [...prev, val]);
+                  }
+                  setSearch('');
+                  setIsSearchDropdownOpen(true);
+                  setPage(1);
+                } else if (e.key === 'Backspace' && !search && selectedSearchLocations.length > 0) {
+                  setSelectedSearchLocations((prev) => prev.slice(0, -1));
+                  setPage(1);
+                }
+              }}
+              placeholder="Cari Lokasi"
+              className="flex-1 min-w-[100px] bg-transparent text-xs text-slate-900 dark:text-slate-100 outline-none placeholder:text-slate-400 py-1"
+            />
+
+            {(selectedSearchLocations.length > 0 || search) && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedSearchLocations([]);
+                  setSearch('');
+                  setPage(1);
+                }}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer p-0.5 shrink-0"
+                title="Hapus semua pencarian"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* Dropdown saran autocomplete lokasi */}
+          {isSearchDropdownOpen && (
+            <div className="absolute left-0 right-0 top-full mt-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl overflow-hidden z-50">
+              <div className="max-h-56 overflow-y-auto py-1.5 divide-y divide-slate-100 dark:divide-slate-800">
+                <div className="px-3 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  Saran Lokasi ({searchSuggestions.length})
+                </div>
+                {searchSuggestions.length === 0 ? (
+                  <div className="px-3 py-2 text-xs text-slate-400 text-center">
+                    Lokasi tidak ditemukan
+                  </div>
+                ) : (
+                  searchSuggestions.map((loc) => (
+                    <button
+                      key={loc}
+                      type="button"
+                      onClick={() => {
+                        if (!selectedSearchLocations.includes(loc)) {
+                          setSelectedSearchLocations((prev) => [...prev, loc]);
+                        }
+                        setSearch('');
+                        setIsSearchDropdownOpen(false);
+                        setPage(1);
+                        setTimeout(() => searchInputRef.current?.focus(), 50);
+                      }}
+                      className="w-full px-3 py-1.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors flex items-center justify-between cursor-pointer"
+                    >
+                      <span>{loc}</span>
+                      <Plus className="w-3.5 h-3.5 text-slate-400" />
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
           )}
         </div>
 
-        <div className="relative">
+        <div className={`relative wilayah-dropdown-container ${isWilayahOpen ? 'z-50' : 'z-20'}`}>
           <button
             type="button"
             onClick={() => setIsWilayahOpen(!isWilayahOpen)}
@@ -909,9 +1218,7 @@ export default function MonitorSulamView() {
           </button>
 
           {isWilayahOpen && (
-            <>
-              <div className="fixed inset-0 z-40" onClick={() => setIsWilayahOpen(false)} />
-              <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
+            <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
                 <button
                   type="button"
                   onClick={handleSelectAllWilayah}
@@ -949,30 +1256,119 @@ export default function MonitorSulamView() {
                     );
                   })}
                 </div>
-              </div>
-            </>
+            </div>
           )}
         </div>
       </div>
 
       {/* 6. Main Table: Freeze Panes (No s/d Umur Forcing) + Spek Bibit sebelum Permintaan Ritase */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xs overflow-hidden">
+      <div className="relative z-10 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xs overflow-hidden">
         <div className="max-h-[640px] overflow-x-auto overflow-y-auto">
           <table className="w-full text-xs border-separate border-spacing-0">
             <thead className="sticky top-0 z-30 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 uppercase font-bold tracking-wider shadow-xs">
               {/* Baris 1 Header Grup */}
               <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
                 <th rowSpan={2} className="sticky left-0 z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[38px] min-w-[38px] max-w-[38px]">No</th>
-                <th rowSpan={2} className="sticky left-[38px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[54px] min-w-[54px] max-w-[54px]">Wil</th>
-                <th rowSpan={2} className="sticky left-[92px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[60px] min-w-[60px] max-w-[60px]">Lokasi</th>
-                <th rowSpan={2} className="sticky left-[152px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[78px] min-w-[78px] max-w-[78px]">Sts Saat Ini</th>
-                <th rowSpan={2} className="sticky left-[230px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[56px] min-w-[56px] max-w-[56px]">Jenis Bibit</th>
-                <th rowSpan={2} className="sticky left-[286px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[56px] min-w-[56px] max-w-[56px]">Kelas Bibit</th>
-                <th rowSpan={2} className="sticky left-[342px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[82px] min-w-[82px] max-w-[82px]">Tgl Rawat</th>
-                <th rowSpan={2} className="sticky left-[424px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[82px] min-w-[82px] max-w-[82px]">Tgl F Max</th>
-                <th rowSpan={2} className="sticky left-[506px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[82px] min-w-[82px] max-w-[82px]">Tgl Order</th>
-                <th rowSpan={2} className="sticky left-[588px] z-40 py-2 px-1 text-center border-r-2 border-b border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 w-[68px] min-w-[68px] max-w-[68px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.18)]">Umur Forcing</th>
-                <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[140px]">Spek Bibit</th>
+                <th
+                  rowSpan={2}
+                  onClick={() => handleSort('wilayah')}
+                  className="sticky left-[38px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[54px] min-w-[54px] max-w-[54px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>Wil</span>
+                    {renderSortArrows('wilayah')}
+                  </div>
+                </th>
+                <th
+                  rowSpan={2}
+                  onClick={() => handleSort('lokasi')}
+                  className="sticky left-[92px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[68px] min-w-[68px] max-w-[68px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>Lokasi</span>
+                    {renderSortArrows('lokasi')}
+                  </div>
+                </th>
+                <th
+                  rowSpan={2}
+                  onClick={() => handleSort('stsSaatIni')}
+                  className="sticky left-[160px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[86px] min-w-[86px] max-w-[86px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>Sts Saat Ini</span>
+                    {renderSortArrows('stsSaatIni')}
+                  </div>
+                </th>
+                <th
+                  rowSpan={2}
+                  onClick={() => handleSort('jenisBibit')}
+                  className="sticky left-[246px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[62px] min-w-[62px] max-w-[62px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>Jenis Bibit</span>
+                    {renderSortArrows('jenisBibit')}
+                  </div>
+                </th>
+                <th
+                  rowSpan={2}
+                  onClick={() => handleSort('kelasBibit')}
+                  className="sticky left-[308px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[62px] min-w-[62px] max-w-[62px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>Kelas Bibit</span>
+                    {renderSortArrows('kelasBibit')}
+                  </div>
+                </th>
+                <th
+                  rowSpan={2}
+                  onClick={() => handleSort('tglRawat')}
+                  className="sticky left-[370px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[88px] min-w-[88px] max-w-[88px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>Tgl Rawat</span>
+                    {renderSortArrows('tglRawat')}
+                  </div>
+                </th>
+                <th
+                  rowSpan={2}
+                  onClick={() => handleSort('tglFMax')}
+                  className="sticky left-[458px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[88px] min-w-[88px] max-w-[88px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>Tgl F Max</span>
+                    {renderSortArrows('tglFMax')}
+                  </div>
+                </th>
+                <th
+                  rowSpan={2}
+                  onClick={() => handleSort('tglOrder')}
+                  className="sticky left-[546px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[88px] min-w-[88px] max-w-[88px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>Tgl Order</span>
+                    {renderSortArrows('tglOrder')}
+                  </div>
+                </th>
+                <th
+                  rowSpan={2}
+                  onClick={() => handleSort('umurForcing')}
+                  className="sticky left-[634px] z-40 py-2 px-1 text-center border-r-2 border-b border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 w-[76px] min-w-[76px] max-w-[76px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.18)] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>Umur Forcing</span>
+                    {renderSortArrows('umurForcing')}
+                  </div>
+                </th>
+                <th
+                  rowSpan={2}
+                  onClick={() => handleSort('spekBibit')}
+                  className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[140px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-1">
+                    <span>Spek Bibit</span>
+                    {renderSortArrows('spekBibit')}
+                  </div>
+                </th>
                 <th colSpan={2} className="py-2 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-blue-100 dark:bg-blue-950 text-blue-900 dark:text-blue-200 font-extrabold">
                   Permintaan Ritase
                 </th>
@@ -982,26 +1378,125 @@ export default function MonitorSulamView() {
                 <th colSpan={4} className="py-2 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-100 dark:bg-emerald-950 text-emerald-900 dark:text-emerald-200 font-extrabold">
                   Monitor Sulam
                 </th>
-                <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[130px]">Ket Proses</th>
-                <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[120px]">Ket Mati</th>
-                <th rowSpan={2} className="py-2.5 px-3 text-center border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[130px]">Ket Ritase</th>
+                <th
+                  rowSpan={2}
+                  onClick={() => handleSort('keteranganProses')}
+                  className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[130px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-1">
+                    <span>Ket Proses</span>
+                    {renderSortArrows('keteranganProses')}
+                  </div>
+                </th>
+                <th
+                  rowSpan={2}
+                  onClick={() => handleSort('keteranganMati')}
+                  className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[120px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-1">
+                    <span>Ket Mati</span>
+                    {renderSortArrows('keteranganMati')}
+                  </div>
+                </th>
+                <th
+                  rowSpan={2}
+                  onClick={() => handleSort('keteranganRitase')}
+                  className="py-2.5 px-3 text-center border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[130px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-1">
+                    <span>Ket Ritase</span>
+                    {renderSortArrows('keteranganRitase')}
+                  </div>
+                </th>
               </tr>
               {/* Baris 2 Sub Header */}
               <tr className="border-b border-slate-200 dark:border-slate-700 text-[10px] bg-slate-100 dark:bg-slate-800">
                 {/* 11. Permintaan Ritase */}
-                <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-blue-50 dark:bg-blue-900 text-blue-900 dark:text-blue-100 font-bold min-w-[75px]">Jumlah</th>
-                <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-blue-50 dark:bg-blue-900 text-blue-900 dark:text-blue-100 font-bold min-w-[65px]">Rit</th>
+                <th
+                  onClick={() => handleSort('permintaanJumlah')}
+                  className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-blue-50 dark:bg-blue-900 text-blue-900 dark:text-blue-100 font-bold min-w-[78px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>Jumlah</span>
+                    {renderSortArrows('permintaanJumlah')}
+                  </div>
+                </th>
+                <th
+                  onClick={() => handleSort('permintaanRit')}
+                  className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-blue-50 dark:bg-blue-900 text-blue-900 dark:text-blue-100 font-bold min-w-[68px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>Rit</span>
+                    {renderSortArrows('permintaanRit')}
+                  </div>
+                </th>
 
                 {/* 12. Monitor Drop */}
-                <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-amber-50 dark:bg-amber-900 text-amber-900 dark:text-amber-100 font-bold min-w-[65px]">Real</th>
-                <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-amber-50 dark:bg-amber-900 text-amber-900 dark:text-amber-100 font-bold min-w-[65px]">Dev</th>
-                <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-amber-50 dark:bg-amber-900 text-amber-900 dark:text-amber-100 font-bold min-w-[70px]">%Drop</th>
+                <th
+                  onClick={() => handleSort('dropReal')}
+                  className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-amber-50 dark:bg-amber-900 text-amber-900 dark:text-amber-100 font-bold min-w-[68px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>Real</span>
+                    {renderSortArrows('dropReal')}
+                  </div>
+                </th>
+                <th
+                  onClick={() => handleSort('dropDev')}
+                  className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-amber-50 dark:bg-amber-900 text-amber-900 dark:text-amber-100 font-bold min-w-[68px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>Dev</span>
+                    {renderSortArrows('dropDev')}
+                  </div>
+                </th>
+                <th
+                  onClick={() => handleSort('dropPct')}
+                  className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-amber-50 dark:bg-amber-900 text-amber-900 dark:text-amber-100 font-bold min-w-[74px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>%Drop</span>
+                    {renderSortArrows('dropPct')}
+                  </div>
+                </th>
 
                 {/* 13. Monitor Sulam */}
-                <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-50 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-bold min-w-[65px]">Real</th>
-                <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-50 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-bold min-w-[65px]">Saldo</th>
-                <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-50 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-bold min-w-[70px]">%Sulam</th>
-                <th className="py-1.5 px-2 text-center border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-50 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-bold min-w-[95px]">Last Sulam</th>
+                <th
+                  onClick={() => handleSort('sulamReal')}
+                  className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-50 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-bold min-w-[68px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>Real</span>
+                    {renderSortArrows('sulamReal')}
+                  </div>
+                </th>
+                <th
+                  onClick={() => handleSort('sulamSaldo')}
+                  className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-50 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-bold min-w-[68px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>Saldo</span>
+                    {renderSortArrows('sulamSaldo')}
+                  </div>
+                </th>
+                <th
+                  onClick={() => handleSort('sulamPct')}
+                  className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-50 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-bold min-w-[74px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>%Sulam</span>
+                    {renderSortArrows('sulamPct')}
+                  </div>
+                </th>
+                <th
+                  onClick={() => handleSort('sulamLastDate')}
+                  className="py-1.5 px-2 text-center border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-50 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-bold min-w-[98px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>Last Sulam</span>
+                    {renderSortArrows('sulamLastDate')}
+                  </div>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
@@ -1044,43 +1539,43 @@ export default function MonitorSulamView() {
                     </td>
 
                     {/* 2. Lokasi */}
-                    <td className="sticky left-[92px] z-20 py-2 px-1 text-center font-black text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[60px] min-w-[60px] max-w-[60px]">
+                    <td className="sticky left-[92px] z-20 py-2 px-1 text-center font-black text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[68px] min-w-[68px] max-w-[68px]">
                       {row.lokasi}
                     </td>
 
                     {/* 3. Sts Saat Ini */}
-                    <td className="sticky left-[152px] z-20 py-2 px-1 text-center font-semibold text-emerald-700 dark:text-emerald-300 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[78px] min-w-[78px] max-w-[78px] truncate">
+                    <td className="sticky left-[160px] z-20 py-2 px-1 text-center font-semibold text-emerald-700 dark:text-emerald-300 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[86px] min-w-[86px] max-w-[86px] truncate">
                       {row.stsSaatIni}
                     </td>
 
                     {/* 4. Jenis Bibit */}
-                    <td className="sticky left-[230px] z-20 py-2 px-1 text-center text-slate-700 dark:text-slate-300 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[56px] min-w-[56px] max-w-[56px]">
+                    <td className="sticky left-[246px] z-20 py-2 px-1 text-center text-slate-700 dark:text-slate-300 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[62px] min-w-[62px] max-w-[62px]">
                       {row.jenisBibit}
                     </td>
 
                     {/* 5. Kelas Bibit */}
-                    <td className="sticky left-[286px] z-20 py-2 px-1 text-center text-slate-700 dark:text-slate-300 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[56px] min-w-[56px] max-w-[56px]">
+                    <td className="sticky left-[308px] z-20 py-2 px-1 text-center text-slate-700 dark:text-slate-300 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[62px] min-w-[62px] max-w-[62px]">
                       {row.kelasBibit}
                     </td>
 
                     {/* 6. Tanggal Rawat */}
-                    <td className="sticky left-[342px] z-20 py-2 px-1 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[82px] min-w-[82px] max-w-[82px]">
-                      {row.tglRawat}
+                    <td className="sticky left-[370px] z-20 py-2 px-1 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[88px] min-w-[88px] max-w-[88px]">
+                      {formatUiDateDDMMYYYY(row.tglRawat)}
                     </td>
 
                     {/* 7. Tanggal F Max */}
-                    <td className="sticky left-[424px] z-20 py-2 px-1 text-center text-slate-700 dark:text-slate-300 font-semibold border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[82px] min-w-[82px] max-w-[82px]">
-                      {row.tglFMax}
+                    <td className="sticky left-[458px] z-20 py-2 px-1 text-center text-slate-700 dark:text-slate-300 font-semibold border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[88px] min-w-[88px] max-w-[88px]">
+                      {formatUiDateDDMMYYYY(row.tglFMax)}
                     </td>
 
                     {/* 8. Tanggal Order */}
-                    <td className="sticky left-[506px] z-20 py-2 px-1 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[82px] min-w-[82px] max-w-[82px]">
-                      {row.tglOrder}
+                    <td className="sticky left-[546px] z-20 py-2 px-1 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[88px] min-w-[88px] max-w-[88px]">
+                      {formatUiDateDDMMYYYY(row.tglOrder)}
                     </td>
 
                     {/* 9. Umur Forcing */}
                     <td
-                      className="sticky left-[588px] z-20 py-2 px-1 text-center font-bold text-teal-700 dark:text-teal-400 border-r-2 border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[68px] min-w-[68px] max-w-[68px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.18)]"
+                      className="sticky left-[634px] z-20 py-2 px-1 text-center font-bold text-teal-700 dark:text-teal-400 border-r-2 border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[76px] min-w-[76px] max-w-[76px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.18)]"
                       title={row.umurForcingNum !== null && row.umurForcingNum !== undefined ? `${Number(row.umurForcingNum).toFixed(4)} bulan` : undefined}
                     >
                       {row.umurForcing !== '' && row.umurForcing !== '-' ? `${row.umurForcing} bln` : ''}
@@ -1143,7 +1638,7 @@ export default function MonitorSulamView() {
                       )}
                     </td>
                     <td className="py-2 px-2 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70 font-mono text-[11px] bg-emerald-50/20 dark:bg-emerald-950/10">
-                      {row.sulamLastDate}
+                      {formatUiDateDDMMYYYY(row.sulamLastDate)}
                     </td>
 
                     {/* 15. Keterangan Proses (Dropdown Proses / Selesai untuk lokasi yang punya order) */}

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -19,6 +19,7 @@ import {
   Trash2,
   UserCheck,
   X,
+  XCircle,
 } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
 import DeleteConfirmationModal from '@/components/DeleteConfirmationModal';
@@ -76,6 +77,8 @@ const LEVEL_TO_ROLE: Record<1 | 2 | 3 | 4, string> = {
   4: 'manager_pm',
 };
 
+const APPROVAL_FILTER_STORAGE_KEY = 'sulam_approval_order_filters_v1';
+
 interface PicUserOption {
   id: number;
   name: string;
@@ -123,7 +126,7 @@ export default function ApprovalOrderView() {
   const [actionLoadingId, setActionLoadingId] = useState<number | null>(null);
   const [bannerMessage, setBannerMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // Filters
+  // Filters (dipulihkan & disimpan di sessionStorage agar tidak reset saat pindah menu)
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [wilayahFilter, setWilayahFilter] = useState('ALL');
@@ -131,6 +134,48 @@ export default function ApprovalOrderView() {
   const [picWilayahFilter, setPicWilayahFilter] = useState('');
   const [selectedSignatureValue, setSelectedSignatureValue] = useState('');
   const [unapprovedOnly, setUnapprovedOnly] = useState(true);
+  const hasRestoredFiltersRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const savedRaw = sessionStorage.getItem(APPROVAL_FILTER_STORAGE_KEY);
+      if (savedRaw) {
+        const saved = JSON.parse(savedRaw);
+        if (typeof saved.search === 'string') setSearch(saved.search);
+        if (typeof saved.statusFilter === 'string') setStatusFilter(saved.statusFilter);
+        if (typeof saved.wilayahFilter === 'string') setWilayahFilter(saved.wilayahFilter);
+        if (typeof saved.picRoleFilter === 'string') setPicRoleFilter(saved.picRoleFilter);
+        if (typeof saved.picWilayahFilter === 'string') setPicWilayahFilter(saved.picWilayahFilter);
+        if (typeof saved.selectedSignatureValue === 'string') setSelectedSignatureValue(saved.selectedSignatureValue);
+        if (typeof saved.unapprovedOnly === 'boolean') setUnapprovedOnly(saved.unapprovedOnly);
+      }
+    } catch {
+      // Abaikan JSON error dari storage
+    } finally {
+      hasRestoredFiltersRef.current = true;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hasRestoredFiltersRef.current || typeof window === 'undefined') return;
+    try {
+      sessionStorage.setItem(
+        APPROVAL_FILTER_STORAGE_KEY,
+        JSON.stringify({
+          search,
+          statusFilter,
+          wilayahFilter,
+          picRoleFilter,
+          picWilayahFilter,
+          selectedSignatureValue,
+          unapprovedOnly,
+        })
+      );
+    } catch {
+      // Abaikan storage quota error
+    }
+  }, [search, statusFilter, wilayahFilter, picRoleFilter, picWilayahFilter, selectedSignatureValue, unapprovedOnly]);
 
   // Preview Form Cetak modal
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
@@ -290,14 +335,18 @@ export default function ApprovalOrderView() {
   };
 
   const resetFilters = () => {
-    setSearch('');
-    setStatusFilter('ALL');
     setWilayahFilter('ALL');
     setPicRoleFilter('');
     setPicWilayahFilter('');
     setSelectedSignatureValue('');
     setUnapprovedOnly(true);
   };
+
+  const hasDropdownFilter =
+    wilayahFilter !== 'ALL' ||
+    Boolean(picRoleFilter) ||
+    Boolean(selectedSignatureValue) ||
+    Boolean(picWilayahFilter);
 
   const getNextApprovalLevel = (t: any): 1 | 2 | 3 | 4 | null => {
     const st = String(t.status || '').toUpperCase();
@@ -671,14 +720,24 @@ export default function ApprovalOrderView() {
               Cari Tiket / Lokasi / Pemohon
             </label>
             <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Contoh: 001A, SLM-202612..."
-                className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full pl-8 pr-8 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  title="Hapus pencarian"
+                  aria-label="Hapus pencarian"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer transition-colors"
+                >
+                  <XCircle className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -687,35 +746,32 @@ export default function ApprovalOrderView() {
             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
               Wilayah Order
             </label>
-            <select
+            <SulamSelectDropdown
               value={wilayahFilter}
-              onChange={(e) => setWilayahFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            >
-              {WILAYAH_OPTIONS.map((w) => (
-                <option key={w} value={w}>
-                  {w === 'ALL' ? 'Semua Wilayah (AW01–AW07)' : w}
-                </option>
-              ))}
-            </select>
+              options={WILAYAH_OPTIONS.map((w) => ({
+                value: w,
+                label: w === 'ALL' ? 'Semua Wilayah' : w,
+              }))}
+              onChange={setWilayahFilter}
+            />
           </div>
 
           {/* Filter Role PIC Approval */}
           <div>
             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-              Filter PIC Approval (4 Tingkatan)
+              PIC Approval
             </label>
-            <select
+            <SulamSelectDropdown
               value={picRoleFilter}
-              onChange={(e) => handlePicRoleChange(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            >
-              <option value="">Semua PIC Approval</option>
-              <option value="kasbun_wil">1. Kasbun Wil</option>
-              <option value="ka_div_wil">2. Ka Div Wil</option>
-              <option value="ka_bag_planting_pg">3. Ka Bag Planting PG</option>
-              <option value="manager_pm">4. Manager PM</option>
-            </select>
+              options={[
+                { value: '', label: 'Semua PIC Approval' },
+                { value: 'kasbun_wil', label: 'Kasbun Wil' },
+                { value: 'ka_div_wil', label: 'Ka Div Wil' },
+                { value: 'ka_bag_planting_pg', label: 'Ka Bag Planting PG' },
+                { value: 'manager_pm', label: 'Manager PM' },
+              ]}
+              onChange={handlePicRoleChange}
+            />
           </div>
 
           {/* Filter Nama Signature (PIC) */}
@@ -723,17 +779,14 @@ export default function ApprovalOrderView() {
             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
               Nama Signature PIC
             </label>
-            <select
+            <SulamSelectDropdown
               value={selectedSignatureValue}
-              onChange={(e) => handleSignatureSelectChange(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            >
-              {signatureFilterOptions.map((opt) => (
-                <option key={opt.value || 'all'} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+              options={signatureFilterOptions.map((opt) => ({
+                value: opt.value,
+                label: opt.label,
+              }))}
+              onChange={handleSignatureSelectChange}
+            />
           </div>
         </div>
 
@@ -743,19 +796,15 @@ export default function ApprovalOrderView() {
             {(picRoleFilter === 'kasbun_wil' || picRoleFilter === 'ka_div_wil') && (
               <div className="flex items-center gap-1.5 text-xs">
                 <span className="font-bold text-slate-600 dark:text-slate-400">Wilayah PIC:</span>
-                <select
+                <SulamSelectDropdown
                   value={picWilayahFilter || 'ALL'}
-                  onChange={(e) =>
-                    setPicWilayahFilter(e.target.value === 'ALL' ? '' : e.target.value)
-                  }
-                  className="px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-800 dark:text-slate-100 text-xs"
-                >
-                  {WILAYAH_OPTIONS.map((w) => (
-                    <option key={w} value={w}>
-                      {w === 'ALL' ? 'Semua Wilayah' : w}
-                    </option>
-                  ))}
-                </select>
+                  options={WILAYAH_OPTIONS.map((w) => ({
+                    value: w,
+                    label: w === 'ALL' ? 'Semua Wilayah' : w,
+                  }))}
+                  onChange={(val) => setPicWilayahFilter(val === 'ALL' ? '' : val)}
+                  triggerClassName="py-1.5 bg-slate-50 dark:bg-slate-800 border min-w-[155px]"
+                />
               </div>
             )}
 
@@ -776,23 +825,15 @@ export default function ApprovalOrderView() {
           </div>
 
           <div className="flex items-center gap-2 ml-auto">
-            {(search || statusFilter !== 'ALL' || wilayahFilter !== 'ALL' || picRoleFilter) && (
+            {hasDropdownFilter && (
               <button
                 type="button"
                 onClick={resetFilters}
-                className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                className="px-3.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 cursor-pointer transition-colors"
               >
-                Reset Filter
+                Reset
               </button>
             )}
-            <button
-              type="button"
-              onClick={fetchTickets}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>Muat Ulang</span>
-            </button>
           </div>
         </div>
       </div>
@@ -1205,7 +1246,7 @@ export default function ApprovalOrderView() {
                           <td className="border border-black text-center px-1">
                             {isFilled ? activeFormDoc.usiaDisplay || '' : ''}
                           </td>
-                          <td className="border border-black text-left px-2 text-[10.5px]">
+                          <td className="border border-black text-center px-2 text-[10.5px]">
                             {isFilled ? activeFormDoc.keterangan || '' : ''}
                           </td>
                         </tr>

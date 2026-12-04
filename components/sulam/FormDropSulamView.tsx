@@ -576,6 +576,36 @@ export default function FormDropSulamView() {
                     );
                   })}
                 </div>
+
+                {/* Footer Kosongkan & Hari ini */}
+                <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTanggal('');
+                      setIsCalendarOpen(false);
+                    }}
+                    className="text-rose-500 hover:text-rose-600 dark:text-rose-400 cursor-pointer"
+                  >
+                    Kosongkan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const now = new Date();
+                      const y = now.getFullYear();
+                      const m = String(now.getMonth() + 1).padStart(2, '0');
+                      const d = String(now.getDate()).padStart(2, '0');
+                      setTanggal(`${y}-${m}-${d}`);
+                      setCalendarYear(y);
+                      setCalendarMonth(now.getMonth());
+                      setIsCalendarOpen(false);
+                    }}
+                    className="text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 cursor-pointer"
+                  >
+                    Hari ini
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -641,9 +671,7 @@ export default function FormDropSulamView() {
               ])
             )}
             onChange={(val) => setKelasBibit(val)}
-            placeholder="Pilih Kelas Bibit"
-            searchable
-            searchPlaceholder="Cari kelas bibit..."
+            placeholder=""
             triggerClassName="py-2.5 bg-white dark:bg-slate-800 border-2 border-slate-300 dark:border-slate-600 shadow-2xs"
           />
 
@@ -877,9 +905,7 @@ export default function FormDropSulamView() {
                     ])
                   )}
                   onChange={(val) => setEditKelasBibit(val)}
-                  placeholder="Pilih Kelas Bibit"
-                  searchable
-                  searchPlaceholder="Cari kelas bibit..."
+                  placeholder=""
                 />
               </div>
 

@@ -155,7 +155,7 @@ function LoginContent() {
 
         {/* Top Brand Logo */}
         <div className="flex flex-col items-center text-center">
-          <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200/90 dark:border-slate-700/80 flex items-center justify-center p-2 shadow-xs mb-2.5">
+          <div className="w-14 h-14 flex items-center justify-center mb-2.5 overflow-hidden">
             <img
               src="/assets/logo.png"
               alt="GGF Logo"
