@@ -31,7 +31,6 @@ interface MasterLokasiItem {
   status?: string | null;
   bibitOrdered?: string | null;
   dropReal?: number;
-  dropTotal?: number;
   permintaanRit?: number;
 }
 

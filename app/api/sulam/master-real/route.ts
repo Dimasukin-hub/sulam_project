@@ -125,6 +125,7 @@ export async function GET(request: NextRequest) {
         bibitOrdered: bibitOrdered || '-',
         stdRit: stdRit !== null && stdRit !== undefined ? stdRit : '-',
         ritPlanted: ritPlanted !== null && ritPlanted !== undefined ? ritPlanted : '-',
+        sulamManual: d.sulamManual ?? 0,
       };
     });
 
@@ -195,7 +196,7 @@ export async function POST(request: NextRequest) {
     }
 
     let headerRowIdx = 0;
-    let cLokasi = -1, cHa = -1, cBtg = -1, cTgl = -1, cBibitOrdered = -1, cStdRit = -1, cRitPlanted = -1;
+    let cLokasi = -1, cHa = -1, cBtg = -1, cTgl = -1, cBibitOrdered = -1, cStdRit = -1, cRitPlanted = -1, cSulamManual = -1;
 
     for (let r = 0; r < Math.min(rows.length, 10); r++) {
       const row = rows[r];
@@ -208,6 +209,7 @@ export async function POST(request: NextRequest) {
         else if (str.includes('tgl') || str.includes('tanggal') || str.includes('date')) cTgl = c;
         else if (str.includes('ordered') || str.includes('bibit')) cBibitOrdered = c;
         else if (str.includes('std rit') || str.includes('std')) cStdRit = c;
+        else if (str === 'sulam manual' || str === 'sulam_manual' || str === 'manual' || str === 'sulammanual') cSulamManual = c;
         else if (str.includes('planted') || str.includes('rit')) cRitPlanted = c;
       }
       if (cLokasi !== -1) break;
@@ -258,6 +260,7 @@ export async function POST(request: NextRequest) {
         bibitOrdered,
         stdRit,
         ritPlanted,
+        sulamManual: cSulamManual !== -1 ? cleanNum(row[cSulamManual]) : 0,
       });
     }
 

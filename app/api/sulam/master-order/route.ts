@@ -155,6 +155,7 @@ export async function POST(request: NextRequest) {
     let cTglOrder = -1;
     let cJumlah = -1;
     let cRit = -1;
+    let cRealRit = -1;
     let cRitCD = -1;
     let cRitFuso = -1;
     let cSpek = -1;
@@ -174,6 +175,7 @@ export async function POST(request: NextRequest) {
         else if (str.includes('jumlah') || str === 'jml' || str.includes('batang') || str.includes('btg')) cJumlah = c;
         else if (str === 'rit cd' || str === 'rit_cd' || str === 'cd') cRitCD = c;
         else if (str === 'rit fuso' || str === 'rit_fuso' || str === 'fuso') cRitFuso = c;
+        else if (str === 'real rit' || str === 'real_rit' || str === 'permintaan real rit' || str === 'permintaanrealrit') cRealRit = c;
         else if (str === 'rit' || str.includes('permintaan rit')) { if (cRit === -1) cRit = c; }
         else if (str.includes('spek') || str.includes('bibit')) cSpek = c;
         else if (str.includes('ket') && str.includes('proses')) cKetProses = c;
@@ -200,6 +202,7 @@ export async function POST(request: NextRequest) {
       const ritFuso = cRitFuso !== -1 ? cleanNum(row[cRitFuso]) : 0;
       const rawRit = cRit !== -1 ? cleanNum(row[cRit]) : 0;
       const rit = ritCD > 0 || ritFuso > 0 ? ritCD + ritFuso : rawRit;
+      const realRit = cRealRit !== -1 ? cleanNum(row[cRealRit]) : 0;
 
       const rawJml = cJumlah !== -1 ? Math.round(cleanNum(row[cJumlah])) : 0;
       const { cd: stdRitCD, fuso: stdRitFuso } = findSpekCapacity(spekMap, spek);
@@ -220,6 +223,7 @@ export async function POST(request: NextRequest) {
         tanggalOrder: tgl,
         jumlah: jml,
         rit,
+        permintaanRealRit: realRit,
         spekBibit: spek,
         keteranganProses: ketProses,
         keteranganMati: ketMati,

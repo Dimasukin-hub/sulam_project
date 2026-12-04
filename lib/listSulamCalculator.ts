@@ -14,13 +14,11 @@ export interface ListSulamCalculatedRow {
   hasOrder: boolean;
   permintaanJumlah: number;
   permintaanRit: number;
-  permintaanRealRit: number;
+  orderRealRit: number;
   dropReal: number;
-  dropTotal: number;
   dropDev: number;
   dropPct: number | null;
   sulamReal: number;
-  sulamManual: number;
   sulamSaldo: number;
   sulamPct: number | string;
   sulamPctNum: number;
@@ -63,13 +61,10 @@ interface ListSulamDbSyncRow {
   umurForcing: number | null;
   permintaanJumlah: number;
   permintaanRit: number;
-  permintaanRealRit: number;
   dropReal: number;
-  dropTotal: number;
   dropDev: number;
   dropPct: number;
   sulamReal: number;
-  sulamManual: number;
   sulamSaldo: number;
   sulamPct: number | null;
   sulamLastDate: Date | null;
@@ -176,7 +171,7 @@ async function computeListSulamInternal(): Promise<{
     }
   }
 
-  // Map Real Sulam per Lokasi
+  // Map Real Sulam per Lokasi (ritPlanted + sulamManual)
   const realMap = new Map<string, { totalRitPlanted: number; lastDate: Date | null }>();
   for (const rel of allReals) {
     const lok = rel.lokasi.trim().toUpperCase();
@@ -185,7 +180,7 @@ async function computeListSulamInternal(): Promise<{
       realMap.set(lok, { totalRitPlanted: 0, lastDate: null });
     }
     const ent = realMap.get(lok)!;
-    ent.totalRitPlanted += rel.ritPlanted || 0;
+    ent.totalRitPlanted += (rel.ritPlanted || 0) + (rel.sulamManual || 0);
     if (rel.tanggal && (!ent.lastDate || rel.tanggal > ent.lastDate)) {
       ent.lastDate = rel.tanggal;
     }
@@ -248,18 +243,7 @@ async function computeListSulamInternal(): Promise<{
         : null;
     const umurForcingStr = umurForcingNum !== null ? String(Math.round(umurForcingNum)) : '';
 
-    const dropReal = 0;
-    const dropTotal = drpRealRit;
-    const sulamReal = 0;
-    const sulamManual = relData.totalRitPlanted;
-    const sulamSaldo = dropTotal - sulamReal - sulamManual;
-    const pembagiSulam = dropTotal;
-    let sulamPct: number | string = '-';
-    let sulamPctNum = 0;
-    if (pembagiSulam > 0) {
-      sulamPctNum = Number((((sulamReal + sulamManual) / pembagiSulam) * 100).toFixed(1));
-      sulamPct = sulamPctNum;
-    }
+    const sulamReal = relData.totalRitPlanted;
     const sulamLastDateStr = formatToDDMMYYYY(relData.lastDate);
 
     // Emit each MasterDataOrderSulam row separately (or a single empty-order row if location has none)
@@ -268,14 +252,23 @@ async function computeListSulamInternal(): Promise<{
       const tglOrderStr = formatToDDMMYYYY(ord?.tanggalOrder);
       const permintaanJumlah = ord?.jumlah ?? 0;
       const permintaanRit = ord?.rit ?? 0;
-      const permintaanRealRit = 0;
-      const dropDev = permintaanRit - dropTotal;
+      const orderRealRit = ord?.permintaanRealRit ?? 0;
+      const dropReal = orderRealRit + drpRealRit;
+      const dropDev = permintaanRit - dropReal;
       let dropPct: number | null = null;
       if (permintaanRit > 0) {
-        const pct = (dropTotal / permintaanRit) * 100;
+        const pct = (dropReal / permintaanRit) * 100;
         if (Number.isFinite(pct)) {
           dropPct = Number(pct.toFixed(1));
         }
+      }
+
+      const sulamSaldo = dropReal - sulamReal;
+      let sulamPct: number | string = '-';
+      let sulamPctNum = 0;
+      if (dropReal > 0) {
+        sulamPctNum = Number(((sulamReal / dropReal) * 100).toFixed(1));
+        sulamPct = sulamPctNum;
       }
 
       const rawKp = ord?.keteranganProses?.trim();
@@ -295,13 +288,11 @@ async function computeListSulamInternal(): Promise<{
         hasOrder: Boolean(ord),
         permintaanJumlah,
         permintaanRit,
-        permintaanRealRit,
+        orderRealRit,
         dropReal,
-        dropTotal,
         dropDev,
         dropPct,
         sulamReal,
-        sulamManual,
         sulamSaldo,
         sulamPct,
         sulamPctNum,
@@ -317,11 +308,18 @@ async function computeListSulamInternal(): Promise<{
     const latestOrd = lokOrders[0] || null;
     const totalPermintaanJumlah = lokOrders.reduce((acc, o) => acc + (o.jumlah ?? 0), 0);
     const totalPermintaanRit = lokOrders.reduce((acc, o) => acc + (o.rit ?? 0), 0);
-    const aggDropDev = totalPermintaanRit - dropTotal;
+    const totalOrderRealRit = lokOrders.reduce((acc, o) => acc + (o.permintaanRealRit ?? 0), 0);
+    const aggDropReal = totalOrderRealRit + drpRealRit;
+    const aggDropDev = totalPermintaanRit - aggDropReal;
     const aggDropPct =
-      totalPermintaanRit > 0 && Number.isFinite((dropTotal / totalPermintaanRit) * 100)
-        ? Number(((dropTotal / totalPermintaanRit) * 100).toFixed(1))
+      totalPermintaanRit > 0 && Number.isFinite((aggDropReal / totalPermintaanRit) * 100)
+        ? Number(((aggDropReal / totalPermintaanRit) * 100).toFixed(1))
         : 0;
+    const aggSulamSaldo = aggDropReal - sulamReal;
+    const aggSulamPct =
+      aggDropReal > 0 && Number.isFinite((sulamReal / aggDropReal) * 100)
+        ? Number(((sulamReal / aggDropReal) * 100).toFixed(1))
+        : null;
     const latestKpRaw = latestOrd?.keteranganProses?.trim();
     const latestCanonicalKp = latestKpRaw ? prosesMap.get(latestKpRaw.toLowerCase()) || latestKpRaw : '-';
 
@@ -337,15 +335,12 @@ async function computeListSulamInternal(): Promise<{
       umurForcing: umurForcingNum,
       permintaanJumlah: totalPermintaanJumlah,
       permintaanRit: totalPermintaanRit,
-      permintaanRealRit: 0,
-      dropReal,
-      dropTotal,
+      dropReal: aggDropReal,
       dropDev: aggDropDev,
       dropPct: aggDropPct,
       sulamReal,
-      sulamManual,
-      sulamSaldo,
-      sulamPct: typeof sulamPct === 'number' ? sulamPct : null,
+      sulamSaldo: aggSulamSaldo,
+      sulamPct: aggSulamPct,
       sulamLastDate: relData.lastDate ?? null,
       spekBibit: cleanOptionalText(latestOrd?.spekBibit),
       keteranganProses: cleanOptionalText(latestCanonicalKp),

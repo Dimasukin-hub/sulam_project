@@ -19,6 +19,7 @@ export async function GET() {
       { header: 'Tanggal Order', key: 'tanggalOrder', width: 16 },
       { header: 'Jumlah', key: 'jumlah', width: 12 },
       { header: 'Rit', key: 'rit', width: 10 },
+      { header: 'Real Rit', key: 'permintaanRealRit', width: 12 },
       { header: 'Spek Bibit', key: 'spekBibit', width: 22 },
       { header: 'Keterangan Proses', key: 'keteranganProses', width: 22 },
       { header: 'Keterangan Mati', key: 'keteranganMati', width: 20 },

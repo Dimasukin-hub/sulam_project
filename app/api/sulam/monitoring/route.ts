@@ -28,9 +28,9 @@ export async function GET(request: NextRequest) {
     // 4. Kalkulasi Summary Monitor Sulam Per Wilayah (AW01 s/d AW07)
     // Sesuai rumus:
     // 1) Order: Total permintaanRit
-    // 2) Drop: Total dropTotal
+    // 2) Drop: Total dropReal
     // 3) Deviasi: Order - Drop
-    // 4) Sulam: Total sulamReal + sulamManual
+    // 4) Sulam: Total sulamReal
     // 5) %Drop: (Drop / Order) * 100
     // 6) %Sulam: (Sulam / Drop) * 100
     // 7) Total Card: Jumlah masing-masing, untuk %drop dan %sulam dijumlahkan lalu dibagi 7
@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
     let sumPctDrop = 0;
     let sumPctSulam = 0;
 
-    // Helper agregasi Order (per baris) serta Drop & Sulam (1x per lokasi agar tidak double-count)
+    // Helper agregasi Order & orderRealRit (per baris) serta Master Drop & Sulam (1x per lokasi agar tidak double-count)
     const aggregateGroupMetrics = (rows: typeof filteredByProsesRows) => {
       let order = 0;
       let drop = 0;
@@ -48,11 +48,13 @@ export async function GET(request: NextRequest) {
       const seenLocs = new Set<string>();
       for (const r of rows) {
         order += r.permintaanRit;
+        const ordRealRit = r.orderRealRit || 0;
+        drop += ordRealRit;
         const lokKey = r.lokasi.trim().toUpperCase();
         if (!seenLocs.has(lokKey)) {
           seenLocs.add(lokKey);
-          drop += r.dropTotal;
-          sulam += r.sulamReal + r.sulamManual;
+          drop += Math.max(0, r.dropReal - ordRealRit);
+          sulam += r.sulamReal;
         }
       }
       return {

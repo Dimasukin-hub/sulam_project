@@ -88,17 +88,14 @@ model ListSulam {
   // 11. Permintaan Ritase
   permintaanJumlah   Int       @default(0) // Jumlah
   permintaanRit      Float     @default(0) // Rit
-  permintaanRealRit  Float     @default(0) // Real Rit
 
   // 12. Monitor Drop
   dropReal           Float     @default(0) // Real
-  dropTotal          Float     @default(0) // Total
   dropDev            Float     @default(0) // Dev
   dropPct            Float     @default(0) // %Drop
 
   // 13. Monitor Sulam
   sulamReal          Float     @default(0) // Real
-  sulamManual        Float     @default(0) // Manual
   sulamSaldo         Float     @default(0) // Saldo
   sulamPct           Float?    // %Sulam
   sulamLastDate      DateTime? // Last Sulam
@@ -121,9 +118,10 @@ model MasterDataOrderSulam {
   lokasi           String    // 1. Lokasi
   wilayah          String?   // 2. Wilayah
   tanggalOrder     DateTime? // 3. Tanggal Order
-  jumlah           Int       @default(0) // 4. Jumlah
-  rit              Float     @default(0) // 5. Rit
-  spekBibit        String?   // 6. Spek Bibit
+  jumlah             Int       @default(0) // 4. Jumlah
+  rit                Float     @default(0) // 5. Rit
+  permintaanRealRit  Float     @default(0) // 6. Real Rit
+  spekBibit          String?   // 7. Spek Bibit
   keteranganProses String?   // 7. Keterangan Proses
   keteranganMati   String?   // 8. Keterangan Mati
   keteranganRitase String?   // 9. Keterangan Ritase
@@ -164,6 +162,7 @@ model MasterDataRealSulam {
   bibitOrdered String?   // Spek BB dari List Sulam
   stdRit       Int?      // Nilai CD dari MasterSpekBibitSulam
   ritPlanted   Int?      // CEILING(hasilBtg / stdRit)
+  sulamManual  Float     @default(0)
   keterangan   String?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt

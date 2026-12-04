@@ -973,13 +973,13 @@ export default function MonitorSulamView() {
                 <th rowSpan={2} className="sticky left-[506px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[82px] min-w-[82px] max-w-[82px]">Tgl Order</th>
                 <th rowSpan={2} className="sticky left-[588px] z-40 py-2 px-1 text-center border-r-2 border-b border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 w-[68px] min-w-[68px] max-w-[68px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.18)]">Umur Forcing</th>
                 <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[140px]">Spek Bibit</th>
-                <th colSpan={3} className="py-2 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-blue-100 dark:bg-blue-950 text-blue-900 dark:text-blue-200 font-extrabold">
+                <th colSpan={2} className="py-2 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-blue-100 dark:bg-blue-950 text-blue-900 dark:text-blue-200 font-extrabold">
                   Permintaan Ritase
                 </th>
-                <th colSpan={4} className="py-2 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 font-extrabold">
+                <th colSpan={3} className="py-2 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 font-extrabold">
                   Monitor Drop
                 </th>
-                <th colSpan={5} className="py-2 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-100 dark:bg-emerald-950 text-emerald-900 dark:text-emerald-200 font-extrabold">
+                <th colSpan={4} className="py-2 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-100 dark:bg-emerald-950 text-emerald-900 dark:text-emerald-200 font-extrabold">
                   Monitor Sulam
                 </th>
                 <th rowSpan={2} className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[130px]">Ket Proses</th>
@@ -991,17 +991,14 @@ export default function MonitorSulamView() {
                 {/* 11. Permintaan Ritase */}
                 <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-blue-50 dark:bg-blue-900 text-blue-900 dark:text-blue-100 font-bold min-w-[75px]">Jumlah</th>
                 <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-blue-50 dark:bg-blue-900 text-blue-900 dark:text-blue-100 font-bold min-w-[65px]">Rit</th>
-                <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-blue-50 dark:bg-blue-900 text-blue-900 dark:text-blue-100 font-bold min-w-[65px]">Real Rit</th>
 
                 {/* 12. Monitor Drop */}
                 <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-amber-50 dark:bg-amber-900 text-amber-900 dark:text-amber-100 font-bold min-w-[65px]">Real</th>
-                <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-amber-50 dark:bg-amber-900 text-amber-900 dark:text-amber-100 font-bold min-w-[65px]">Total</th>
                 <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-amber-50 dark:bg-amber-900 text-amber-900 dark:text-amber-100 font-bold min-w-[65px]">Dev</th>
                 <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-amber-50 dark:bg-amber-900 text-amber-900 dark:text-amber-100 font-bold min-w-[70px]">%Drop</th>
 
                 {/* 13. Monitor Sulam */}
                 <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-50 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-bold min-w-[65px]">Real</th>
-                <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-50 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-bold min-w-[65px]">Manual</th>
                 <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-50 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-bold min-w-[65px]">Saldo</th>
                 <th className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-50 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-bold min-w-[70px]">%Sulam</th>
                 <th className="py-1.5 px-2 text-center border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-50 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-bold min-w-[95px]">Last Sulam</th>
@@ -1010,7 +1007,7 @@ export default function MonitorSulamView() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
               {loading ? (
                 <tr>
-                  <td colSpan={26} className="py-16 text-center text-slate-400">
+                  <td colSpan={23} className="py-16 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <RefreshCw className="w-6 h-6 animate-spin text-emerald-500" />
                       <p className="text-xs font-semibold">Mengkalkulasi summary list sulam...</p>
@@ -1019,7 +1016,7 @@ export default function MonitorSulamView() {
                 </tr>
               ) : dataRows.length === 0 ? (
                 <tr>
-                  <td colSpan={26} className="py-16 text-center text-slate-400">
+                  <td colSpan={23} className="py-16 text-center text-slate-400">
                     <p className="text-xs font-semibold">Tidak ada data lokasi yang cocok.</p>
                   </td>
                 </tr>
@@ -1094,23 +1091,17 @@ export default function MonitorSulamView() {
                       {row.spekBibit}
                     </td>
 
-                    {/* 11. Permintaan Ritase (Jumlah, Rit, Real Rit) */}
+                    {/* 11. Permintaan Ritase (Jumlah, Rit) */}
                     <td className="py-2 px-2 text-center font-bold text-slate-800 dark:text-slate-200 border-r border-slate-200/70 dark:border-slate-800/70 bg-blue-50/20 dark:bg-blue-950/10">
                       {row.permintaanJumlah ? Number(row.permintaanJumlah).toLocaleString('id-ID') : 0}
                     </td>
                     <td className="py-2 px-2 text-center font-semibold text-slate-700 dark:text-slate-300 border-r border-slate-200/70 dark:border-slate-800/70 bg-blue-50/20 dark:bg-blue-950/10">
                       {row.permintaanRit}
                     </td>
-                    <td className="py-2 px-2 text-center font-semibold text-slate-700 dark:text-slate-300 border-r border-slate-200/70 dark:border-slate-800/70 bg-blue-50/20 dark:bg-blue-950/10">
-                      {row.permintaanRealRit}
-                    </td>
 
-                    {/* 12. Monitor Drop (Real, Total, Dev, %Drop) */}
+                    {/* 12. Monitor Drop (Real, Dev, %Drop) */}
                     <td className="py-2 px-2 text-center font-bold text-amber-700 dark:text-amber-400 border-r border-slate-200/70 dark:border-slate-800/70 bg-amber-50/20 dark:bg-amber-950/10">
                       {row.dropReal}
-                    </td>
-                    <td className="py-2 px-2 text-center font-semibold text-slate-700 dark:text-slate-300 border-r border-slate-200/70 dark:border-slate-800/70 bg-amber-50/20 dark:bg-amber-950/10">
-                      {row.dropTotal}
                     </td>
                     <td className="py-2 px-2 text-center font-semibold text-slate-700 dark:text-slate-300 border-r border-slate-200/70 dark:border-slate-800/70 bg-amber-50/20 dark:bg-amber-950/10">
                       {row.dropDev}
@@ -1129,12 +1120,9 @@ export default function MonitorSulamView() {
                       ) : null}
                     </td>
 
-                    {/* 13. Monitor Sulam (Real, Manual, Saldo, %Sulam, Last Sulam) */}
+                    {/* 13. Monitor Sulam (Real, Saldo, %Sulam, Last Sulam) */}
                     <td className="py-2 px-2 text-center font-bold text-emerald-700 dark:text-emerald-400 border-r border-slate-200/70 dark:border-slate-800/70 bg-emerald-50/20 dark:bg-emerald-950/10">
                       {row.sulamReal}
-                    </td>
-                    <td className="py-2 px-2 text-center font-semibold text-slate-700 dark:text-slate-300 border-r border-slate-200/70 dark:border-slate-800/70 bg-emerald-50/20 dark:bg-emerald-950/10">
-                      {row.sulamManual}
                     </td>
                     <td className="py-2 px-2 text-center font-bold text-slate-800 dark:text-slate-200 border-r border-slate-200/70 dark:border-slate-800/70 bg-emerald-50/20 dark:bg-emerald-950/10">
                       {row.sulamSaldo}
