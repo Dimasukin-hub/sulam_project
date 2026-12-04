@@ -88,8 +88,6 @@ async function computeListSulamInternal(): Promise<{
   prosesList: string[];
   dbSyncRows: ListSulamDbSyncRow[];
 }> {
-  const today = new Date();
-
   const [masterLocations, stsSapRows, allOrders, allDrops, allReals] = await Promise.all([
     prisma.masterStatusLokasi.findMany({
       orderBy: [{ strucPlant: 'asc' }, { lokasi: 'asc' }],
@@ -229,30 +227,25 @@ async function computeListSulamInternal(): Promise<{
     const kelasBibit = matchedMaster?.kelas?.trim() || '';
     const tglRawatStr = matchedMaster?.tglRawat ? formatToDDMMYYYY(matchedMaster.tglRawat, '') : '';
 
-    // Tanggal F Max: MAX(forcingStd, fixForcing)
+    // Tanggal F Max: MAX(forcingStd, forcingProd2026)
     let tglFMaxDate: Date | null = null;
-    if (matchedMaster?.forcingStd && matchedMaster?.fixForcing) {
+    if (matchedMaster?.forcingStd && matchedMaster?.forcingProd2026) {
       tglFMaxDate =
-        matchedMaster.forcingStd.getTime() >= matchedMaster.fixForcing.getTime()
+        matchedMaster.forcingStd.getTime() >= matchedMaster.forcingProd2026.getTime()
           ? matchedMaster.forcingStd
-          : matchedMaster.fixForcing;
+          : matchedMaster.forcingProd2026;
     } else if (matchedMaster?.forcingStd) {
       tglFMaxDate = matchedMaster.forcingStd;
-    } else if (matchedMaster?.fixForcing) {
-      tglFMaxDate = matchedMaster.fixForcing;
+    } else if (matchedMaster?.forcingProd2026) {
+      tglFMaxDate = matchedMaster.forcingProd2026;
     }
     const tglFMaxStr = tglFMaxDate ? formatToDDMMYYYY(tglFMaxDate, '') : '';
 
-    // #11 Umur Forcing: (today - Tanggal Std Forcing) / 30.4 without rounding; empty if Tanggal Std Forcing is empty
-    let umurForcingNum: number | null = null;
-    if (matchedMaster?.forcingStd) {
-      const diffDays =
-        (today.getTime() - new Date(matchedMaster.forcingStd).getTime()) / (1000 * 60 * 60 * 24);
-      const computed = diffDays / 30.4;
-      if (Number.isFinite(computed)) {
-        umurForcingNum = computed;
-      }
-    }
+    // #11 Umur Forcing: langsung dari MasterStatusLokasi.umurFProd (kosong jika umurFProd null)
+    const umurForcingNum: number | null =
+      typeof matchedMaster?.umurFProd === 'number' && Number.isFinite(matchedMaster.umurFProd)
+        ? matchedMaster.umurFProd
+        : null;
     const umurForcingStr = umurForcingNum !== null ? String(Math.round(umurForcingNum)) : '';
 
     const dropReal = drpRealRit;
