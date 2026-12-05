@@ -69,16 +69,35 @@ export async function GET(request: NextRequest) {
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
     const limit = Math.max(1, Math.min(500, parseInt(searchParams.get('limit') || '50', 10)));
 
-    // Kalkulasi seluruh baris List Sulam menggunakan helper terpusat (termasuk Sts SAP & pencocokan 2 kriteria)
-    const { allCalculatedRows, prosesList } = await computeListSulamRows();
+    // Kalkulasi baris tabel Monitoring & ambil baris fisik tabel database ListSulam untuk Summary/Grafik
+    let [{ allCalculatedRows, prosesList }, dbListRows] = await Promise.all([
+      computeListSulamRows(),
+      prisma.listSulam.findMany(),
+    ]);
 
-    // 3. Filter data berdasarkan proses jika dipilih (case-insensitive)
-    const filteredByProsesRows = proses && proses !== 'ALL'
-      ? allCalculatedRows.filter((r) => (r.keteranganProses || '').trim().toLowerCase() === proses.trim().toLowerCase())
+    if (
+      dbListRows.length === 0 &&
+      allCalculatedRows.some((r) => r.hasOrder || r.dropReal > 0 || r.sulamReal > 0)
+    ) {
+      await syncAllSulamData();
+      dbListRows = await prisma.listSulam.findMany();
+    }
+
+    const prosesFilterKey = proses && proses !== 'ALL' ? proses.trim().toLowerCase() : '';
+    const normProses = (val?: string | null) => {
+      const t = (val || '').trim();
+      return t && t !== '-' ? t.toLowerCase() : '-';
+    };
+
+    const filteredByProsesRows = prosesFilterKey
+      ? allCalculatedRows.filter((r) => normProses(r.keteranganProses) === prosesFilterKey)
       : allCalculatedRows;
 
-    // 4. Kalkulasi Summary Monitor Sulam Per Wilayah (AW01 s/d AW07)
-    // Sesuai rumus:
+    const filteredSummaryRows = prosesFilterKey
+      ? dbListRows.filter((r) => normProses(r.keteranganProses) === prosesFilterKey)
+      : dbListRows;
+
+    // 4. Kalkulasi Summary Monitor Sulam Per Wilayah (AW01 s/d AW07) langsung dari tabel database ListSulam
     // 1) Order: Total permintaanRit
     // 2) Drop: Total dropReal
     // 3) Deviasi: Order - Drop
@@ -86,28 +105,17 @@ export async function GET(request: NextRequest) {
     // 5) %Drop: (Drop / Order) * 100
     // 6) %Sulam: (Sulam / Drop) * 100
     // 7) Total Card: Jumlah masing-masing, untuk %drop dan %sulam dijumlahkan lalu dibagi 7
-    let sumTotalOrder = 0;
-    let sumTotalDrop = 0;
-    let sumTotalSulam = 0;
     let sumPctDrop = 0;
     let sumPctSulam = 0;
 
-    // Helper agregasi Order & orderRealRit (per baris) serta Master Drop & Sulam (1x per lokasi agar tidak double-count)
-    const aggregateGroupMetrics = (rows: typeof filteredByProsesRows) => {
+    const sumListSulamMetrics = (rows: typeof dbListRows) => {
       let order = 0;
       let drop = 0;
       let sulam = 0;
-      const seenLocs = new Set<string>();
       for (const r of rows) {
-        order += r.permintaanRit;
-        const ordRealRit = r.orderRealRit || 0;
-        drop += ordRealRit;
-        const lokKey = r.lokasi.trim().toUpperCase();
-        if (!seenLocs.has(lokKey)) {
-          seenLocs.add(lokKey);
-          drop += Math.max(0, r.dropReal - ordRealRit);
-          sulam += r.sulamReal;
-        }
+        order += r.permintaanRit || 0;
+        drop += r.dropReal || 0;
+        sulam += r.sulamReal || 0;
       }
       return {
         order: parseFloat(order.toFixed(1)),
@@ -117,16 +125,13 @@ export async function GET(request: NextRequest) {
     };
 
     const wilayahSummary = WILAYAH_DEFAULT.map((wil) => {
-      const wilRows = filteredByProsesRows.filter((r) => normalizeSulamWilayah(r.wilayah) === wil);
-      const { order, drop, sulam } = aggregateGroupMetrics(wilRows);
+      const wilRows = filteredSummaryRows.filter((r) => normalizeSulamWilayah(r.wilayah) === wil);
+      const { order, drop, sulam } = sumListSulamMetrics(wilRows);
       const deviasi = parseFloat((order - drop).toFixed(1));
 
       const pctDrop = order > 0 ? parseFloat(((drop / order) * 100).toFixed(1)) : 0;
       const pctSulam = drop > 0 ? parseFloat(((sulam / drop) * 100).toFixed(1)) : 0;
 
-      sumTotalOrder += order;
-      sumTotalDrop += drop;
-      sumTotalSulam += sulam;
       sumPctDrop += pctDrop;
       sumPctSulam += pctSulam;
 
@@ -141,11 +146,11 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    const unmappedWilayahRows = filteredByProsesRows.filter((r) => {
+    const unmappedWilayahRows = filteredSummaryRows.filter((r) => {
       const normWil = normalizeSulamWilayah(r.wilayah);
       return !WILAYAH_DEFAULT.includes(normWil);
     });
-    const unmappedMetrics = aggregateGroupMetrics(unmappedWilayahRows);
+    const unmappedMetrics = sumListSulamMetrics(unmappedWilayahRows);
     if (unmappedMetrics.order > 0 || unmappedMetrics.drop > 0 || unmappedMetrics.sulam > 0) {
       const pctDrop =
         unmappedMetrics.order > 0
@@ -166,19 +171,16 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const overallTotals = aggregateGroupMetrics(filteredByProsesRows);
-    sumTotalOrder = overallTotals.order;
-    sumTotalDrop = overallTotals.drop;
-    sumTotalSulam = overallTotals.sulam;
-    const totalDeviasi = parseFloat((sumTotalOrder - sumTotalDrop).toFixed(1));
+    const overallTotals = sumListSulamMetrics(filteredSummaryRows);
+    const totalDeviasi = parseFloat((overallTotals.order - overallTotals.drop).toFixed(1));
     const avgPctDrop = parseFloat((sumPctDrop / WILAYAH_DEFAULT.length).toFixed(1));
     const avgPctSulam = parseFloat((sumPctSulam / WILAYAH_DEFAULT.length).toFixed(1));
 
     const summaryCards = {
-      order: sumTotalOrder,
-      drop: sumTotalDrop,
+      order: overallTotals.order,
+      drop: overallTotals.drop,
       deviasi: totalDeviasi,
-      sulam: sumTotalSulam,
+      sulam: overallTotals.sulam,
       pctDrop: avgPctDrop,
       pctSulam: avgPctSulam,
     };
@@ -195,8 +197,8 @@ export async function GET(request: NextRequest) {
     ];
 
     const umurForcingChart = umurForcingCategories.map((cat) => {
-      const catRows = filteredByProsesRows.filter((r) => cat.match(r.umurForcingNum));
-      const { order: catOrder, drop: catDrop, sulam: catSulam } = aggregateGroupMetrics(catRows);
+      const catRows = filteredSummaryRows.filter((r) => cat.match(r.umurForcing));
+      const { order: catOrder, drop: catDrop, sulam: catSulam } = sumListSulamMetrics(catRows);
 
       const pctDrop = catOrder > 0 ? parseFloat(((catDrop / catOrder) * 100).toFixed(1)) : 0;
       const pctSulam = catDrop > 0 ? parseFloat(((catSulam / catDrop) * 100).toFixed(1)) : 0;
@@ -217,17 +219,17 @@ export async function GET(request: NextRequest) {
       { name: '% Sulam', value: avgPctSulam, fill: '#10b981' },
     ];
 
-    // 7. Grafik Donat Sebaran Kebutuhan Bibit / Kelas (Proporsi Ritase Order Per Kelas dari List Sulam)
+    // 7. Grafik Donat Sebaran Kebutuhan Bibit / Kelas (Proporsi Ritase Order Per Kelas dari ListSulam)
     const bibitMap = new Map<string, number>();
-    for (const r of filteredByProsesRows) {
-      if (r.permintaanRit > 0) {
+    for (const r of filteredSummaryRows) {
+      if ((r.permintaanRit || 0) > 0) {
         const key = formatSulamClassLabel(r.jenisBibit, r.spekBibit, r.kelasBibit);
         bibitMap.set(key, (bibitMap.get(key) || 0) + r.permintaanRit);
       }
     }
     // Jika tidak ada data order rit, gunakan count per kelas bibit
     if (bibitMap.size === 0) {
-      for (const r of filteredByProsesRows) {
+      for (const r of filteredSummaryRows) {
         const key = formatSulamClassLabel(r.jenisBibit, r.spekBibit, r.kelasBibit);
         bibitMap.set(key, (bibitMap.get(key) || 0) + 1);
       }
