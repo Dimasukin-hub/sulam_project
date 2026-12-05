@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractRecordId, verifySulamMasterDelete } from '@/lib/sulamFormSync';
 import { prisma } from '@/lib/prisma';
-import * as XLSX from 'xlsx';
 import {
   STS_SAP_COLUMNS,
   cleanSapNum,
@@ -10,6 +9,12 @@ import {
   parseSapExcelDate,
 } from '@/lib/stsSapColumns';
 import { syncListSulamTable } from '@/lib/listSulamCalculator';
+import {
+  isSkippableExcelKey,
+  parseUploadMode,
+  readExcelSheetRows,
+  verifySulamMasterWrite,
+} from '@/lib/sulamUploadHelper';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,37 +74,26 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    const auth = await verifySulamMasterWrite(request);
+    if (!auth.authorized) {
+      return NextResponse.json(
+        { success: false, message: auth.message || 'Anda tidak memiliki izin mengunggah data.' },
+        { status: auth.status || 403 }
+      );
+    }
+
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
-    const mode = (formData.get('mode') as string) || 'full_replace';
-
-    if (!file) {
-      return NextResponse.json(
-        { success: false, message: 'Berkas Excel wajib diunggah!' },
-        { status: 400 }
-      );
+    const mode = parseUploadMode(formData.get('mode'));
+    if (!mode) {
+      return NextResponse.json({ success: false, message: 'Metode unggah tidak valid.' }, { status: 400 });
     }
 
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const wb = XLSX.read(buffer, { type: 'buffer' });
-    const sheetName =
-      wb.SheetNames.find((s) => s.toLowerCase().includes('sts sap') || s.toLowerCase().includes('sap')) ||
-      wb.SheetNames[0];
-    const ws = wb.Sheets[sheetName];
-    if (!ws || !ws['!ref']) {
-      return NextResponse.json(
-        { success: false, message: 'Lembar kerja Excel kosong!' },
-        { status: 400 }
-      );
-    }
-
-    const rows: any[] = XLSX.utils.sheet_to_json(ws, { header: 1 });
-    if (rows.length < 2) {
-      return NextResponse.json(
-        { success: false, message: 'Format data Excel Sts SAP tidak valid atau kosong.' },
-        { status: 400 }
-      );
-    }
+    const { rows, errorResponse } = await readExcelSheetRows(
+      file,
+      (name) => name.includes('sts sap') || name.includes('sap')
+    );
+    if (errorResponse || !rows) return errorResponse!;
 
     // Build normalized header -> column definition map
     const headerDefMap = new Map<string, (typeof STS_SAP_COLUMNS)[number]>();
@@ -111,7 +105,7 @@ export async function POST(request: NextRequest) {
     let headerRowIdx = 0;
     const colIndexMap = new Map<string, number>();
 
-    for (let r = 0; r < Math.min(rows.length, 10); r++) {
+    for (let r = 0; r < Math.min(rows.length, 15); r++) {
       const row = rows[r];
       if (!Array.isArray(row)) continue;
       let matchedCount = 0;
@@ -149,7 +143,7 @@ export async function POST(request: NextRequest) {
       const rawLok = cleanSapStr(row[lokasiCol]);
       if (!rawLok) continue;
       const lokasi = rawLok.toUpperCase();
-      if (lokasi === 'LOKASI' || lokasi === 'TOTAL' || lokasi.startsWith('TOTAL ')) continue;
+      if (isSkippableExcelKey(lokasi)) continue;
 
       const rec: Record<string, any> = { lokasi };
       for (const col of STS_SAP_COLUMNS) {
@@ -174,16 +168,25 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (mode === 'full_replace') {
-      await prisma.stsSap.deleteMany({});
-      for (let i = 0; i < records.length; i += 200) {
-        await prisma.stsSap.createMany({ data: records.slice(i, i + 200) });
-      }
-    } else {
-      for (let i = 0; i < records.length; i += 200) {
-        await prisma.stsSap.createMany({ data: records.slice(i, i + 200) });
-      }
-    }
+    await prisma.$transaction(
+      async (tx) => {
+        if (mode === 'full_replace') {
+          await tx.stsSap.deleteMany({});
+        } else {
+          // Mode Tambah Data: hapus baris lama untuk lokasi yang sama agar status baru tidak tertimpa baris lama
+          const uniqueLocations = Array.from(new Set<string>(records.map((r) => r.lokasi)));
+          for (let i = 0; i < uniqueLocations.length; i += 1000) {
+            await tx.stsSap.deleteMany({
+              where: { lokasi: { in: uniqueLocations.slice(i, i + 1000) } },
+            });
+          }
+        }
+        for (let i = 0; i < records.length; i += 200) {
+          await tx.stsSap.createMany({ data: records.slice(i, i + 200) });
+        }
+      },
+      { timeout: 60000 }
+    );
 
     const totalCount = await prisma.stsSap.count();
     await syncListSulamTable();
@@ -193,13 +196,13 @@ export async function POST(request: NextRequest) {
       message:
         mode === 'full_replace'
           ? `Replace All berhasil: ${records.length} data Sts SAP baru menggantikan data lama.`
-          : `Tambah Data berhasil: ${records.length} baris baru ditambahkan (Total: ${totalCount} data).`,
+          : `Tambah Data berhasil: ${records.length} baris diproses (Total: ${totalCount} data).`,
       data: { processedCount: records.length, totalCount, mode },
     });
   } catch (error: any) {
     console.error('Error in POST /api/sulam/master-sts-sap:', error);
     return NextResponse.json(
-      { success: false, message: 'Gagal mengunggah data Sts SAP: ' + error.message },
+      { success: false, message: 'Gagal mengunggah data Sts SAP: ' + (error?.message || 'Unknown error') },
       { status: 500 }
     );
   }

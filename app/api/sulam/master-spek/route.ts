@@ -1,17 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractRecordId, verifySulamMasterDelete } from '@/lib/sulamFormSync';
 import { prisma } from '@/lib/prisma';
-import * as XLSX from 'xlsx';
+import { syncListSulamTable } from '@/lib/listSulamCalculator';
+import {
+  cleanExcelText,
+  detectExcelColumns,
+  ExcelColumnRule,
+  parseExcelNumber,
+  parseUploadMode,
+  readExcelSheetRows,
+  verifySulamMasterWrite,
+} from '@/lib/sulamUploadHelper';
 
 export const dynamic = 'force-dynamic';
 
-function cleanNum(val: any): number {
-  if (val === null || val === undefined) return 0;
-  if (typeof val === 'number') return isNaN(val) ? 0 : Math.round(val);
-  const s = String(val).trim().replace(/,/g, '');
-  const n = Number(s);
-  return isNaN(n) ? 0 : Math.round(n);
-}
+type SpekColKey = 'spek' | 'cd' | 'fuso' | 'spesifikasi' | 'keterangan';
+
+const SPEK_COLUMN_RULES: ExcelColumnRule<SpekColKey>[] = [
+  { key: 'spek', exactAliases: ['spek bb sulam btg', 'spek_bb_sulam_btg', 'spek bb', 'spek bibit', 'spek', 'bibit'], excludes: ['spesifikasi'] },
+  { key: 'spesifikasi', exactAliases: ['spesifikasi', 'spek detail'], includesAliases: ['spesifikasi'] },
+  { key: 'cd', exactAliases: ['cd', 'std rit cd', 'std cd'], includesAliases: ['cd'] },
+  { key: 'fuso', exactAliases: ['fuso', 'std rit fuso', 'std fuso'], includesAliases: ['fuso'] },
+  { key: 'keterangan', exactAliases: ['keterangan', 'ket'], includesAliases: ['ket'] },
+];
 
 // GET: Ambil master data Spek Bibit Sulam (5 kolom)
 export async function GET(request: NextRequest) {
@@ -63,76 +74,70 @@ export async function GET(request: NextRequest) {
 // POST: Upload Excel Spek Bibit Sulam (Replace All / Tambah Data)
 export async function POST(request: NextRequest) {
   try {
+    const auth = await verifySulamMasterWrite(request);
+    if (!auth.authorized) {
+      return NextResponse.json(
+        { success: false, message: auth.message || 'Anda tidak memiliki izin mengunggah data.' },
+        { status: auth.status || 403 }
+      );
+    }
+
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
-    const mode = (formData.get('mode') as string) || 'full_replace';
+    const mode = parseUploadMode(formData.get('mode'));
+    if (!mode) {
+      return NextResponse.json({ success: false, message: 'Metode unggah tidak valid.' }, { status: 400 });
+    }
 
-    if (!file) {
+    const { rows, errorResponse } = await readExcelSheetRows(
+      file,
+      (name) => name.includes('spek') || name.includes('bibit')
+    );
+    if (errorResponse || !rows) return errorResponse!;
+
+    const detected = detectExcelColumns(rows, SPEK_COLUMN_RULES, 'spek');
+    if (!detected) {
       return NextResponse.json(
-        { success: false, message: 'Berkas Excel wajib diunggah!' },
+        { success: false, message: 'Kolom "Spek BB Sulam Btg" tidak ditemukan pada header Excel Spek Bibit.' },
         { status: 400 }
       );
     }
+    const { headerRowIdx, colMap } = detected;
 
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const wb = XLSX.read(buffer, { type: 'buffer' });
-    const sheetName = wb.SheetNames.find((s) => s.toLowerCase().includes('spek') || s.toLowerCase().includes('bibit')) || wb.SheetNames[0];
-    const ws = wb.Sheets[sheetName];
-    if (!ws || !ws['!ref']) {
-      return NextResponse.json(
-        { success: false, message: 'Lembar kerja Excel kosong!' },
-        { status: 400 }
-      );
-    }
+    const getCell = (row: any[], key: SpekColKey) => {
+      const idx = colMap[key];
+      return idx !== undefined ? row[idx] : undefined;
+    };
 
-    const rows: any[] = XLSX.utils.sheet_to_json(ws, { header: 1 });
-    if (rows.length < 2) {
-      return NextResponse.json(
-        { success: false, message: 'Format data Excel tidak valid atau kosong.' },
-        { status: 400 }
-      );
-    }
+    // Deduplikasi berdasarkan key spekBBSulamBtg (case-insensitive) agar constraint @unique aman
+    const dedupedMap = new Map<
+      string,
+      { spekBBSulamBtg: string; cd: number; fuso: number; spesifikasi: string | null; keterangan: string | null }
+    >();
 
-    let headerRowIdx = 0;
-    let cSpek = -1, cCd = -1, cFuso = -1, cSpesifikasi = -1, cKet = -1;
-
-    for (let r = 0; r < Math.min(rows.length, 10); r++) {
-      const row = rows[r];
-      if (!Array.isArray(row)) continue;
-      for (let c = 0; c < row.length; c++) {
-        const str = String(row[c] || '').toLowerCase().trim();
-        if (str.includes('spek') || str.includes('bibit')) { cSpek = c; headerRowIdx = r; }
-        else if (str === 'cd' || str.includes('std rit cd') || str.includes('std cd')) cCd = c;
-        else if (str === 'fuso' || str.includes('std rit fuso') || str.includes('std fuso')) cFuso = c;
-        else if (str.includes('spesifikasi') || str.includes('spek detail')) cSpesifikasi = c;
-        else if (str.includes('ket') || str.includes('keterangan')) cKet = c;
-      }
-      if (cSpek !== -1) break;
-    }
-
-    if (cSpek === -1) cSpek = 0;
-
-    const records: any[] = [];
     for (let r = headerRowIdx + 1; r < rows.length; r++) {
       const row = rows[r];
-      if (!row || !row[cSpek]) continue;
-      const spek = String(row[cSpek]).trim();
-      if (!spek || spek === 'TOTAL' || spek.startsWith('TOTAL')) continue;
+      if (!Array.isArray(row)) continue;
+      const spek = cleanExcelText(getCell(row, 'spek'));
+      if (!spek) continue;
+      const spekUpper = spek.toUpperCase();
+      if (spekUpper === 'TOTAL' || spekUpper.startsWith('TOTAL ') || spekUpper === 'SPEK BB SULAM BTG') continue;
 
-      const cd = cCd !== -1 ? cleanNum(row[cCd]) : 0;
-      const fuso = cFuso !== -1 ? cleanNum(row[cFuso]) : 0;
-      const spesifikasi = cSpesifikasi !== -1 && row[cSpesifikasi] ? String(row[cSpesifikasi]).trim() : null;
-      const ket = cKet !== -1 && row[cKet] ? String(row[cKet]).trim() : null;
+      const cd = Math.max(0, Math.round(parseExcelNumber(getCell(row, 'cd')) ?? 0));
+      const fuso = Math.max(0, Math.round(parseExcelNumber(getCell(row, 'fuso')) ?? 0));
+      const spesifikasi = cleanExcelText(getCell(row, 'spesifikasi'));
+      const keterangan = cleanExcelText(getCell(row, 'keterangan'));
 
-      records.push({
+      dedupedMap.set(spek.toLowerCase(), {
         spekBBSulamBtg: spek,
         cd,
         fuso,
         spesifikasi,
-        keterangan: ket,
+        keterangan,
       });
     }
 
+    const records = Array.from(dedupedMap.values());
     if (records.length === 0) {
       return NextResponse.json(
         { success: false, message: 'Tidak ada baris data spek bibit yang valid untuk diimpor.' },
@@ -140,20 +145,40 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (mode === 'full_replace') {
-      await prisma.masterSpekBibitSulam.deleteMany({});
-      for (let i = 0; i < records.length; i += 200) {
-        await prisma.masterSpekBibitSulam.createMany({ data: records.slice(i, i + 200) });
-      }
-    } else {
-      for (const rec of records) {
-        await prisma.masterSpekBibitSulam.upsert({
-          where: { spekBBSulamBtg: rec.spekBBSulamBtg },
-          update: rec,
-          create: rec,
-        });
-      }
-    }
+    await prisma.$transaction(
+      async (tx) => {
+        if (mode === 'full_replace') {
+          await tx.masterSpekBibitSulam.deleteMany({});
+          for (let i = 0; i < records.length; i += 200) {
+            await tx.masterSpekBibitSulam.createMany({ data: records.slice(i, i + 200), skipDuplicates: true });
+          }
+        } else {
+          const existingRows = await tx.masterSpekBibitSulam.findMany({
+            select: { id: true, spekBBSulamBtg: true },
+          });
+          const existingByLower = new Map<string, number>();
+          for (const ex of existingRows) {
+            existingByLower.set(ex.spekBBSulamBtg.trim().toLowerCase(), ex.id);
+          }
+
+          for (const rec of records) {
+            const existingId = existingByLower.get(rec.spekBBSulamBtg.toLowerCase());
+            if (existingId !== undefined) {
+              await tx.masterSpekBibitSulam.update({
+                where: { id: existingId },
+                data: rec,
+              });
+            } else {
+              const created = await tx.masterSpekBibitSulam.create({ data: rec });
+              existingByLower.set(created.spekBBSulamBtg.trim().toLowerCase(), created.id);
+            }
+          }
+        }
+      },
+      { timeout: 60000 }
+    );
+
+    await syncListSulamTable();
 
     return NextResponse.json({
       success: true,

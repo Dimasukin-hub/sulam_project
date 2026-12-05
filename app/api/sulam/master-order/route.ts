@@ -1,32 +1,50 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractRecordId, verifySulamMasterDelete } from '@/lib/sulamFormSync';
 import { prisma } from '@/lib/prisma';
-import * as XLSX from 'xlsx';
 import { buildSpekCapMap, findSpekCapacity } from '@/lib/sulamClassOptions';
 import { syncListSulamTable } from '@/lib/listSulamCalculator';
+import {
+  cleanExcelText,
+  detectExcelColumns,
+  ExcelColumnRule,
+  isSkippableExcelKey,
+  parseExcelDateUTC,
+  parseExcelNumber,
+  parseUploadMode,
+  readExcelSheetRows,
+  verifySulamMasterWrite,
+} from '@/lib/sulamUploadHelper';
 
 export const dynamic = 'force-dynamic';
 
-function cleanNum(val: any): number {
-  if (val === null || val === undefined) return 0;
-  if (typeof val === 'number') return isNaN(val) ? 0 : val;
-  const s = String(val).trim().replace(/,/g, '');
-  const n = Number(s);
-  return isNaN(n) ? 0 : n;
-}
+type OrderColKey =
+  | 'lokasi'
+  | 'wilayah'
+  | 'tanggalOrder'
+  | 'jumlah'
+  | 'rit'
+  | 'realRit'
+  | 'ritCD'
+  | 'ritFuso'
+  | 'spek'
+  | 'ketProses'
+  | 'ketMati'
+  | 'ketRitase';
 
-function parseExcelDate(val: any): Date | null {
-  if (!val) return null;
-  if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
-  const num = Number(val);
-  if (!isNaN(num) && num > 20000 && num < 70000) {
-    const utcDays = num - 25569;
-    const d = new Date(Math.round(utcDays * 86400 * 1000));
-    return isNaN(d.getTime()) ? null : d;
-  }
-  const d = new Date(val);
-  return isNaN(d.getTime()) ? null : d;
-}
+const ORDER_COLUMN_RULES: ExcelColumnRule<OrderColKey>[] = [
+  { key: 'lokasi', exactAliases: ['lokasi', 'petak', 'kode lokasi', 'kode petak'], includesAliases: ['lokasi', 'petak'] },
+  { key: 'wilayah', exactAliases: ['wilayah', 'wil', 'kode wilayah'] },
+  { key: 'tanggalOrder', exactAliases: ['tanggal order', 'tgl order', 'tanggal', 'tgl', 'date'], includesAliases: ['order'] },
+  { key: 'jumlah', exactAliases: ['jumlah', 'jml', 'jumlah batang', 'batang', 'btg'], includesAliases: ['jumlah', 'batang'] },
+  { key: 'ritCD', exactAliases: ['rit cd', 'rit_cd', 'cd'] },
+  { key: 'ritFuso', exactAliases: ['rit fuso', 'rit_fuso', 'fuso'] },
+  { key: 'realRit', exactAliases: ['real rit', 'real_rit', 'permintaan real rit', 'permintaanrealrit'] },
+  { key: 'rit', exactAliases: ['rit', 'permintaan rit', 'ritase'], includesAliases: ['permintaan rit'], excludes: ['real', 'cd', 'fuso', 'ket', 'std'] },
+  { key: 'spek', exactAliases: ['spek bibit', 'spek bb', 'spek', 'bibit'], includesAliases: ['spek', 'bibit'] },
+  { key: 'ketProses', exactAliases: ['keterangan proses', 'ket proses', 'ket. proses', 'keterangan', 'ket'], includesAliases: ['ket proses', 'keterangan proses'] },
+  { key: 'ketMati', exactAliases: ['keterangan mati', 'ket mati', 'ket. mati'], includesAliases: ['mati'] },
+  { key: 'ketRitase', exactAliases: ['keterangan ritase', 'ket ritase', 'ket. ritase'], includesAliases: ['ket ritase', 'keterangan ritase'] },
+];
 
 // GET: Ambil data master order sulam (11 kolom)
 export async function GET(request: NextRequest) {
@@ -110,35 +128,34 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST: Upload Excel (Replace All / Tambah Data) 11 Kolom
+// POST: Upload Excel (Replace All / Tambah Data) Master Data Order Sulam
 export async function POST(request: NextRequest) {
   try {
+    const auth = await verifySulamMasterWrite(request);
+    if (!auth.authorized) {
+      return NextResponse.json(
+        { success: false, message: auth.message || 'Anda tidak memiliki izin mengunggah data.' },
+        { status: auth.status || 403 }
+      );
+    }
+
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
-    const mode = (formData.get('mode') as string) || 'full_replace';
-
-    if (!file) {
-      return NextResponse.json(
-        { success: false, message: 'Berkas Excel wajib diunggah!' },
-        { status: 400 }
-      );
+    const mode = parseUploadMode(formData.get('mode'));
+    if (!mode) {
+      return NextResponse.json({ success: false, message: 'Metode unggah tidak valid.' }, { status: 400 });
     }
 
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const wb = XLSX.read(buffer, { type: 'buffer' });
-    const sheetName = wb.SheetNames.find((s) => s.toLowerCase().includes('order') || s.toLowerCase().includes('sulam')) || wb.SheetNames[0];
-    const ws = wb.Sheets[sheetName];
-    if (!ws || !ws['!ref']) {
-      return NextResponse.json(
-        { success: false, message: 'Lembar kerja Excel kosong!' },
-        { status: 400 }
-      );
-    }
+    const { rows, errorResponse } = await readExcelSheetRows(
+      file,
+      (name) => name.includes('order') || name.includes('sulam')
+    );
+    if (errorResponse || !rows) return errorResponse!;
 
-    const rows: any[] = XLSX.utils.sheet_to_json(ws, { header: 1 });
-    if (rows.length < 2) {
+    const detected = detectExcelColumns(rows, ORDER_COLUMN_RULES, 'lokasi');
+    if (!detected) {
       return NextResponse.json(
-        { success: false, message: 'Format data Excel tidak valid atau kosong.' },
+        { success: false, message: 'Kolom "Lokasi" tidak ditemukan pada header Excel Order Sulam.' },
         { status: 400 }
       );
     }
@@ -147,64 +164,33 @@ export async function POST(request: NextRequest) {
       select: { spekBBSulamBtg: true, cd: true, fuso: true },
     });
     const spekMap = buildSpekCapMap(speks);
+    const { headerRowIdx, colMap } = detected;
 
-    // Deteksi header baris (mendukung template baru tanpa Real Rit/Manual serta kolom opsional Rit CD & Rit Fuso)
-    let headerRowIdx = 0;
-    let cLokasi = -1;
-    let cWilayah = -1;
-    let cTglOrder = -1;
-    let cJumlah = -1;
-    let cRit = -1;
-    let cRealRit = -1;
-    let cRitCD = -1;
-    let cRitFuso = -1;
-    let cSpek = -1;
-    let cKetProses = -1;
-    let cKetMati = -1;
-    let cKetRitase = -1;
-
-    for (let r = 0; r < Math.min(rows.length, 10); r++) {
-      const row = rows[r];
-      if (!Array.isArray(row)) continue;
-      for (let c = 0; c < row.length; c++) {
-        const str = String(row[c] || '').toLowerCase().trim();
-        if (str === 'lokasi' || str === 'petak') { cLokasi = c; headerRowIdx = r; }
-        else if (str === 'wilayah' || str === 'wil') cWilayah = c;
-        else if (str.includes('order') && (str.includes('tgl') || str.includes('tanggal') || str.includes('date'))) cTglOrder = c;
-        else if (str === 'tanggal' || str === 'tgl' || str === 'tanggal order') { if (cTglOrder === -1) cTglOrder = c; }
-        else if (str.includes('jumlah') || str === 'jml' || str.includes('batang') || str.includes('btg')) cJumlah = c;
-        else if (str === 'rit cd' || str === 'rit_cd' || str === 'cd') cRitCD = c;
-        else if (str === 'rit fuso' || str === 'rit_fuso' || str === 'fuso') cRitFuso = c;
-        else if (str === 'real rit' || str === 'real_rit' || str === 'permintaan real rit' || str === 'permintaanrealrit') cRealRit = c;
-        else if (str === 'rit' || str.includes('permintaan rit')) { if (cRit === -1) cRit = c; }
-        else if (str.includes('spek') || str.includes('bibit')) cSpek = c;
-        else if (str.includes('ket') && str.includes('proses')) cKetProses = c;
-        else if (str.includes('ket') && str.includes('mati')) cKetMati = c;
-        else if (str.includes('ket') && str.includes('ritase')) cKetRitase = c;
-        else if (str === 'keterangan' || str === 'ket') { if (cKetProses === -1) cKetProses = c; }
-      }
-      if (cLokasi !== -1) break;
-    }
-
-    if (cLokasi === -1) cLokasi = 0;
+    const getCell = (row: any[], key: OrderColKey) => {
+      const idx = colMap[key];
+      return idx !== undefined ? row[idx] : undefined;
+    };
 
     const records: any[] = [];
     for (let r = headerRowIdx + 1; r < rows.length; r++) {
       const row = rows[r];
-      if (!row || !row[cLokasi]) continue;
-      const lok = String(row[cLokasi]).trim().toUpperCase();
-      if (!lok || lok === 'TOTAL' || lok.startsWith('TOTAL')) continue;
+      if (!Array.isArray(row)) continue;
+      const rawLok = cleanExcelText(getCell(row, 'lokasi'));
+      if (!rawLok) continue;
+      const lok = rawLok.toUpperCase();
+      if (isSkippableExcelKey(lok)) continue;
 
-      const wil = cWilayah !== -1 && row[cWilayah] ? String(row[cWilayah]).trim().toUpperCase() : null;
-      const tgl = cTglOrder !== -1 ? parseExcelDate(row[cTglOrder]) : null;
-      const spek = cSpek !== -1 && row[cSpek] ? String(row[cSpek]).trim() : null;
-      const ritCD = cRitCD !== -1 ? cleanNum(row[cRitCD]) : 0;
-      const ritFuso = cRitFuso !== -1 ? cleanNum(row[cRitFuso]) : 0;
-      const rawRit = cRit !== -1 ? cleanNum(row[cRit]) : 0;
+      const rawWil = cleanExcelText(getCell(row, 'wilayah'));
+      const wil = rawWil ? rawWil.toUpperCase() : null;
+      const tgl = parseExcelDateUTC(getCell(row, 'tanggalOrder'));
+      const spek = cleanExcelText(getCell(row, 'spek'));
+      const ritCD = Math.max(0, parseExcelNumber(getCell(row, 'ritCD')) ?? 0);
+      const ritFuso = Math.max(0, parseExcelNumber(getCell(row, 'ritFuso')) ?? 0);
+      const rawRit = Math.max(0, parseExcelNumber(getCell(row, 'rit')) ?? 0);
       const rit = ritCD > 0 || ritFuso > 0 ? ritCD + ritFuso : rawRit;
-      const realRit = cRealRit !== -1 ? cleanNum(row[cRealRit]) : 0;
+      const realRit = Math.max(0, parseExcelNumber(getCell(row, 'realRit')) ?? 0);
 
-      const rawJml = cJumlah !== -1 ? Math.round(cleanNum(row[cJumlah])) : 0;
+      const rawJml = Math.max(0, Math.round(parseExcelNumber(getCell(row, 'jumlah')) ?? 0));
       const { cd: stdRitCD, fuso: stdRitFuso } = findSpekCapacity(spekMap, spek);
       let jml = rawJml;
       if (ritCD > 0 || ritFuso > 0) {
@@ -213,9 +199,9 @@ export async function POST(request: NextRequest) {
         jml = Math.round(rit * stdRitCD);
       }
 
-      const ketProses = cKetProses !== -1 && row[cKetProses] ? String(row[cKetProses]).trim() : null;
-      const ketMati = cKetMati !== -1 && row[cKetMati] ? String(row[cKetMati]).trim() : null;
-      const ketRitase = cKetRitase !== -1 && row[cKetRitase] ? String(row[cKetRitase]).trim() : null;
+      const ketProses = cleanExcelText(getCell(row, 'ketProses'));
+      const ketMati = cleanExcelText(getCell(row, 'ketMati'));
+      const ketRitase = cleanExcelText(getCell(row, 'ketRitase'));
 
       records.push({
         lokasi: lok,
@@ -238,16 +224,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (mode === 'full_replace') {
-      await prisma.masterDataOrderSulam.deleteMany({});
-      for (let i = 0; i < records.length; i += 200) {
-        await prisma.masterDataOrderSulam.createMany({ data: records.slice(i, i + 200) });
-      }
-    } else {
-      for (const rec of records) {
-        await prisma.masterDataOrderSulam.create({ data: rec });
-      }
-    }
+    await prisma.$transaction(
+      async (tx) => {
+        if (mode === 'full_replace') {
+          await tx.masterDataOrderSulam.deleteMany({});
+        }
+        for (let i = 0; i < records.length; i += 200) {
+          await tx.masterDataOrderSulam.createMany({ data: records.slice(i, i + 200) });
+        }
+      },
+      { timeout: 60000 }
+    );
 
     await syncListSulamTable();
 

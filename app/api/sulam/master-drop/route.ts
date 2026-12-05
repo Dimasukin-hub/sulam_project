@@ -1,31 +1,45 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractRecordId, verifySulamMasterDelete } from '@/lib/sulamFormSync';
 import { prisma } from '@/lib/prisma';
-import * as XLSX from 'xlsx';
 import { syncListSulamTable } from '@/lib/listSulamCalculator';
+import { buildSpekCapMap, findSpekCapacity } from '@/lib/sulamClassOptions';
+import {
+  cleanExcelText,
+  compareUtcCalendarDates,
+  detectExcelColumns,
+  ExcelColumnRule,
+  isSkippableExcelKey,
+  parseExcelDateUTC,
+  parseExcelNumber,
+  parseUploadMode,
+  readExcelSheetRows,
+  verifySulamMasterWrite,
+} from '@/lib/sulamUploadHelper';
 
 export const dynamic = 'force-dynamic';
 
-function cleanNum(val: any): number {
-  if (val === null || val === undefined) return 0;
-  if (typeof val === 'number') return isNaN(val) ? 0 : val;
-  const s = String(val).trim().replace(/,/g, '');
-  const n = Number(s);
-  return isNaN(n) ? 0 : n;
-}
+type DropColKey =
+  | 'lokasi'
+  | 'hasilHa'
+  | 'hasilBtg'
+  | 'tanggal'
+  | 'bibitOrdered'
+  | 'stdRit'
+  | 'jumlahRit'
+  | 'jenisUnit'
+  | 'tanggalOrder';
 
-function parseExcelDate(val: any): Date | null {
-  if (!val) return null;
-  if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
-  const num = Number(val);
-  if (!isNaN(num) && num > 20000 && num < 70000) {
-    const utcDays = num - 25569;
-    const d = new Date(Math.round(utcDays * 86400 * 1000));
-    return isNaN(d.getTime()) ? null : d;
-  }
-  const d = new Date(val);
-  return isNaN(d.getTime()) ? null : d;
-}
+const DROP_COLUMN_RULES: ExcelColumnRule<DropColKey>[] = [
+  { key: 'lokasi', exactAliases: ['lokasi', 'petak', 'kode lokasi', 'kode petak'], includesAliases: ['lokasi', 'petak'] },
+  { key: 'hasilHa', exactAliases: ['hasil ha', 'hasil_ha', 'luas', 'ha'], includesAliases: ['hasil ha', 'luas'] },
+  { key: 'hasilBtg', exactAliases: ['hasil btg', 'hasil_btg', 'hasil batang', 'btg', 'batang'], includesAliases: ['btg', 'batang'] },
+  { key: 'tanggal', exactAliases: ['tanggal', 'tgl', 'tanggal drop', 'tgl drop', 'date'], includesAliases: ['tgl drop', 'tanggal drop'], excludes: ['order'] },
+  { key: 'tanggalOrder', exactAliases: ['tanggal order', 'tgl order'], includesAliases: ['tanggal order', 'tgl order'] },
+  { key: 'bibitOrdered', exactAliases: ['bibit ordered', 'bibit_ordered', 'spek bibit', 'bibit'], includesAliases: ['bibit ordered'] },
+  { key: 'stdRit', exactAliases: ['std rit', 'std_rit', 'std rit (cd)', 'std cd'], includesAliases: ['std rit'] },
+  { key: 'jumlahRit', exactAliases: ['jumlah rit', 'jml rit', 'rit'], includesAliases: ['jumlah rit'], excludes: ['std'] },
+  { key: 'jenisUnit', exactAliases: ['jenis unit', 'unit', 'kendaraan'], includesAliases: ['unit', 'kendaraan'] },
+];
 
 // GET: Ambil master data drop bibit sulam (10 kolom dengan kalkulasi otomatis)
 export async function GET(request: NextRequest) {
@@ -173,35 +187,32 @@ export async function GET(request: NextRequest) {
 // POST: Upload Excel Drop Bibit
 export async function POST(request: NextRequest) {
   try {
+    const auth = await verifySulamMasterWrite(request);
+    if (!auth.authorized) {
+      return NextResponse.json(
+        { success: false, message: auth.message || 'Anda tidak memiliki izin mengunggah data.' },
+        { status: auth.status || 403 }
+      );
+    }
+
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
-    const mode = (formData.get('mode') as string) || 'full_replace';
+    const mode = parseUploadMode(formData.get('mode'));
+    if (!mode) {
+      return NextResponse.json({ success: false, message: 'Metode unggah tidak valid.' }, { status: 400 });
+    }
 
-    if (!file) {
+    const { rows, errorResponse } = await readExcelSheetRows(file, (name) => name.includes('drop'));
+    if (errorResponse || !rows) return errorResponse!;
+
+    const detected = detectExcelColumns(rows, DROP_COLUMN_RULES, 'lokasi');
+    if (!detected) {
       return NextResponse.json(
-        { success: false, message: 'Berkas Excel wajib diunggah!' },
+        { success: false, message: 'Kolom "Lokasi" tidak ditemukan pada header Excel Drop Bibit.' },
         { status: 400 }
       );
     }
-
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const wb = XLSX.read(buffer, { type: 'buffer' });
-    const sheetName = wb.SheetNames.find((s) => s.toLowerCase().includes('drop')) || wb.SheetNames[0];
-    const ws = wb.Sheets[sheetName];
-    if (!ws || !ws['!ref']) {
-      return NextResponse.json(
-        { success: false, message: 'Lembar kerja Excel kosong!' },
-        { status: 400 }
-      );
-    }
-
-    const rows: any[] = XLSX.utils.sheet_to_json(ws, { header: 1 });
-    if (rows.length < 2) {
-      return NextResponse.json(
-        { success: false, message: 'Format data Excel tidak valid atau kosong.' },
-        { status: 400 }
-      );
-    }
+    const { headerRowIdx, colMap } = detected;
 
     // Ambil referensi order & spek bibit untuk perhitungan otomatis
     const [orders, speks] = await Promise.all([
@@ -209,7 +220,9 @@ export async function POST(request: NextRequest) {
         select: { lokasi: true, spekBibit: true, tanggalOrder: true },
         orderBy: [{ tanggalOrder: 'desc' }, { id: 'desc' }],
       }),
-      prisma.masterSpekBibitSulam.findMany({}),
+      prisma.masterSpekBibitSulam.findMany({
+        select: { spekBBSulamBtg: true, cd: true, fuso: true },
+      }),
     ]);
 
     const orderMap = new Map<string, { spekBibit: string | null; tanggalOrder: Date | null }>();
@@ -219,71 +232,61 @@ export async function POST(request: NextRequest) {
         orderMap.set(lok, { spekBibit: ord.spekBibit, tanggalOrder: ord.tanggalOrder });
       }
     }
+    const spekCapMap = buildSpekCapMap(speks);
 
-    const spekMap = new Map<string, number>();
-    for (const sp of speks) {
-      spekMap.set(sp.spekBBSulamBtg.trim().toLowerCase(), sp.cd);
-    }
-
-    let headerRowIdx = 0;
-    let cLokasi = -1, cHa = -1, cBtg = -1, cTanggal = -1, cUnit = -1;
-
-    for (let r = 0; r < Math.min(rows.length, 10); r++) {
-      const row = rows[r];
-      if (!Array.isArray(row)) continue;
-      for (let c = 0; c < row.length; c++) {
-        const str = String(row[c] || '').toLowerCase().trim();
-        if (str === 'lokasi' || str === 'petak') { cLokasi = c; headerRowIdx = r; }
-        else if (str.includes('ha') || str.includes('luas')) cHa = c;
-        else if (str.includes('btg') || str.includes('batang')) cBtg = c;
-        else if (str.includes('tgl') || str.includes('tanggal') || str.includes('date')) cTanggal = c;
-        else if (str.includes('unit') || str.includes('kendaraan')) cUnit = c;
-      }
-      if (cLokasi !== -1) break;
-    }
-
-    if (cLokasi === -1) cLokasi = 0;
+    const getCell = (row: any[], key: DropColKey) => {
+      const idx = colMap[key];
+      return idx !== undefined ? row[idx] : undefined;
+    };
 
     const records: any[] = [];
     for (let r = headerRowIdx + 1; r < rows.length; r++) {
       const row = rows[r];
-      if (!row || !row[cLokasi]) continue;
-      const lok = String(row[cLokasi]).trim().toUpperCase();
-      if (!lok || lok === 'TOTAL' || lok.startsWith('TOTAL')) continue;
+      if (!Array.isArray(row)) continue;
+      const rawLok = cleanExcelText(getCell(row, 'lokasi'));
+      if (!rawLok) continue;
+      const lok = rawLok.toUpperCase();
+      if (isSkippableExcelKey(lok)) continue;
 
-      const hasilHa = cHa !== -1 && row[cHa] ? parseFloat(row[cHa]) || null : null;
-      const hasilBtg = cBtg !== -1 ? Math.round(cleanNum(row[cBtg])) : 0;
-      const tglDrop = cTanggal !== -1 ? parseExcelDate(row[cTanggal]) : new Date();
-      const jenisUnit = cUnit !== -1 && row[cUnit] ? String(row[cUnit]).trim() : 'CD';
+      const parsedHa = parseExcelNumber(getCell(row, 'hasilHa'));
+      const hasilHa = parsedHa !== null && parsedHa > 0 ? parsedHa : null;
+      const hasilBtg = Math.max(0, Math.round(parseExcelNumber(getCell(row, 'hasilBtg')) ?? 0));
+      const tglDrop = parseExcelDateUTC(getCell(row, 'tanggal'));
+      const jenisUnit = cleanExcelText(getCell(row, 'jenisUnit')) || 'CD';
 
-      // 5. Bibit Ordered
+      // 5. Bibit Ordered (prioritas dari order terdaftar, fallback nilai dari kolom file)
       const matchedOrder = orderMap.get(lok);
-      const bibitOrdered = matchedOrder?.spekBibit || null;
+      const bibitOrdered = matchedOrder?.spekBibit || cleanExcelText(getCell(row, 'bibitOrdered')) || null;
 
-      // 6. Std Rit
+      // 6. Std Rit (CD dari Master Spek dengan normalisasi label, fallback kolom file)
       let stdRit: number | null = null;
       if (bibitOrdered) {
-        const found = spekMap.get(bibitOrdered.trim().toLowerCase());
-        if (found !== undefined && found !== null) stdRit = found;
+        const cap = findSpekCapacity(spekCapMap, bibitOrdered);
+        if (cap.cd > 0) stdRit = cap.cd;
+      }
+      if (stdRit === null) {
+        const uploadedStd = parseExcelNumber(getCell(row, 'stdRit'));
+        if (uploadedStd !== null && uploadedStd > 0) stdRit = Math.round(uploadedStd);
       }
 
-      // 7. Jumlah Rit: ROUND((Hasil Ha * 73423) / Std Rit, 0)
+      // 7. Jumlah Rit: ROUND((Hasil Ha * 73423) / Std Rit, 0), fallback nilai kolom jika > 0
       let jumlahRit: number | null = null;
       if (hasilHa && hasilHa > 0 && stdRit && stdRit > 0) {
         jumlahRit = Math.round((hasilHa * 73423) / stdRit);
+      } else {
+        const uploadedRit = parseExcelNumber(getCell(row, 'jumlahRit'));
+        if (uploadedRit !== null && uploadedRit >= 0) {
+          jumlahRit = Math.round(uploadedRit);
+        }
       }
 
       // 9. Tanggal Order
-      const tanggalOrder = matchedOrder?.tanggalOrder || null;
+      const tanggalOrder = matchedOrder?.tanggalOrder || parseExcelDateUTC(getCell(row, 'tanggalOrder'));
 
-      // 10. Status Drop
+      // 10. Status Drop: perbandingan hari kalender Tanggal Drop vs Tanggal Order
       let statusDrop = '-';
-      if (tanggalOrder && tglDrop) {
-        if (tglDrop.getTime() > tanggalOrder.getTime()) {
-          statusDrop = 'V';
-        } else {
-          statusDrop = '-';
-        }
+      if (tanggalOrder && tglDrop && compareUtcCalendarDates(tglDrop, tanggalOrder) > 0) {
+        statusDrop = 'V';
       }
 
       records.push({
@@ -307,16 +310,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (mode === 'full_replace') {
-      await prisma.masterDataDropBibitSulam.deleteMany({});
-      for (let i = 0; i < records.length; i += 200) {
-        await prisma.masterDataDropBibitSulam.createMany({ data: records.slice(i, i + 200) });
-      }
-    } else {
-      for (const rec of records) {
-        await prisma.masterDataDropBibitSulam.create({ data: rec });
-      }
-    }
+    await prisma.$transaction(
+      async (tx) => {
+        if (mode === 'full_replace') {
+          await tx.masterDataDropBibitSulam.deleteMany({});
+        }
+        for (let i = 0; i < records.length; i += 200) {
+          await tx.masterDataDropBibitSulam.createMany({ data: records.slice(i, i + 200) });
+        }
+      },
+      { timeout: 60000 }
+    );
 
     await syncListSulamTable();
 

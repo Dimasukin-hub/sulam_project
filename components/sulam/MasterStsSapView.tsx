@@ -108,6 +108,14 @@ export default function MasterStsSapView() {
     };
   }, [page, search]);
 
+  const closeUploadModal = () => {
+    if (isUploading) return;
+    setIsUploadOpen(false);
+    setUploadFile(null);
+    setUploadMessage(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
   const handleUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!uploadFile) return;
@@ -123,14 +131,20 @@ export default function MasterStsSapView() {
         method: 'POST',
         body: formData,
       });
-      const json = await res.json();
+      const rawText = await res.text();
+      let json: any = {};
+      try {
+        json = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        json = {};
+      }
 
-      if (json.success) {
+      if (res.ok && json.success) {
         setUploadMessage({ type: 'success', text: json.message || 'Berhasil mengunggah data.' });
         setUploadFile(null);
         if (fileInputRef.current) fileInputRef.current.value = '';
-        setPage(1);
-        fetchData(true);
+        if (page !== 1) setPage(1);
+        else fetchData(true);
         window.dispatchEvent(new Event('sulam_updated'));
         window.dispatchEvent(new Event('master_data_updated'));
         setTimeout(() => {
@@ -138,7 +152,7 @@ export default function MasterStsSapView() {
           setUploadMessage(null);
         }, 1500);
       } else {
-        setUploadMessage({ type: 'error', text: json.message || 'Gagal mengunggah data.' });
+        setUploadMessage({ type: 'error', text: json.message || `Gagal mengunggah data (${res.status}).` });
       }
     } catch (err: any) {
       setUploadMessage({ type: 'error', text: err.message || 'Terjadi kesalahan sistem.' });
@@ -374,8 +388,9 @@ export default function MasterStsSapView() {
               </h3>
               <button
                 type="button"
-                onClick={() => setIsUploadOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+                onClick={closeUploadModal}
+                disabled={isUploading}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer disabled:opacity-40"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -449,9 +464,9 @@ export default function MasterStsSapView() {
               <div className="pt-2 flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setIsUploadOpen(false)}
+                  onClick={closeUploadModal}
                   disabled={isUploading}
-                  className="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 font-semibold cursor-pointer disabled:opacity-40"
                 >
                   Batal
                 </button>
