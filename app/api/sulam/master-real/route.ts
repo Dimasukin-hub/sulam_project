@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractRecordId, verifySulamMasterDelete } from '@/lib/sulamFormSync';
 import { prisma } from '@/lib/prisma';
-import { syncListSulamTable } from '@/lib/listSulamCalculator';
-import { buildSpekCapMap, findSpekCapacity } from '@/lib/sulamClassOptions';
+import { buildSpekCapMap } from '@/lib/sulamClassOptions';
+import {
+  buildLatestOrderLookupMap,
+  deriveMasterRealFields,
+  syncAllSulamData,
+} from '@/lib/sulamMasterSync';
 import {
   cleanExcelText,
   detectExcelColumns,
@@ -71,7 +75,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const [total, rawData, listSulam, allSpek] = await Promise.all([
+    const [total, rawData, orders, listSulam, allSpek] = await Promise.all([
       prisma.masterDataRealSulam.count({ where }),
       prisma.masterDataRealSulam.findMany({
         where,
@@ -79,53 +83,40 @@ export async function GET(request: NextRequest) {
         skip,
         take: limit,
       }),
+      prisma.masterDataOrderSulam.findMany({
+        select: { lokasi: true, wilayah: true, spekBibit: true, tanggalOrder: true },
+        orderBy: [{ tanggalOrder: 'desc' }, { id: 'desc' }],
+      }),
       prisma.listSulam.findMany({
         select: { lokasi: true, spekBibit: true },
       }),
-      prisma.masterSpekBibitSulam.findMany({}),
+      prisma.masterSpekBibitSulam.findMany({
+        select: { spekBBSulamBtg: true, cd: true, fuso: true },
+      }),
     ]);
 
-    // Map List Sulam untuk lookup Bibit Ordered
+    const orderMap = buildLatestOrderLookupMap(orders);
     const listSulamMap = new Map<string, string>();
     for (const l of listSulam) {
       if (l.spekBibit) listSulamMap.set(l.lokasi.trim().toUpperCase(), l.spekBibit.trim());
     }
+    const spekCapMap = buildSpekCapMap(allSpek);
 
-    // Map Spek BB untuk lookup Std Rit CD
-    const spekMap = new Map<string, number>();
-    for (const s of allSpek) {
-      spekMap.set(s.spekBBSulamBtg.toLowerCase().trim(), s.cd);
-    }
-
-    // Transform data sesuai aturan 5, 6, 7
     const transformed = rawData.map((d) => {
       const cleanLok = d.lokasi.trim().toUpperCase();
-
-      // Aturan 5: Bibit Ordered
-      // Sistem mengambil data Spek BB secara otomatis berdasarkan lokasi dari List Sulam
-      let bibitOrdered = d.bibitOrdered;
-      if (!bibitOrdered || bibitOrdered === '-' || bibitOrdered === '0') {
-        bibitOrdered = listSulamMap.get(cleanLok) || '-';
-      }
-
-      // Aturan 6: Std Rit (Nilai CD dari Spek BB)
-      let stdRit = d.stdRit;
-      if (!stdRit || stdRit === 0) {
-        if (bibitOrdered && bibitOrdered !== '-') {
-          stdRit = spekMap.get(bibitOrdered.toLowerCase().trim()) || null;
-        }
-      }
-
-      // Aturan 7: Rit Planted
-      // Math.ceil(Hasil Btg / Std Rit)
-      let ritPlanted = d.ritPlanted;
-      if (ritPlanted === null || ritPlanted === undefined) {
-        if (stdRit && stdRit > 0 && d.hasilBtg > 0) {
-          ritPlanted = Math.ceil(d.hasilBtg / stdRit);
-        } else {
-          ritPlanted = null;
-        }
-      }
+      const matchedOrder = orderMap.get(cleanLok);
+      const derived = deriveMasterRealFields(
+        {
+          hasilHa: d.hasilHa,
+          hasilBtg: d.hasilBtg,
+          bibitOrdered: d.bibitOrdered,
+          stdRit: d.stdRit,
+          ritPlanted: d.ritPlanted,
+        },
+        matchedOrder?.spekBibit,
+        listSulamMap.get(cleanLok),
+        spekCapMap
+      );
 
       return {
         id: d.id,
@@ -133,9 +124,9 @@ export async function GET(request: NextRequest) {
         hasilHa: d.hasilHa,
         hasilBtg: d.hasilBtg,
         tanggal: d.tanggal,
-        bibitOrdered: bibitOrdered || '-',
-        stdRit: stdRit !== null && stdRit !== undefined ? stdRit : '-',
-        ritPlanted: ritPlanted !== null && ritPlanted !== undefined ? ritPlanted : '-',
+        bibitOrdered: derived.bibitOrdered || '-',
+        stdRit: derived.stdRit !== null ? derived.stdRit : '-',
+        ritPlanted: derived.ritPlanted !== null ? derived.ritPlanted : '-',
         sulamManual: d.sulamManual ?? 0,
       };
     });
@@ -208,13 +199,7 @@ export async function POST(request: NextRequest) {
     for (const l of listSulam) {
       if (l.spekBibit) listSulamMap.set(l.lokasi.trim().toUpperCase(), l.spekBibit.trim());
     }
-    const orderSpekMap = new Map<string, string>();
-    for (const o of orders) {
-      const lokKey = o.lokasi.trim().toUpperCase();
-      if (!orderSpekMap.has(lokKey) && o.spekBibit) {
-        orderSpekMap.set(lokKey, o.spekBibit.trim());
-      }
-    }
+    const orderMap = buildLatestOrderLookupMap(orders);
     const spekCapMap = buildSpekCapMap(allSpek);
 
     const getCell = (row: any[], key: RealColKey) => {
@@ -235,40 +220,33 @@ export async function POST(request: NextRequest) {
       const hasilHa = parsedHa !== null && parsedHa > 0 ? parsedHa : null;
       const hasilBtg = Math.max(0, Math.round(parseExcelNumber(getCell(row, 'hasilBtg')) ?? 0));
       const tgl = parseExcelDateUTC(getCell(row, 'tanggal'));
-
-      // Aturan 5: Bibit Ordered (file -> ListSulam -> MasterOrder terbaru)
-      let bibitOrdered = cleanExcelText(getCell(row, 'bibitOrdered'));
-      if (bibitOrdered === '0') bibitOrdered = null;
-      if (!bibitOrdered) {
-        bibitOrdered = listSulamMap.get(lok) || orderSpekMap.get(lok) || null;
-      }
-
-      // Aturan 6: Std Rit (CD dari Spek BB dengan normalisasi)
+      const uploadedBibit = cleanExcelText(getCell(row, 'bibitOrdered'));
       const uploadedStd = parseExcelNumber(getCell(row, 'stdRit'));
-      let stdRit: number | null = uploadedStd !== null && uploadedStd > 0 ? Math.round(uploadedStd) : null;
-      if (!stdRit && bibitOrdered) {
-        const cap = findSpekCapacity(spekCapMap, bibitOrdered);
-        if (cap.cd > 0) stdRit = cap.cd;
-      }
-
-      // Aturan 7: Rit Planted
       const uploadedPlanted = parseExcelNumber(getCell(row, 'ritPlanted'));
-      let ritPlanted: number | null =
-        uploadedPlanted !== null && uploadedPlanted > 0 ? Math.round(uploadedPlanted) : null;
-      if (!ritPlanted && stdRit && stdRit > 0 && hasilBtg > 0) {
-        ritPlanted = Math.ceil(hasilBtg / stdRit);
-      }
-
       const sulamManual = Math.max(0, parseExcelNumber(getCell(row, 'sulamManual')) ?? 0);
+
+      const matchedOrder = orderMap.get(lok);
+      const derived = deriveMasterRealFields(
+        {
+          hasilHa,
+          hasilBtg,
+          bibitOrdered: uploadedBibit,
+          stdRit: uploadedStd !== null && uploadedStd > 0 ? Math.round(uploadedStd) : null,
+          explicitRitPlanted: uploadedPlanted !== null && uploadedPlanted > 0 ? Math.round(uploadedPlanted) : null,
+        },
+        matchedOrder?.spekBibit,
+        listSulamMap.get(lok),
+        spekCapMap
+      );
 
       records.push({
         lokasi: lok,
         hasilHa,
         hasilBtg,
         tanggal: tgl,
-        bibitOrdered,
-        stdRit,
-        ritPlanted,
+        bibitOrdered: derived.bibitOrdered,
+        stdRit: derived.stdRit,
+        ritPlanted: derived.ritPlanted,
         sulamManual,
       });
     }
@@ -292,7 +270,7 @@ export async function POST(request: NextRequest) {
       { timeout: 60000 }
     );
 
-    await syncListSulamTable();
+    await syncAllSulamData();
 
     return NextResponse.json({
       success: true,
@@ -328,7 +306,7 @@ export async function DELETE(request: NextRequest) {
     }
 
     await prisma.masterDataRealSulam.delete({ where: { id } });
-    await syncListSulamTable();
+    await syncAllSulamData();
 
     return NextResponse.json({ success: true, message: 'Data master real sulam berhasil dihapus.' });
   } catch (error: any) {

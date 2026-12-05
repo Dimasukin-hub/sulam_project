@@ -1,44 +1,151 @@
 import { NextRequest, NextResponse } from 'next/server';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import { computeListSulamRows } from '@/lib/listSulamCalculator';
 
 export const dynamic = 'force-dynamic';
+
+interface HeaderStyleSpec {
+  fillArgb: string;
+  fontArgb: string;
+}
+
+const SLATE_HEADER: HeaderStyleSpec = { fillArgb: 'FFF1F5F9', fontArgb: 'FF334155' };
+const BLUE_HEADER: HeaderStyleSpec = { fillArgb: 'FFDBEAFE', fontArgb: 'FF1E3A8A' };
+const AMBER_HEADER: HeaderStyleSpec = { fillArgb: 'FFFEF3C7', fontArgb: 'FF78350F' };
+const EMERALD_HEADER: HeaderStyleSpec = { fillArgb: 'FFD1FAE5', fontArgb: 'FF064E3B' };
+
+const HEADER_BORDER: Partial<ExcelJS.Borders> = {
+  top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+  bottom: { style: 'medium', color: { argb: 'FF94A3B8' } },
+  left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+  right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+};
+
+const DATA_BORDER: Partial<ExcelJS.Borders> = {
+  top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+  bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+  left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+  right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+};
+
+const COLUMNS: Array<{ header: string; width: number; style: HeaderStyleSpec }> = [
+  { header: 'NO.', width: 7, style: SLATE_HEADER },
+  { header: 'WIL', width: 9, style: SLATE_HEADER },
+  { header: 'LOKASI', width: 11, style: SLATE_HEADER },
+  { header: 'STS SAAT INI', width: 14, style: SLATE_HEADER },
+  { header: 'JENIS BIBIT', width: 12, style: SLATE_HEADER },
+  { header: 'KELAS BIBIT', width: 12, style: SLATE_HEADER },
+  { header: 'TGL RAWAT', width: 13, style: SLATE_HEADER },
+  { header: 'TGL F MAX', width: 13, style: SLATE_HEADER },
+  { header: 'TGL ORDER', width: 13, style: SLATE_HEADER },
+  { header: 'UMUR FORCING', width: 14, style: SLATE_HEADER },
+  { header: 'SPEK BIBIT', width: 22, style: SLATE_HEADER },
+  { header: 'PERMINTAAN JUMLAH', width: 16, style: BLUE_HEADER },
+  { header: 'PERMINTAAN RIT', width: 15, style: BLUE_HEADER },
+  { header: 'DROP REAL', width: 12, style: AMBER_HEADER },
+  { header: 'DROP DEV', width: 12, style: AMBER_HEADER },
+  { header: '%DROP', width: 11, style: AMBER_HEADER },
+  { header: 'SULAM REAL', width: 13, style: EMERALD_HEADER },
+  { header: 'SULAM SALDO', width: 13, style: EMERALD_HEADER },
+  { header: '%SULAM', width: 11, style: EMERALD_HEADER },
+  { header: 'LAST SULAM', width: 14, style: EMERALD_HEADER },
+  { header: 'KET PROSES', width: 15, style: SLATE_HEADER },
+  { header: 'KET MATI', width: 18, style: SLATE_HEADER },
+  { header: 'KET RITASE', width: 18, style: SLATE_HEADER },
+];
 
 export async function GET(_request: NextRequest) {
   try {
     const { allCalculatedRows } = await computeListSulamRows();
 
-    const exportRows = allCalculatedRows.map((row, idx) => ({
-      'No.': idx + 1,
-      'Wilayah': row.wilayah,
-      'Lokasi': row.lokasi,
-      'Sts Saat Ini': row.stsSaatIni,
-      'Jenis Bibit': row.jenisBibit,
-      'Kelas Bibit': row.kelasBibit,
-      'Tanggal Rawat': row.tglRawat,
-      'Tanggal F Max': row.tglFMax,
-      'Tanggal Order': row.tglOrder,
-      'Umur Forcing (Bulan)': row.umurForcingNum !== null ? row.umurForcingNum : '',
-      'Spek Bibit': row.spekBibit,
-      'Permintaan Jumlah': row.permintaanJumlah,
-      'Permintaan Rit': row.permintaanRit,
-      'Drop Real': row.dropReal,
-      'Drop Dev': row.dropDev,
-      'Drop %Drop': row.dropPct !== null ? `${row.dropPct}%` : '',
-      'Sulam Real': row.sulamReal,
-      'Sulam Saldo': row.sulamSaldo,
-      'Sulam %Sulam': row.sulamPct !== '-' ? `${row.sulamPct}%` : '-',
-      'Sulam Last Sulam': row.sulamLastDate,
-      'Keterangan Proses': row.keteranganProses,
-      'Keterangan Mati': row.keteranganMati,
-      'Keterangan Ritase': row.keteranganRitase,
-    }));
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'PT GGP - PG1 Monitoring System';
+    workbook.created = new Date();
 
-    const ws = XLSX.utils.json_to_sheet(exportRows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'List Sulam');
+    const worksheet = workbook.addWorksheet('List Sulam', {
+      views: [{ showGridLines: true }],
+    });
 
-    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    COLUMNS.forEach((col, idx) => {
+      worksheet.getColumn(idx + 1).width = col.width;
+    });
+
+    // Header 1 baris tanpa merge agar seluruh kolom langsung bisa difilter di Excel
+    const headerRow = worksheet.getRow(1);
+    headerRow.height = 28;
+    COLUMNS.forEach((col, idx) => {
+      const cell = headerRow.getCell(idx + 1);
+      cell.value = col.header;
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: col.style.fillArgb },
+      };
+      cell.font = { bold: true, color: { argb: col.style.fontArgb }, size: 10 };
+      cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+      cell.border = HEADER_BORDER;
+    });
+
+    allCalculatedRows.forEach((row, idx) => {
+      const umurDisplay =
+        row.umurForcing !== '' && row.umurForcing !== '-' ? `${row.umurForcing} bln` : '';
+      const excelRow = worksheet.addRow([
+        idx + 1,
+        row.wilayah || '',
+        row.lokasi,
+        row.stsSaatIni || '',
+        row.jenisBibit || '',
+        row.kelasBibit || '',
+        row.tglRawat || '',
+        row.tglFMax || '',
+        row.tglOrder || '',
+        umurDisplay,
+        row.spekBibit || '-',
+        row.permintaanJumlah ?? 0,
+        row.permintaanRit ?? 0,
+        row.dropReal ?? 0,
+        row.dropDev ?? 0,
+        row.dropPct !== null && row.dropPct !== undefined ? `${row.dropPct}%` : '',
+        row.sulamReal ?? 0,
+        row.sulamSaldo ?? 0,
+        row.sulamPct !== '-' ? `${row.sulamPct}%` : '-',
+        row.sulamLastDate || '-',
+        row.keteranganProses || '-',
+        row.keteranganMati || '-',
+        row.keteranganRitase || '-',
+      ]);
+
+      excelRow.height = 20;
+      const isAlt = idx % 2 === 1;
+      for (let c = 1; c <= COLUMNS.length; c++) {
+        const cell = excelRow.getCell(c);
+        cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        cell.border = DATA_BORDER;
+        cell.font = {
+          size: 9.5,
+          bold: c === 3 || c === 12 || c === 14 || c === 17,
+          color: { argb: 'FF1E293B' },
+        };
+        if (isAlt) {
+          cell.fill = {
+            type: 'pattern',
+            pattern: 'solid',
+            fgColor: { argb: 'FFF8FAFC' },
+          };
+        }
+        if (c === 12) {
+          cell.numFmt = '#,##0';
+        }
+      }
+    });
+
+    const lastRow = Math.max(1, allCalculatedRows.length + 1);
+    worksheet.autoFilter = {
+      from: { row: 1, column: 1 },
+      to: { row: lastRow, column: COLUMNS.length },
+    };
+
+    const buf = await workbook.xlsx.writeBuffer();
 
     return new NextResponse(buf, {
       status: 200,

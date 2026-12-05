@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { formatSulamClassLabel } from '@/lib/sulamClassOptions';
-import { computeListSulamRows, syncListSulamTable } from '@/lib/listSulamCalculator';
+import { formatSulamClassLabel, normalizeSulamWilayah } from '@/lib/sulamClassOptions';
+import { computeListSulamRows } from '@/lib/listSulamCalculator';
+import { syncAllSulamData } from '@/lib/sulamMasterSync';
 import { isAuthorizedForSulamForm } from '@/lib/sulamFormSync';
 
 export const dynamic = 'force-dynamic';
@@ -116,7 +117,7 @@ export async function GET(request: NextRequest) {
     };
 
     const wilayahSummary = WILAYAH_DEFAULT.map((wil) => {
-      const wilRows = filteredByProsesRows.filter((r) => r.wilayah.toUpperCase() === wil);
+      const wilRows = filteredByProsesRows.filter((r) => normalizeSulamWilayah(r.wilayah) === wil);
       const { order, drop, sulam } = aggregateGroupMetrics(wilRows);
       const deviasi = parseFloat((order - drop).toFixed(1));
 
@@ -140,12 +141,38 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    sumTotalOrder = parseFloat(sumTotalOrder.toFixed(1));
-    sumTotalDrop = parseFloat(sumTotalDrop.toFixed(1));
-    sumTotalSulam = parseFloat(sumTotalSulam.toFixed(1));
+    const unmappedWilayahRows = filteredByProsesRows.filter((r) => {
+      const normWil = normalizeSulamWilayah(r.wilayah);
+      return !WILAYAH_DEFAULT.includes(normWil);
+    });
+    const unmappedMetrics = aggregateGroupMetrics(unmappedWilayahRows);
+    if (unmappedMetrics.order > 0 || unmappedMetrics.drop > 0 || unmappedMetrics.sulam > 0) {
+      const pctDrop =
+        unmappedMetrics.order > 0
+          ? parseFloat(((unmappedMetrics.drop / unmappedMetrics.order) * 100).toFixed(1))
+          : 0;
+      const pctSulam =
+        unmappedMetrics.drop > 0
+          ? parseFloat(((unmappedMetrics.sulam / unmappedMetrics.drop) * 100).toFixed(1))
+          : 0;
+      wilayahSummary.push({
+        wilayah: 'Lainnya',
+        order: unmappedMetrics.order,
+        drop: unmappedMetrics.drop,
+        deviasi: parseFloat((unmappedMetrics.order - unmappedMetrics.drop).toFixed(1)),
+        sulam: unmappedMetrics.sulam,
+        pctDrop,
+        pctSulam,
+      });
+    }
+
+    const overallTotals = aggregateGroupMetrics(filteredByProsesRows);
+    sumTotalOrder = overallTotals.order;
+    sumTotalDrop = overallTotals.drop;
+    sumTotalSulam = overallTotals.sulam;
     const totalDeviasi = parseFloat((sumTotalOrder - sumTotalDrop).toFixed(1));
-    const avgPctDrop = parseFloat((sumPctDrop / 7).toFixed(1));
-    const avgPctSulam = parseFloat((sumPctSulam / 7).toFixed(1));
+    const avgPctDrop = parseFloat((sumPctDrop / WILAYAH_DEFAULT.length).toFixed(1));
+    const avgPctSulam = parseFloat((sumPctSulam / WILAYAH_DEFAULT.length).toFixed(1));
 
     const summaryCards = {
       order: sumTotalOrder,
@@ -417,7 +444,7 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    await syncListSulamTable();
+    await syncAllSulamData();
 
     return NextResponse.json({
       success: true,

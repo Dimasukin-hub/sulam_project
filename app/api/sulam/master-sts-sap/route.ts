@@ -8,7 +8,7 @@ import {
   normalizeSapHeader,
   parseSapExcelDate,
 } from '@/lib/stsSapColumns';
-import { syncListSulamTable } from '@/lib/listSulamCalculator';
+import { syncAllSulamData } from '@/lib/sulamMasterSync';
 import {
   isSkippableExcelKey,
   parseUploadMode,
@@ -189,7 +189,7 @@ export async function POST(request: NextRequest) {
     );
 
     const totalCount = await prisma.stsSap.count();
-    await syncListSulamTable();
+    await syncAllSulamData();
 
     return NextResponse.json({
       success: true,
@@ -229,7 +229,7 @@ export async function DELETE(request: NextRequest) {
     }
 
     await prisma.stsSap.delete({ where: { id } });
-    await syncListSulamTable();
+    await syncAllSulamData();
 
     return NextResponse.json({ success: true, message: 'Data master Sts SAP berhasil dihapus.' });
   } catch (error: any) {

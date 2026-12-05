@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractRecordId, verifySulamMasterDelete } from '@/lib/sulamFormSync';
 import { prisma } from '@/lib/prisma';
-import { syncListSulamTable } from '@/lib/listSulamCalculator';
-import { buildSpekCapMap, findSpekCapacity } from '@/lib/sulamClassOptions';
+import { buildSpekCapMap } from '@/lib/sulamClassOptions';
+import {
+  buildLatestOrderLookupMap,
+  deriveMasterDropFields,
+  normalizeExplicitStatusDrop,
+  syncAllSulamData,
+} from '@/lib/sulamMasterSync';
 import {
   cleanExcelText,
-  compareUtcCalendarDates,
   detectExcelColumns,
   ExcelColumnRule,
   isSkippableExcelKey,
@@ -27,7 +31,8 @@ type DropColKey =
   | 'stdRit'
   | 'jumlahRit'
   | 'jenisUnit'
-  | 'tanggalOrder';
+  | 'tanggalOrder'
+  | 'statusDrop';
 
 const DROP_COLUMN_RULES: ExcelColumnRule<DropColKey>[] = [
   { key: 'lokasi', exactAliases: ['lokasi', 'petak', 'kode lokasi', 'kode petak'], includesAliases: ['lokasi', 'petak'] },
@@ -37,8 +42,9 @@ const DROP_COLUMN_RULES: ExcelColumnRule<DropColKey>[] = [
   { key: 'tanggalOrder', exactAliases: ['tanggal order', 'tgl order'], includesAliases: ['tanggal order', 'tgl order'] },
   { key: 'bibitOrdered', exactAliases: ['bibit ordered', 'bibit_ordered', 'spek bibit', 'bibit'], includesAliases: ['bibit ordered'] },
   { key: 'stdRit', exactAliases: ['std rit', 'std_rit', 'std rit (cd)', 'std cd'], includesAliases: ['std rit'] },
-  { key: 'jumlahRit', exactAliases: ['jumlah rit', 'jml rit', 'rit'], includesAliases: ['jumlah rit'], excludes: ['std'] },
+  { key: 'jumlahRit', exactAliases: ['jumlah rit', 'jml rit', 'jml. rit', 'rit'], includesAliases: ['jumlah rit', 'jml rit', 'jml. rit'], excludes: ['std'] },
   { key: 'jenisUnit', exactAliases: ['jenis unit', 'unit', 'kendaraan'], includesAliases: ['unit', 'kendaraan'] },
+  { key: 'statusDrop', exactAliases: ['status drop', 'sts drop', 'sts. drop', 'status_drop'], includesAliases: ['status drop', 'sts drop'] },
 ];
 
 // GET: Ambil master data drop bibit sulam (10 kolom dengan kalkulasi otomatis)
@@ -91,64 +97,26 @@ export async function GET(request: NextRequest) {
       prisma.masterSpekBibitSulam.findMany({}),
     ]);
 
-    // Map order per lokasi (ambil data pertama yang cocok)
-    const orderMap = new Map<string, { spekBibit: string | null; tanggalOrder: Date | null }>();
-    for (const ord of orders) {
-      const lok = ord.lokasi.trim().toUpperCase();
-      if (!orderMap.has(lok)) {
-        orderMap.set(lok, { spekBibit: ord.spekBibit, tanggalOrder: ord.tanggalOrder });
-      }
-    }
-
-    // Map spek bibit -> CD
-    const spekMap = new Map<string, number>();
-    for (const sp of speks) {
-      spekMap.set(sp.spekBBSulamBtg.trim().toLowerCase(), sp.cd);
-    }
+    const orderMap = buildLatestOrderLookupMap(orders);
+    const spekCapMap = buildSpekCapMap(speks);
 
     const data = rawDrops.map((d) => {
       const cleanLok = d.lokasi.trim().toUpperCase();
       const matchedOrder = orderMap.get(cleanLok);
-
-      // 5. Bibit Ordered: dari order / list sulam
-      const bibitOrdered = matchedOrder?.spekBibit || d.bibitOrdered || null;
-
-      // 6. Std Rit: cari nilai CD dari Master Data Spek Bibit Sulam
-      let stdRit: number | null = null;
-      if (bibitOrdered) {
-        const foundCd = spekMap.get(bibitOrdered.trim().toLowerCase());
-        if (foundCd !== undefined && foundCd !== null) {
-          stdRit = foundCd;
-        }
-      }
-      if (stdRit === null && d.stdRit) {
-        stdRit = d.stdRit;
-      }
-
-      // 7. Jumlah Rit: ROUND((Hasil Ha * 73423) / Std Rit, 0)
-      let jumlahRit: number | string = '-';
-      if (d.hasilHa && d.hasilHa > 0 && stdRit && stdRit > 0) {
-        jumlahRit = Math.round((d.hasilHa * 73423) / stdRit);
-      } else if (d.jumlahRit !== null && d.jumlahRit !== undefined) {
-        jumlahRit = d.jumlahRit;
-      }
-
-      // 9. Tanggal Order: dari order
-      const tanggalOrder = matchedOrder?.tanggalOrder || d.tanggalOrder || null;
-
-      // 10. Status Drop: perbandingan Tanggal vs Tanggal Order
-      let statusDrop = '-';
-      if (tanggalOrder && d.tanggal) {
-        const tDrop = new Date(d.tanggal).getTime();
-        const tOrder = new Date(tanggalOrder).getTime();
-        if (tDrop > tOrder) {
-          statusDrop = 'V';
-        } else {
-          statusDrop = '-';
-        }
-      } else if (d.statusDrop) {
-        statusDrop = d.statusDrop;
-      }
+      const derived = deriveMasterDropFields(
+        {
+          hasilHa: d.hasilHa,
+          hasilBtg: d.hasilBtg,
+          tanggal: d.tanggal,
+          bibitOrdered: d.bibitOrdered,
+          stdRit: d.stdRit,
+          jumlahRit: d.jumlahRit,
+          tanggalOrder: d.tanggalOrder,
+          statusDrop: d.statusDrop,
+        },
+        matchedOrder,
+        spekCapMap
+      );
 
       return {
         id: d.id,
@@ -156,12 +124,12 @@ export async function GET(request: NextRequest) {
         hasilHa: d.hasilHa,
         hasilBtg: d.hasilBtg,
         tanggal: d.tanggal,
-        bibitOrdered: bibitOrdered || 'data tidak ditemukan',
-        stdRit: stdRit !== null ? stdRit : '-',
-        jumlahRit: jumlahRit,
+        bibitOrdered: derived.bibitOrdered || 'data tidak ditemukan',
+        stdRit: derived.stdRit !== null ? derived.stdRit : '-',
+        jumlahRit: derived.jumlahRit !== null ? derived.jumlahRit : '-',
         jenisUnit: d.jenisUnit || 'CD',
-        tanggalOrder: tanggalOrder,
-        statusDrop: statusDrop,
+        tanggalOrder: derived.tanggalOrder,
+        statusDrop: derived.statusDrop,
       };
     });
 
@@ -225,13 +193,7 @@ export async function POST(request: NextRequest) {
       }),
     ]);
 
-    const orderMap = new Map<string, { spekBibit: string | null; tanggalOrder: Date | null }>();
-    for (const ord of orders) {
-      const lok = ord.lokasi.trim().toUpperCase();
-      if (!orderMap.has(lok)) {
-        orderMap.set(lok, { spekBibit: ord.spekBibit, tanggalOrder: ord.tanggalOrder });
-      }
-    }
+    const orderMap = buildLatestOrderLookupMap(orders);
     const spekCapMap = buildSpekCapMap(speks);
 
     const getCell = (row: any[], key: DropColKey) => {
@@ -253,53 +215,39 @@ export async function POST(request: NextRequest) {
       const hasilBtg = Math.max(0, Math.round(parseExcelNumber(getCell(row, 'hasilBtg')) ?? 0));
       const tglDrop = parseExcelDateUTC(getCell(row, 'tanggal'));
       const jenisUnit = cleanExcelText(getCell(row, 'jenisUnit')) || 'CD';
+      const uploadedBibit = cleanExcelText(getCell(row, 'bibitOrdered'));
+      const uploadedStd = parseExcelNumber(getCell(row, 'stdRit'));
+      const uploadedRit = parseExcelNumber(getCell(row, 'jumlahRit'));
+      const uploadedTglOrder = parseExcelDateUTC(getCell(row, 'tanggalOrder'));
+      const explicitStatusDrop = normalizeExplicitStatusDrop(cleanExcelText(getCell(row, 'statusDrop')));
 
-      // 5. Bibit Ordered (prioritas dari order terdaftar, fallback nilai dari kolom file)
       const matchedOrder = orderMap.get(lok);
-      const bibitOrdered = matchedOrder?.spekBibit || cleanExcelText(getCell(row, 'bibitOrdered')) || null;
-
-      // 6. Std Rit (CD dari Master Spek dengan normalisasi label, fallback kolom file)
-      let stdRit: number | null = null;
-      if (bibitOrdered) {
-        const cap = findSpekCapacity(spekCapMap, bibitOrdered);
-        if (cap.cd > 0) stdRit = cap.cd;
-      }
-      if (stdRit === null) {
-        const uploadedStd = parseExcelNumber(getCell(row, 'stdRit'));
-        if (uploadedStd !== null && uploadedStd > 0) stdRit = Math.round(uploadedStd);
-      }
-
-      // 7. Jumlah Rit: ROUND((Hasil Ha * 73423) / Std Rit, 0), fallback nilai kolom jika > 0
-      let jumlahRit: number | null = null;
-      if (hasilHa && hasilHa > 0 && stdRit && stdRit > 0) {
-        jumlahRit = Math.round((hasilHa * 73423) / stdRit);
-      } else {
-        const uploadedRit = parseExcelNumber(getCell(row, 'jumlahRit'));
-        if (uploadedRit !== null && uploadedRit >= 0) {
-          jumlahRit = Math.round(uploadedRit);
-        }
-      }
-
-      // 9. Tanggal Order
-      const tanggalOrder = matchedOrder?.tanggalOrder || parseExcelDateUTC(getCell(row, 'tanggalOrder'));
-
-      // 10. Status Drop: perbandingan hari kalender Tanggal Drop vs Tanggal Order
-      let statusDrop = '-';
-      if (tanggalOrder && tglDrop && compareUtcCalendarDates(tglDrop, tanggalOrder) > 0) {
-        statusDrop = 'V';
-      }
+      const derived = deriveMasterDropFields(
+        {
+          hasilHa,
+          hasilBtg,
+          tanggal: tglDrop,
+          bibitOrdered: uploadedBibit,
+          stdRit: uploadedStd !== null && uploadedStd > 0 ? Math.round(uploadedStd) : null,
+          jumlahRit: uploadedRit !== null && uploadedRit >= 0 ? Math.round(uploadedRit) : null,
+          tanggalOrder: uploadedTglOrder,
+          explicitStatusDrop,
+        },
+        matchedOrder,
+        spekCapMap
+      );
 
       records.push({
         lokasi: lok,
         hasilHa,
         hasilBtg,
         tanggal: tglDrop,
-        bibitOrdered,
-        stdRit,
-        jumlahRit,
+        bibitOrdered: derived.bibitOrdered,
+        stdRit: derived.stdRit,
+        jumlahRit: derived.jumlahRit,
         jenisUnit,
-        tanggalOrder,
-        statusDrop,
+        tanggalOrder: derived.tanggalOrder,
+        statusDrop: derived.statusDrop,
       });
     }
 
@@ -322,7 +270,7 @@ export async function POST(request: NextRequest) {
       { timeout: 60000 }
     );
 
-    await syncListSulamTable();
+    await syncAllSulamData();
 
     return NextResponse.json({
       success: true,
@@ -358,7 +306,7 @@ export async function DELETE(request: NextRequest) {
     }
 
     await prisma.masterDataDropBibitSulam.delete({ where: { id } });
-    await syncListSulamTable();
+    await syncAllSulamData();
 
     return NextResponse.json({ success: true, message: 'Data master drop bibit sulam berhasil dihapus.' });
   } catch (error: any) {

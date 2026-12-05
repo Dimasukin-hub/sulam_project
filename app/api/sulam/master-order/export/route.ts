@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import ExcelJS from 'exceljs';
-import { buildSpekCapMap, findSpekCapacity } from '@/lib/sulamClassOptions';
+import { buildSpekCapMap, findSpekCapacity, normalizeSulamWilayah } from '@/lib/sulamClassOptions';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
       ];
     }
     if (wilayah && wilayah !== 'ALL' && wilayah !== 'Semua Wilayah') {
-      const wilList = wilayah.split(',').map((w) => w.trim().toUpperCase());
+      const wilList = wilayah.split(',').map((w) => normalizeSulamWilayah(w));
       where.wilayah = { in: wilList };
     }
 

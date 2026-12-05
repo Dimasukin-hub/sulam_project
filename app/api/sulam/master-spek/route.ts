@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractRecordId, verifySulamMasterDelete } from '@/lib/sulamFormSync';
 import { prisma } from '@/lib/prisma';
-import { syncListSulamTable } from '@/lib/listSulamCalculator';
+import { syncAllSulamData } from '@/lib/sulamMasterSync';
 import {
   cleanExcelText,
   detectExcelColumns,
@@ -178,7 +178,7 @@ export async function POST(request: NextRequest) {
       { timeout: 60000 }
     );
 
-    await syncListSulamTable();
+    await syncAllSulamData();
 
     return NextResponse.json({
       success: true,
@@ -214,6 +214,7 @@ export async function DELETE(request: NextRequest) {
     }
 
     await prisma.masterSpekBibitSulam.delete({ where: { id } });
+    await syncAllSulamData();
 
     return NextResponse.json({ success: true, message: 'Data master spek bibit sulam berhasil dihapus.' });
   } catch (error: any) {

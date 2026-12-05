@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import ExcelJS from 'exceljs';
+import { buildSpekCapMap } from '@/lib/sulamClassOptions';
+import { buildLatestOrderLookupMap, deriveMasterRealFields } from '@/lib/sulamMasterSync';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,24 +35,25 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const [rawData, listSulam, allSpek] = await Promise.all([
+    const [rawData, orders, listSulam, allSpek] = await Promise.all([
       prisma.masterDataRealSulam.findMany({
         where,
         orderBy: [{ tanggal: 'desc' }, { id: 'desc' }],
       }),
+      prisma.masterDataOrderSulam.findMany({
+        select: { lokasi: true, wilayah: true, spekBibit: true, tanggalOrder: true },
+        orderBy: [{ tanggalOrder: 'desc' }, { id: 'desc' }],
+      }),
       prisma.listSulam.findMany({ select: { lokasi: true, spekBibit: true } }),
-      prisma.masterSpekBibitSulam.findMany({}),
+      prisma.masterSpekBibitSulam.findMany({ select: { spekBBSulamBtg: true, cd: true, fuso: true } }),
     ]);
 
+    const orderMap = buildLatestOrderLookupMap(orders);
     const listSulamMap = new Map<string, string>();
     for (const l of listSulam) {
       if (l.spekBibit) listSulamMap.set(l.lokasi.trim().toUpperCase(), l.spekBibit.trim());
     }
-
-    const spekMap = new Map<string, number>();
-    for (const s of allSpek) {
-      spekMap.set(s.spekBBSulamBtg.toLowerCase().trim(), s.cd);
-    }
+    const spekCapMap = buildSpekCapMap(allSpek);
 
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'PT GGP - PG1 Monitoring System';
@@ -92,24 +95,22 @@ export async function GET(request: NextRequest) {
 
     rawData.forEach((d, idx) => {
       const cleanLok = d.lokasi.trim().toUpperCase();
-      let bibitOrdered = d.bibitOrdered;
-      if (!bibitOrdered || bibitOrdered === '-' || bibitOrdered === '0') {
-        bibitOrdered = listSulamMap.get(cleanLok) || '-';
-      }
-
-      let stdRit = d.stdRit;
-      if (!stdRit || stdRit === 0) {
-        if (bibitOrdered && bibitOrdered !== '-') {
-          stdRit = spekMap.get(bibitOrdered.toLowerCase().trim()) || null;
-        }
-      }
-
-      let ritPlanted = d.ritPlanted;
-      if (ritPlanted === null || ritPlanted === undefined) {
-        if (stdRit && stdRit > 0 && d.hasilBtg > 0) {
-          ritPlanted = Math.ceil(d.hasilBtg / stdRit);
-        }
-      }
+      const matchedOrder = orderMap.get(cleanLok);
+      const derived = deriveMasterRealFields(
+        {
+          hasilHa: d.hasilHa,
+          hasilBtg: d.hasilBtg,
+          bibitOrdered: d.bibitOrdered,
+          stdRit: d.stdRit,
+          ritPlanted: d.ritPlanted,
+        },
+        matchedOrder?.spekBibit,
+        listSulamMap.get(cleanLok),
+        spekCapMap
+      );
+      const bibitOrdered = derived.bibitOrdered;
+      const stdRit = derived.stdRit;
+      const ritPlanted = derived.ritPlanted;
 
       let tglStr = '-';
       if (d.tanggal) {

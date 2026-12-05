@@ -159,4 +159,17 @@ export function findSpekCapacity(
   };
 }
 
+/**
+ * Normalize Sulam wilayah codes (e.g. "aw 1", "AW-01" -> "AW01").
+ */
+export function normalizeSulamWilayah(wil?: string | null): string {
+  const cleaned = (wil || '').trim().toUpperCase();
+  if (!cleaned || cleaned === '-') return '';
+  const awMatch = cleaned.match(/^AW[\s\-_]*0?([1-9]\d*)$/i);
+  if (awMatch) {
+    return `AW${awMatch[1].padStart(2, '0')}`;
+  }
+  return cleaned;
+}
+
 

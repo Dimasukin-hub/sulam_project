@@ -8,9 +8,9 @@ import {
   sanitizeAllowedMenus,
 } from '@/lib/menuAccess';
 import { normalizeSpekBibitLabel } from '@/lib/sulamClassOptions';
-import { syncListSulamTable } from '@/lib/listSulamCalculator';
+import { syncAllSulamData } from '@/lib/sulamMasterSync';
 
-export { syncListSulamTable };
+export { syncAllSulamData, syncAllSulamData as syncListSulamTable };
 
 export type SulamFormMenuId =
   | 'monitor_sulam'

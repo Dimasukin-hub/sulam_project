@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import ExcelJS from 'exceljs';
+import { buildSpekCapMap, normalizeSulamWilayah } from '@/lib/sulamClassOptions';
+import { buildLatestOrderLookupMap, deriveMasterDropFields } from '@/lib/sulamMasterSync';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,27 +49,17 @@ export async function GET(request: NextRequest) {
       prisma.masterSpekBibitSulam.findMany({}),
     ]);
 
-    const orderMap = new Map<string, { spekBibit: string | null; tanggalOrder: Date | null; wilayah: string | null }>();
-    for (const ord of orders) {
-      const lok = ord.lokasi.trim().toUpperCase();
-      if (!orderMap.has(lok)) {
-        orderMap.set(lok, { spekBibit: ord.spekBibit, tanggalOrder: ord.tanggalOrder, wilayah: ord.wilayah });
-      }
-    }
-
-    const spekMap = new Map<string, number>();
-    for (const sp of speks) {
-      spekMap.set(sp.spekBBSulamBtg.trim().toLowerCase(), sp.cd);
-    }
+    const orderMap = buildLatestOrderLookupMap(orders);
+    const spekCapMap = buildSpekCapMap(speks);
 
     // Filter wilayah bila diminta
     let filteredDrops = rawDrops;
     if (wilayah && wilayah !== 'ALL' && wilayah !== 'Semua Wilayah') {
-      const wilList = wilayah.split(',').map((w) => w.trim().toUpperCase());
+      const wilList = wilayah.split(',').map((w) => normalizeSulamWilayah(w));
       filteredDrops = rawDrops.filter((d) => {
         const lok = d.lokasi.trim().toUpperCase();
         const matched = orderMap.get(lok);
-        return matched?.wilayah && wilList.includes(matched.wilayah.toUpperCase());
+        return matched?.wilayah && wilList.includes(matched.wilayah);
       });
     }
 
@@ -114,31 +106,25 @@ export async function GET(request: NextRequest) {
     filteredDrops.forEach((d, idx) => {
       const cleanLok = d.lokasi.trim().toUpperCase();
       const matchedOrder = orderMap.get(cleanLok);
-      const bibitOrdered = matchedOrder?.spekBibit || d.bibitOrdered || '-';
-
-      let stdRit: number | null = null;
-      if (bibitOrdered && bibitOrdered !== '-') {
-        const found = spekMap.get(bibitOrdered.trim().toLowerCase());
-        if (found !== undefined && found !== null) stdRit = found;
-      }
-      if (stdRit === null && d.stdRit) stdRit = d.stdRit;
-
-      let jumlahRit: number | string = '-';
-      if (d.hasilHa && d.hasilHa > 0 && stdRit && stdRit > 0) {
-        jumlahRit = Math.round((d.hasilHa * 73423) / stdRit);
-      } else if (d.jumlahRit !== null && d.jumlahRit !== undefined) {
-        jumlahRit = d.jumlahRit;
-      }
-
-      const tanggalOrder = matchedOrder?.tanggalOrder || d.tanggalOrder || null;
-      let statusDrop = '-';
-      if (tanggalOrder && d.tanggal) {
-        if (new Date(d.tanggal).getTime() > new Date(tanggalOrder).getTime()) {
-          statusDrop = 'V';
-        }
-      } else if (d.statusDrop) {
-        statusDrop = d.statusDrop;
-      }
+      const derived = deriveMasterDropFields(
+        {
+          hasilHa: d.hasilHa,
+          hasilBtg: d.hasilBtg,
+          tanggal: d.tanggal,
+          bibitOrdered: d.bibitOrdered,
+          stdRit: d.stdRit,
+          jumlahRit: d.jumlahRit,
+          tanggalOrder: d.tanggalOrder,
+          statusDrop: d.statusDrop,
+        },
+        matchedOrder,
+        spekCapMap
+      );
+      const bibitOrdered = derived.bibitOrdered || '-';
+      const stdRit = derived.stdRit;
+      const jumlahRit: number | string = derived.jumlahRit !== null ? derived.jumlahRit : '-';
+      const tanggalOrder = derived.tanggalOrder;
+      const statusDrop = derived.statusDrop;
 
       let tglStr = '-';
       if (d.tanggal) {

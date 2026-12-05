@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma';
+import { normalizeSulamWilayah } from '@/lib/sulamClassOptions';
 
 export interface ListSulamCalculatedRow {
   wilayah: string;
@@ -217,7 +218,9 @@ async function computeListSulamInternal(): Promise<{
 
     // #1 Wilayah (fallback to Order/StsSap wilayah if not in MasterStatusLokasi), #4 Jenis BB, #5 Kelas BB, #6 Tgl Rawat
     const fallbackOrderWil = lokOrders.find((o) => o.wilayah && o.wilayah.trim())?.wilayah?.trim().toUpperCase() || '';
-    const wil = matchedMaster?.strucPlant?.trim() || fallbackOrderWil || stsSapWilMap.get(cleanLok) || '';
+    const wil = normalizeSulamWilayah(
+      matchedMaster?.strucPlant?.trim() || fallbackOrderWil || stsSapWilMap.get(cleanLok) || ''
+    );
     const jenisBibit = matchedMaster?.jenis?.trim() || '';
     const kelasBibit = matchedMaster?.kelas?.trim() || '';
     const tglRawatStr = matchedMaster?.tglRawat ? formatToDDMMYYYY(matchedMaster.tglRawat, '') : '';

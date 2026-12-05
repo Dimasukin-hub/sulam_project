@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractRecordId, verifySulamMasterDelete } from '@/lib/sulamFormSync';
 import { prisma } from '@/lib/prisma';
-import { buildSpekCapMap, findSpekCapacity } from '@/lib/sulamClassOptions';
-import { syncListSulamTable } from '@/lib/listSulamCalculator';
+import { buildSpekCapMap, findSpekCapacity, normalizeSulamWilayah } from '@/lib/sulamClassOptions';
+import { syncAllSulamData } from '@/lib/sulamMasterSync';
 import {
   cleanExcelText,
   detectExcelColumns,
@@ -35,7 +35,7 @@ const ORDER_COLUMN_RULES: ExcelColumnRule<OrderColKey>[] = [
   { key: 'lokasi', exactAliases: ['lokasi', 'petak', 'kode lokasi', 'kode petak'], includesAliases: ['lokasi', 'petak'] },
   { key: 'wilayah', exactAliases: ['wilayah', 'wil', 'kode wilayah'] },
   { key: 'tanggalOrder', exactAliases: ['tanggal order', 'tgl order', 'tanggal', 'tgl', 'date'], includesAliases: ['order'] },
-  { key: 'jumlah', exactAliases: ['jumlah', 'jml', 'jumlah batang', 'batang', 'btg'], includesAliases: ['jumlah', 'batang'] },
+  { key: 'jumlah', exactAliases: ['permintaan ritase jumlah', 'jumlah', 'jml', 'jumlah batang'], includesAliases: ['jumlah', 'batang', 'btg'] },
   { key: 'ritCD', exactAliases: ['rit cd', 'rit_cd', 'cd'] },
   { key: 'ritFuso', exactAliases: ['rit fuso', 'rit_fuso', 'fuso'] },
   { key: 'realRit', exactAliases: ['real rit', 'real_rit', 'permintaan real rit', 'permintaanrealrit'] },
@@ -181,7 +181,7 @@ export async function POST(request: NextRequest) {
       if (isSkippableExcelKey(lok)) continue;
 
       const rawWil = cleanExcelText(getCell(row, 'wilayah'));
-      const wil = rawWil ? rawWil.toUpperCase() : null;
+      const wil = rawWil ? normalizeSulamWilayah(rawWil) || null : null;
       const tgl = parseExcelDateUTC(getCell(row, 'tanggalOrder'));
       const spek = cleanExcelText(getCell(row, 'spek'));
       const ritCD = Math.max(0, parseExcelNumber(getCell(row, 'ritCD')) ?? 0);
@@ -236,7 +236,7 @@ export async function POST(request: NextRequest) {
       { timeout: 60000 }
     );
 
-    await syncListSulamTable();
+    await syncAllSulamData();
 
     return NextResponse.json({
       success: true,
@@ -272,7 +272,7 @@ export async function DELETE(request: NextRequest) {
     }
 
     await prisma.masterDataOrderSulam.delete({ where: { id } });
-    await syncListSulamTable();
+    await syncAllSulamData();
 
     return NextResponse.json({ success: true, message: 'Data master order sulam berhasil dihapus.' });
   } catch (error: any) {

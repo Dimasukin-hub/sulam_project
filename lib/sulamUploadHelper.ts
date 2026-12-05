@@ -273,8 +273,108 @@ export async function readExcelSheetRows(
 }
 
 /**
- * Detect the header row and map column indices using two passes (exact matches first, then safe includes)
- * so overlapping keywords like `Tanggal` vs `Tanggal Order` or `Spek` vs `Spesifikasi` never overwrite one another.
+ * Detect whether a row is an Excel column-numbering row (e.g. `1, 2, 3...` under headers).
+ */
+function isColumnIndexNumberRow(row: unknown[]): boolean {
+  if (!Array.isArray(row)) return false;
+  let intCount = 0;
+  for (const cell of row) {
+    if (cell === null || cell === undefined || cell === '') continue;
+    if (typeof cell === 'number' && Number.isInteger(cell) && cell >= 0 && cell <= 60) {
+      intCount++;
+      continue;
+    }
+    const text = cleanExcelText(cell);
+    if (!text) continue;
+    if (/^\d{1,2}$/.test(text) && Number(text) <= 60) {
+      intCount++;
+      continue;
+    }
+    return false;
+  }
+  return intCount >= 4;
+}
+
+/**
+ * Check whether `nextRow` looks like a stacked sub-header row rather than a data row.
+ */
+function isStackedSubHeaderRow(nextRow: unknown[] | undefined, reqColIdx: number): boolean {
+  if (!Array.isArray(nextRow)) return false;
+  if (cleanExcelText(nextRow[reqColIdx]) !== null) return false;
+  let hasTextLabel = false;
+  for (const cell of nextRow) {
+    if (cell === null || cell === undefined || cell === '') continue;
+    if (cell instanceof Date) return false;
+    if (typeof cell === 'number') {
+      if (cell > 100 || !Number.isInteger(cell)) return false;
+      continue;
+    }
+    const text = cleanExcelText(cell);
+    if (!text) continue;
+    if (/^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}$/.test(text) || /^\d{4}[/-]\d{1,2}[/-]\d{1,2}/.test(text)) {
+      return false;
+    }
+    if (/[a-zA-Z]/.test(text)) {
+      hasTextLabel = true;
+    }
+  }
+  return hasTextLabel && !isColumnIndexNumberRow(nextRow);
+}
+
+/**
+ * Try matching a list of header candidates against column rules (exact matches first, then safe includes).
+ * Iterates candidate depth level-by-level so combined headers ("tanggal order") always take priority
+ * over split sub-headers ("tanggal" from "tanggal std forcing").
+ */
+function matchColumnRules<T extends string>(
+  headerCandidatesPerCol: string[][],
+  rules: ExcelColumnRule<T>[],
+  colMap: Partial<Record<T, number>>,
+  usedIndices: Set<number>
+) {
+  const maxDepth = headerCandidatesPerCol.reduce((m, c) => (c && c.length > m ? c.length : m), 0);
+
+  // Pass 1: exact normalized header matches (depth 0 primary/combined before split sub-candidates)
+  for (let depth = 0; depth < maxDepth; depth++) {
+    for (let c = 0; c < headerCandidatesPerCol.length; c++) {
+      if (usedIndices.has(c)) continue;
+      const candidate = headerCandidatesPerCol[c]?.[depth];
+      if (!candidate) continue;
+      for (const rule of rules) {
+        if (colMap[rule.key] !== undefined) continue;
+        if (rule.excludes?.some((ex) => candidate.includes(ex))) continue;
+        if (rule.exactAliases.includes(candidate)) {
+          colMap[rule.key] = c;
+          usedIndices.add(c);
+          break;
+        }
+      }
+    }
+  }
+
+  // Pass 2: substring matches on remaining unmatched columns (depth-ordered as well)
+  for (let depth = 0; depth < maxDepth; depth++) {
+    for (let c = 0; c < headerCandidatesPerCol.length; c++) {
+      if (usedIndices.has(c)) continue;
+      const candidate = headerCandidatesPerCol[c]?.[depth];
+      if (!candidate) continue;
+      for (const rule of rules) {
+        if (colMap[rule.key] !== undefined || !rule.includesAliases?.length) continue;
+        if (rule.excludes?.some((ex) => candidate.includes(ex))) continue;
+        if (rule.includesAliases.some((alias) => candidate.includes(alias))) {
+          colMap[rule.key] = c;
+          usedIndices.add(c);
+          break;
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Detect the header row and map column indices using two passes (exact matches first, then safe includes).
+ * Supports both single-row templates/exports and stacked 2-row headers (e.g. `Hasil` -> `Ha` / `Btg`)
+ * plus optional Excel column-index rows underneath headers.
  */
 export function detectExcelColumns<T extends string>(
   rows: any[][],
@@ -289,39 +389,48 @@ export function detectExcelColumns<T extends string>(
     const colMap: Partial<Record<T, number>> = {};
     const usedIndices = new Set<number>();
 
-    // Pass 1: exact normalized header matches
+    // sheet_to_json({ header: 1 }) emits sparse arrays; index explicitly instead of .map()
+    const primaryHeaders: string[][] = [];
     for (let c = 0; c < row.length; c++) {
-      const header = normalizeUploadHeader(row[c]);
-      if (!header) continue;
-      for (const rule of rules) {
-        if (colMap[rule.key] !== undefined) continue;
-        if (rule.excludes?.some((ex) => header.includes(ex))) continue;
-        if (rule.exactAliases.includes(header)) {
-          colMap[rule.key] = c;
-          usedIndices.add(c);
-          break;
+      const norm = normalizeUploadHeader(row[c]);
+      primaryHeaders.push(norm ? [norm] : []);
+    }
+    matchColumnRules(primaryHeaders, rules, colMap, usedIndices);
+
+    const reqColIdx = colMap[requiredKey];
+    if (reqColIdx !== undefined) {
+      let lastHeaderRowIdx = r;
+      const nextRow = rows[r + 1];
+      const hasSubHeaderRow = isStackedSubHeaderRow(nextRow, reqColIdx);
+
+      if (hasSubHeaderRow) {
+        // Re-evaluate columns together with sub-headers (combined "parent child" takes precedence)
+        const stackedColMap: Partial<Record<T, number>> = {};
+        const stackedUsed = new Set<number>();
+        const maxCols = Math.max(row.length, nextRow.length);
+        const stackedCandidates: string[][] = [];
+        for (let c = 0; c < maxCols; c++) {
+          const top = normalizeUploadHeader(row[c]);
+          const sub = normalizeUploadHeader(nextRow[c]);
+          const list: string[] = [];
+          if (top && sub) list.push(`${top} ${sub}`);
+          if (top) list.push(top);
+          if (sub && sub !== top) list.push(sub);
+          stackedCandidates.push(list);
+        }
+        matchColumnRules(stackedCandidates, rules, stackedColMap, stackedUsed);
+        if (stackedColMap[requiredKey] !== undefined) {
+          Object.keys(colMap).forEach((k) => delete colMap[k as T]);
+          Object.assign(colMap, stackedColMap);
+          lastHeaderRowIdx = r + 1;
         }
       }
-    }
 
-    // Pass 2: substring matches on remaining unmatched columns
-    for (let c = 0; c < row.length; c++) {
-      if (usedIndices.has(c)) continue;
-      const header = normalizeUploadHeader(row[c]);
-      if (!header) continue;
-      for (const rule of rules) {
-        if (colMap[rule.key] !== undefined || !rule.includesAliases?.length) continue;
-        if (rule.excludes?.some((ex) => header.includes(ex))) continue;
-        if (rule.includesAliases.some((alias) => header.includes(alias))) {
-          colMap[rule.key] = c;
-          usedIndices.add(c);
-          break;
-        }
+      if (Array.isArray(rows[lastHeaderRowIdx + 1]) && isColumnIndexNumberRow(rows[lastHeaderRowIdx + 1])) {
+        lastHeaderRowIdx += 1;
       }
-    }
 
-    if (colMap[requiredKey] !== undefined) {
-      return { headerRowIdx: r, colMap };
+      return { headerRowIdx: lastHeaderRowIdx, colMap };
     }
   }
 
