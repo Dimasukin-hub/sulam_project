@@ -172,16 +172,17 @@ async function computeListSulamInternal(): Promise<{
     }
   }
 
-  // Map Real Sulam per Lokasi (ritPlanted + sulamManual)
-  const realMap = new Map<string, { totalRitPlanted: number; lastDate: Date | null }>();
+  // Map Real Sulam per Lokasi (Opsi 2: jika sulamManual > 0 pakai sulamManual saja; fallback ke ritPlanted bila sulamManual = 0)
+  const realMap = new Map<string, { totalSulamManual: number; totalRitPlanted: number; lastDate: Date | null }>();
   for (const rel of allReals) {
     const lok = rel.lokasi.trim().toUpperCase();
     if (!lok) continue;
     if (!realMap.has(lok)) {
-      realMap.set(lok, { totalRitPlanted: 0, lastDate: null });
+      realMap.set(lok, { totalSulamManual: 0, totalRitPlanted: 0, lastDate: null });
     }
     const ent = realMap.get(lok)!;
-    ent.totalRitPlanted += (rel.ritPlanted || 0) + (rel.sulamManual || 0);
+    ent.totalSulamManual += rel.sulamManual || 0;
+    ent.totalRitPlanted += rel.ritPlanted || 0;
     if (rel.tanggal && (!ent.lastDate || rel.tanggal > ent.lastDate)) {
       ent.lastDate = rel.tanggal;
     }
@@ -214,7 +215,7 @@ async function computeListSulamInternal(): Promise<{
     const matchedMaster = twoKeyMatched || mLoc;
 
     const drpRealRit = dropMap.get(cleanLok) || 0;
-    const relData = realMap.get(cleanLok) || { totalRitPlanted: 0, lastDate: null };
+    const relData = realMap.get(cleanLok) || { totalSulamManual: 0, totalRitPlanted: 0, lastDate: null };
 
     // #1 Wilayah (fallback to Order/StsSap wilayah if not in MasterStatusLokasi), #4 Jenis BB, #5 Kelas BB, #6 Tgl Rawat
     const fallbackOrderWil = lokOrders.find((o) => o.wilayah && o.wilayah.trim())?.wilayah?.trim().toUpperCase() || '';
@@ -246,8 +247,13 @@ async function computeListSulamInternal(): Promise<{
         : null;
     const umurForcingStr = umurForcingNum !== null ? String(Math.round(umurForcingNum)) : '';
 
-    const sulamReal = relData.totalRitPlanted;
+    // Opsi 2: Jika sulamManual > 0 gunakan sulamManual saja (hindari double-count dengan ritPlanted)
+    const sulamReal = relData.totalSulamManual > 0 ? relData.totalSulamManual : relData.totalRitPlanted;
     const sulamLastDateStr = formatToDDMMYYYY(relData.lastDate);
+
+    // Opsi 2: Jika order memiliki permintaanRealRit > 0 gunakan permintaanRealRit saja (hindari double-count dengan Master Drop)
+    const totalOrderRealRit = lokOrders.reduce((acc, o) => acc + (o.permintaanRealRit ?? 0), 0);
+    const effectiveDrpRealRit = totalOrderRealRit > 0 ? 0 : drpRealRit;
 
     // Emit each MasterDataOrderSulam row separately (or a single empty-order row if location has none)
     const orderEntries = lokOrders.length > 0 ? lokOrders : [null];
@@ -256,7 +262,7 @@ async function computeListSulamInternal(): Promise<{
       const permintaanJumlah = ord?.jumlah ?? 0;
       const permintaanRit = ord?.rit ?? 0;
       const orderRealRit = ord?.permintaanRealRit ?? 0;
-      const dropReal = orderRealRit + drpRealRit;
+      const dropReal = orderRealRit + effectiveDrpRealRit;
       const dropDev = permintaanRit - dropReal;
       let dropPct: number | null = null;
       if (permintaanRit > 0) {
@@ -311,8 +317,7 @@ async function computeListSulamInternal(): Promise<{
     const latestOrd = lokOrders[0] || null;
     const totalPermintaanJumlah = lokOrders.reduce((acc, o) => acc + (o.jumlah ?? 0), 0);
     const totalPermintaanRit = lokOrders.reduce((acc, o) => acc + (o.rit ?? 0), 0);
-    const totalOrderRealRit = lokOrders.reduce((acc, o) => acc + (o.permintaanRealRit ?? 0), 0);
-    const aggDropReal = totalOrderRealRit + drpRealRit;
+    const aggDropReal = totalOrderRealRit + effectiveDrpRealRit;
     const aggDropDev = totalPermintaanRit - aggDropReal;
     const aggDropPct =
       totalPermintaanRit > 0 && Number.isFinite((aggDropReal / totalPermintaanRit) * 100)
