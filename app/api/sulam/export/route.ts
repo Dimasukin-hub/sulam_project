@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import ExcelJS from 'exceljs';
-import { computeListSulamRows } from '@/lib/listSulamCalculator';
+import { computeListSulamRows, filterAndSortListSulamRows } from '@/lib/listSulamCalculator';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,9 +54,25 @@ const COLUMNS: Array<{ header: string; width: number; style: HeaderStyleSpec }> 
   { header: 'KET RITASE', width: 18, style: SLATE_HEADER },
 ];
 
-export async function GET(_request: NextRequest) {
+export async function GET(request: NextRequest) {
   try {
+    const { searchParams } = new URL(request.url);
+    const proses = searchParams.get('proses')?.trim() || '';
+    const wilayah = searchParams.get('wilayah')?.trim() || '';
+    const search = searchParams.get('search')?.trim() || '';
+    const locations = searchParams.get('locations')?.trim() || '';
+    const sortBy = searchParams.get('sortBy')?.trim() || '';
+    const sortOrder: 'asc' | 'desc' = searchParams.get('sortOrder') === 'desc' ? 'desc' : 'asc';
+
     const { allCalculatedRows } = await computeListSulamRows();
+    const exportRows = filterAndSortListSulamRows(allCalculatedRows, {
+      proses,
+      wilayah,
+      search,
+      locations,
+      sortBy,
+      sortOrder,
+    });
 
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'PT GGP - PG1 Monitoring System';
@@ -86,7 +102,7 @@ export async function GET(_request: NextRequest) {
       cell.border = HEADER_BORDER;
     });
 
-    allCalculatedRows.forEach((row, idx) => {
+    exportRows.forEach((row, idx) => {
       const umurDisplay =
         row.umurForcing !== '' && row.umurForcing !== '-' ? `${row.umurForcing} bln` : '';
       const excelRow = worksheet.addRow([
@@ -139,7 +155,7 @@ export async function GET(_request: NextRequest) {
       }
     });
 
-    const lastRow = Math.max(1, allCalculatedRows.length + 1);
+    const lastRow = Math.max(1, exportRows.length + 1);
     worksheet.autoFilter = {
       from: { row: 1, column: 1 },
       to: { row: lastRow, column: COLUMNS.length },

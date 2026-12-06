@@ -163,7 +163,7 @@ export function deriveMasterRealFields(
   const validOrderSpek = isValidSulamSpekName(orderSpek) ? orderSpek!.trim() : null;
   const validListSpek = isValidSulamSpekName(listSpek) ? listSpek!.trim() : null;
   const validStoredSpek = isValidSulamSpekName(input.bibitOrdered) ? input.bibitOrdered!.trim() : null;
-  const bibitOrdered = validOrderSpek || validStoredSpek || validListSpek || null;
+  const bibitOrdered = validStoredSpek || validOrderSpek || validListSpek || null;
 
   let stdRit: number | null = null;
   if (bibitOrdered) {

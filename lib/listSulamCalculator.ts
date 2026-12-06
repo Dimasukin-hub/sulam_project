@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { normalizeSulamWilayah } from '@/lib/sulamClassOptions';
+import { normalizeSpekBibitLabel, normalizeSulamWilayah } from '@/lib/sulamClassOptions';
 
 export interface ListSulamCalculatedRow {
   wilayah: string;
@@ -172,32 +172,114 @@ async function computeListSulamInternal(): Promise<{
     }
   }
 
-  // Map Real Sulam per Lokasi (Opsi 2: jika sulamManual > 0 pakai sulamManual saja; fallback ke ritPlanted bila sulamManual = 0)
-  const realMap = new Map<string, { totalSulamManual: number; totalRitPlanted: number; lastDate: Date | null }>();
+  // Map Real Sulam per Lokasi (disimpan per baris agar alokasi multi-order seperti 050B2B tidak saling menggandakan)
+  const realsByLokMap = new Map<string, typeof allReals>();
   for (const rel of allReals) {
     const lok = rel.lokasi.trim().toUpperCase();
     if (!lok) continue;
-    if (!realMap.has(lok)) {
-      realMap.set(lok, { totalSulamManual: 0, totalRitPlanted: 0, lastDate: null });
+    if (!realsByLokMap.has(lok)) {
+      realsByLokMap.set(lok, []);
     }
-    const ent = realMap.get(lok)!;
-    ent.totalSulamManual += rel.sulamManual || 0;
-    ent.totalRitPlanted += rel.ritPlanted || 0;
-    if (rel.tanggal && (!ent.lastDate || rel.tanggal > ent.lastDate)) {
-      ent.lastDate = rel.tanggal;
-    }
+    realsByLokMap.get(lok)!.push(rel);
   }
 
-  // Include any locations present in Order, Drop, or Real that are missing from MasterStatusLokasi
+  // Sertakan hanya lokasi yang memiliki data aktual pada Master Order, Drop ('V'), atau Real Sulam.
+  // MasterStatusLokasi tetap dipakai sebagai referensi lookup kolom tanaman.
+  const activeSulamKeys = new Set<string>([
+    ...ordersByLokMap.keys(),
+    ...dropMap.keys(),
+    ...realsByLokMap.keys(),
+  ]);
+  const filteredMasterLocationKeys = orderedLocationKeys.filter((lok) => activeSulamKeys.has(lok));
   const extraLocations: string[] = [];
-  for (const lok of [...ordersByLokMap.keys(), ...dropMap.keys(), ...realMap.keys()]) {
+  for (const lok of activeSulamKeys) {
     if (!seenLocationKeys.has(lok)) {
       seenLocationKeys.add(lok);
       extraLocations.push(lok);
     }
   }
   extraLocations.sort();
-  const allLocationKeys = [...orderedLocationKeys, ...extraLocations];
+  const allLocationKeys = [...filteredMasterLocationKeys, ...extraLocations];
+
+  const summarizeRealBucket = (bucket: typeof allReals) => {
+    let bucketManual = 0;
+    let bucketPlanted = 0;
+    let lastDate: Date | null = null;
+    for (const rel of bucket) {
+      bucketManual += rel.sulamManual || 0;
+      bucketPlanted += rel.ritPlanted || 0;
+      if (rel.tanggal && (!lastDate || rel.tanggal > lastDate)) {
+        lastDate = rel.tanggal;
+      }
+    }
+    return {
+      sulamReal: bucketManual > 0 ? bucketManual : bucketPlanted,
+      lastDate,
+    };
+  };
+
+  const allocateRealsToOrders = (
+    lokOrders: Array<(typeof allOrders)[number] | null>,
+    lokReals: typeof allReals
+  ): Array<{ sulamReal: number; lastDate: Date | null }> => {
+    if (lokOrders.length <= 1) {
+      return [summarizeRealBucket(lokReals)];
+    }
+
+    const buckets: Array<typeof allReals> = lokOrders.map(() => []);
+    if (lokReals.length === 0) {
+      return buckets.map(() => ({ sulamReal: 0, lastDate: null }));
+    }
+
+    const orderSpekIndices = new Map<string, number[]>();
+    lokOrders.forEach((ord, idx) => {
+      const norm = normalizeSpekBibitLabel(ord?.spekBibit);
+      if (norm !== '-') {
+        const key = norm.toLowerCase();
+        if (!orderSpekIndices.has(key)) orderSpekIndices.set(key, []);
+        orderSpekIndices.get(key)!.push(idx);
+      }
+    });
+
+    const matchedRealSpeks = new Set<string>();
+    for (const rel of lokReals) {
+      const norm = normalizeSpekBibitLabel(rel.bibitOrdered);
+      const key = norm !== '-' ? norm.toLowerCase() : '';
+      if (key && orderSpekIndices.has(key)) {
+        matchedRealSpeks.add(key);
+      }
+    }
+
+    if (matchedRealSpeks.size >= 2) {
+      const spekCursor = new Map<string, number>();
+      for (const rel of lokReals) {
+        const norm = normalizeSpekBibitLabel(rel.bibitOrdered);
+        const key = norm !== '-' ? norm.toLowerCase() : '';
+        const candidates = key ? orderSpekIndices.get(key) : undefined;
+        if (candidates && candidates.length > 0) {
+          const cur = spekCursor.get(key) || 0;
+          const targetIdx = candidates[cur % candidates.length];
+          spekCursor.set(key, cur + 1);
+          buckets[targetIdx].push(rel);
+        } else {
+          buckets[0].push(rel);
+        }
+      }
+    } else {
+      // Pasangkan 1-ke-1 urut ID naik agar 2 baris lokasi yang sama (mis. 050B2B) tidak menumpuk di semua baris
+      const ascOrderIndices = lokOrders
+        .map((ord, idx) => ({ id: ord?.id ?? idx, idx }))
+        .sort((a, b) => a.id - b.id)
+        .map((x) => x.idx);
+      const ascReals = [...lokReals].sort((a, b) => a.id - b.id);
+      ascReals.forEach((rel, i) => {
+        const targetIdx = i < ascOrderIndices.length ? ascOrderIndices[i] : 0;
+        buckets[targetIdx].push(rel);
+      });
+    }
+
+    return buckets.map(summarizeRealBucket);
+  };
 
   const dbSyncMap = new Map<string, ListSulamDbSyncRow>();
   const allCalculatedRows: ListSulamCalculatedRow[] = [];
@@ -215,7 +297,7 @@ async function computeListSulamInternal(): Promise<{
     const matchedMaster = twoKeyMatched || mLoc;
 
     const drpRealRit = dropMap.get(cleanLok) || 0;
-    const relData = realMap.get(cleanLok) || { totalSulamManual: 0, totalRitPlanted: 0, lastDate: null };
+    const lokReals = realsByLokMap.get(cleanLok) || [];
 
     // #1 Wilayah (fallback to Order/StsSap wilayah if not in MasterStatusLokasi), #4 Jenis BB, #5 Kelas BB, #6 Tgl Rawat
     const fallbackOrderWil = lokOrders.find((o) => o.wilayah && o.wilayah.trim())?.wilayah?.trim().toUpperCase() || '';
@@ -247,17 +329,18 @@ async function computeListSulamInternal(): Promise<{
         : null;
     const umurForcingStr = umurForcingNum !== null ? String(Math.round(umurForcingNum)) : '';
 
-    // Opsi 2: Jika sulamManual > 0 gunakan sulamManual saja (hindari double-count dengan ritPlanted)
-    const sulamReal = relData.totalSulamManual > 0 ? relData.totalSulamManual : relData.totalRitPlanted;
-    const sulamLastDateStr = formatToDDMMYYYY(relData.lastDate);
-
     // Opsi 2: Jika order memiliki permintaanRealRit > 0 gunakan permintaanRealRit saja (hindari double-count dengan Master Drop)
     const totalOrderRealRit = lokOrders.reduce((acc, o) => acc + (o.permintaanRealRit ?? 0), 0);
     const effectiveDrpRealRit = totalOrderRealRit > 0 ? 0 : drpRealRit;
 
     // Emit each MasterDataOrderSulam row separately (or a single empty-order row if location has none)
     const orderEntries = lokOrders.length > 0 ? lokOrders : [null];
-    for (const ord of orderEntries) {
+    const allocatedReals = allocateRealsToOrders(orderEntries, lokReals);
+
+    for (let ordIdx = 0; ordIdx < orderEntries.length; ordIdx++) {
+      const ord = orderEntries[ordIdx];
+      const { sulamReal, lastDate: rowLastDate } = allocatedReals[ordIdx] || { sulamReal: 0, lastDate: null };
+      const sulamLastDateStr = formatToDDMMYYYY(rowLastDate);
       const tglOrderStr = formatToDDMMYYYY(ord?.tanggalOrder);
       const permintaanJumlah = ord?.jumlah ?? 0;
       const permintaanRit = ord?.rit ?? 0;
@@ -323,10 +406,17 @@ async function computeListSulamInternal(): Promise<{
       totalPermintaanRit > 0 && Number.isFinite((aggDropReal / totalPermintaanRit) * 100)
         ? Number(((aggDropReal / totalPermintaanRit) * 100).toFixed(1))
         : 0;
-    const aggSulamSaldo = aggDropReal - sulamReal;
+    const aggSulamReal = allocatedReals.reduce((acc, b) => acc + b.sulamReal, 0);
+    let aggSulamLastDate: Date | null = null;
+    for (const b of allocatedReals) {
+      if (b.lastDate && (!aggSulamLastDate || b.lastDate > aggSulamLastDate)) {
+        aggSulamLastDate = b.lastDate;
+      }
+    }
+    const aggSulamSaldo = aggDropReal - aggSulamReal;
     const aggSulamPct =
-      aggDropReal > 0 && Number.isFinite((sulamReal / aggDropReal) * 100)
-        ? Number(((sulamReal / aggDropReal) * 100).toFixed(1))
+      aggDropReal > 0 && Number.isFinite((aggSulamReal / aggDropReal) * 100)
+        ? Number(((aggSulamReal / aggDropReal) * 100).toFixed(1))
         : null;
     const latestKpRaw = latestOrd?.keteranganProses?.trim();
     const latestCanonicalKp = latestKpRaw ? prosesMap.get(latestKpRaw.toLowerCase()) || latestKpRaw : '-';
@@ -346,10 +436,10 @@ async function computeListSulamInternal(): Promise<{
       dropReal: aggDropReal,
       dropDev: aggDropDev,
       dropPct: aggDropPct,
-      sulamReal,
+      sulamReal: aggSulamReal,
       sulamSaldo: aggSulamSaldo,
       sulamPct: aggSulamPct,
-      sulamLastDate: relData.lastDate ?? null,
+      sulamLastDate: aggSulamLastDate,
       spekBibit: cleanOptionalText(latestOrd?.spekBibit),
       keteranganProses: cleanOptionalText(latestCanonicalKp),
       keteranganMati: cleanOptionalText(latestOrd?.keteranganMati),
@@ -389,5 +479,216 @@ export async function syncListSulamTable(): Promise<{ syncedCount: number }> {
   );
 
   return { syncedCount: dbSyncRows.length };
+}
+
+export interface ListSulamFilterSortParams {
+  proses?: string;
+  wilayah?: string;
+  search?: string;
+  locations?: string;
+  sortBy?: string;
+  sortOrder?: 'asc' | 'desc';
+}
+
+export function normalizeSulamProsesKey(val?: string | null): string {
+  const t = (val || '').trim();
+  return t && t !== '-' ? t.toLowerCase() : '-';
+}
+
+function parseDateSortKey(val: string | null | undefined): string {
+  const s = (val || '').trim();
+  if (!s || s === '-') return '';
+  if (/^\d{2}-\d{2}-\d{4}$/.test(s)) {
+    const [d, m, y] = s.split('-');
+    return `${y}${m}${d}`;
+  }
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+    return s.slice(0, 10).replace(/-/g, '');
+  }
+  const dt = new Date(s);
+  return isNaN(dt.getTime()) ? '' : dt.toISOString().slice(0, 10).replace(/-/g, '');
+}
+
+function compareEmptyLast(aEmpty: boolean, bEmpty: boolean): number | null {
+  if (aEmpty && bEmpty) return 0;
+  if (aEmpty) return 1;
+  if (bEmpty) return -1;
+  return null;
+}
+
+function compareStrings(aVal: string | null | undefined, bVal: string | null | undefined, order: 'asc' | 'desc'): number {
+  const aStr = (aVal || '').trim();
+  const bStr = (bVal || '').trim();
+  const emptyCmp = compareEmptyLast(!aStr || aStr === '-', !bStr || bStr === '-');
+  if (emptyCmp !== null) return emptyCmp;
+  const cmp = aStr.localeCompare(bStr, 'id', { numeric: true, sensitivity: 'base' });
+  return order === 'asc' ? cmp : -cmp;
+}
+
+function compareNumbers(aVal: number | null | undefined, bVal: number | null | undefined, order: 'asc' | 'desc'): number {
+  const aValid = aVal !== null && aVal !== undefined && Number.isFinite(aVal);
+  const bValid = bVal !== null && bVal !== undefined && Number.isFinite(bVal);
+  const emptyCmp = compareEmptyLast(!aValid, !bValid);
+  if (emptyCmp !== null) return emptyCmp;
+  const diff = (aVal as number) - (bVal as number);
+  return order === 'asc' ? diff : -diff;
+}
+
+function compareDates(aVal: string | null | undefined, bVal: string | null | undefined, order: 'asc' | 'desc'): number {
+  const aKey = parseDateSortKey(aVal);
+  const bKey = parseDateSortKey(bVal);
+  const emptyCmp = compareEmptyLast(!aKey, !bKey);
+  if (emptyCmp !== null) return emptyCmp;
+  const cmp = aKey.localeCompare(bKey);
+  return order === 'asc' ? cmp : -cmp;
+}
+
+/**
+ * Filter and sort ListSulamCalculatedRow rows consistently for both Monitoring and Excel Export.
+ */
+export function filterAndSortListSulamRows(
+  rows: ListSulamCalculatedRow[],
+  params: ListSulamFilterSortParams
+): ListSulamCalculatedRow[] {
+  const proses = params.proses?.trim() || '';
+  const prosesFilterKey = proses && proses !== 'ALL' ? proses.toLowerCase() : '';
+  let result = prosesFilterKey
+    ? rows.filter((r) => normalizeSulamProsesKey(r.keteranganProses) === prosesFilterKey)
+    : rows;
+
+  const locationsParam = params.locations?.trim() || '';
+  const search = params.search?.trim() || '';
+  const selectedLocationTokens = locationsParam
+    ? locationsParam
+        .split(',')
+        .map((t) => t.trim().toUpperCase())
+        .filter(Boolean)
+    : [];
+
+  if (selectedLocationTokens.length > 0 || search) {
+    const searchTokens = search
+      ? search
+          .split(',')
+          .map((t) => t.trim().toLowerCase())
+          .filter(Boolean)
+      : [];
+    const matchesFreeText = (r: ListSulamCalculatedRow, q: string) =>
+      r.lokasi.toLowerCase().includes(q) ||
+      r.stsSaatIni.toLowerCase().includes(q) ||
+      r.jenisBibit.toLowerCase().includes(q) ||
+      r.kelasBibit.toLowerCase().includes(q) ||
+      r.wilayah.toLowerCase().includes(q) ||
+      r.spekBibit.toLowerCase().includes(q) ||
+      r.keteranganProses.toLowerCase().includes(q);
+
+    result = result.filter((r) => {
+      const lokUpper = r.lokasi.trim().toUpperCase();
+      const matchSelected =
+        selectedLocationTokens.length > 0 &&
+        selectedLocationTokens.some((tok) => lokUpper === tok || lokUpper.includes(tok));
+      const matchQuery =
+        searchTokens.length > 0 && searchTokens.some((tok) => matchesFreeText(r, tok));
+
+      if (selectedLocationTokens.length > 0 && searchTokens.length > 0) {
+        return matchSelected || matchQuery;
+      }
+      return selectedLocationTokens.length > 0 ? matchSelected : matchQuery;
+    });
+  }
+
+  const wilayah = params.wilayah?.trim() || '';
+  if (wilayah && wilayah !== 'ALL' && wilayah !== 'Semua Wilayah') {
+    const wilList = wilayah.split(',').map((w) => normalizeSulamWilayah(w));
+    result = result.filter((r) => wilList.includes(normalizeSulamWilayah(r.wilayah)));
+  }
+
+  const sortBy = params.sortBy?.trim() || '';
+  const sortOrder: 'asc' | 'desc' = params.sortOrder === 'desc' ? 'desc' : 'asc';
+  if (sortBy) {
+    result = [...result].sort((a, b) => {
+      let cmp = 0;
+      switch (sortBy) {
+        case 'wilayah':
+          cmp = compareStrings(a.wilayah, b.wilayah, sortOrder);
+          break;
+        case 'lokasi':
+          cmp = compareStrings(a.lokasi, b.lokasi, sortOrder);
+          break;
+        case 'stsSaatIni':
+          cmp = compareStrings(a.stsSaatIni, b.stsSaatIni, sortOrder);
+          break;
+        case 'jenisBibit':
+          cmp = compareStrings(a.jenisBibit, b.jenisBibit, sortOrder);
+          break;
+        case 'kelasBibit':
+          cmp = compareStrings(a.kelasBibit, b.kelasBibit, sortOrder);
+          break;
+        case 'tglRawat':
+          cmp = compareDates(a.tglRawat, b.tglRawat, sortOrder);
+          break;
+        case 'tglFMax':
+          cmp = compareDates(a.tglFMax, b.tglFMax, sortOrder);
+          break;
+        case 'tglOrder':
+          cmp = compareDates(a.tglOrder, b.tglOrder, sortOrder);
+          break;
+        case 'umurForcing':
+          cmp = compareNumbers(a.umurForcingNum, b.umurForcingNum, sortOrder);
+          break;
+        case 'spekBibit':
+          cmp = compareStrings(a.spekBibit, b.spekBibit, sortOrder);
+          break;
+        case 'permintaanJumlah':
+          cmp = compareNumbers(a.permintaanJumlah, b.permintaanJumlah, sortOrder);
+          break;
+        case 'permintaanRit':
+          cmp = compareNumbers(a.permintaanRit, b.permintaanRit, sortOrder);
+          break;
+        case 'dropReal':
+          cmp = compareNumbers(a.dropReal, b.dropReal, sortOrder);
+          break;
+        case 'dropDev':
+          cmp = compareNumbers(a.dropDev, b.dropDev, sortOrder);
+          break;
+        case 'dropPct':
+          cmp = compareNumbers(a.dropPct, b.dropPct, sortOrder);
+          break;
+        case 'sulamReal':
+          cmp = compareNumbers(a.sulamReal, b.sulamReal, sortOrder);
+          break;
+        case 'sulamSaldo':
+          cmp = compareNumbers(a.sulamSaldo, b.sulamSaldo, sortOrder);
+          break;
+        case 'sulamPct':
+          cmp = compareNumbers(
+            a.sulamPct === '-' ? null : a.sulamPctNum,
+            b.sulamPct === '-' ? null : b.sulamPctNum,
+            sortOrder
+          );
+          break;
+        case 'sulamLastDate':
+          cmp = compareDates(a.sulamLastDate, b.sulamLastDate, sortOrder);
+          break;
+        case 'keteranganProses':
+          cmp = compareStrings(
+            a.hasOrder ? a.keteranganProses : '-',
+            b.hasOrder ? b.keteranganProses : '-',
+            sortOrder
+          );
+          break;
+        case 'keteranganMati':
+          cmp = compareStrings(a.keteranganMati, b.keteranganMati, sortOrder);
+          break;
+        case 'keteranganRitase':
+          cmp = compareStrings(a.keteranganRitase, b.keteranganRitase, sortOrder);
+          break;
+        default:
+          cmp = 0;
+      }
+      return cmp !== 0 ? cmp : compareStrings(a.lokasi, b.lokasi, 'asc');
+    });
+  }
+
+  return result;
 }
 

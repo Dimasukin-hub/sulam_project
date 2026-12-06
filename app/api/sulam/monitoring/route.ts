@@ -1,61 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { formatSulamClassLabel, normalizeSulamWilayah } from '@/lib/sulamClassOptions';
-import { computeListSulamRows } from '@/lib/listSulamCalculator';
+import {
+  computeListSulamRows,
+  filterAndSortListSulamRows,
+  normalizeSulamProsesKey,
+} from '@/lib/listSulamCalculator';
 import { syncAllSulamData } from '@/lib/sulamMasterSync';
 import { isAuthorizedForSulamForm } from '@/lib/sulamFormSync';
 
 export const dynamic = 'force-dynamic';
 
 const WILAYAH_DEFAULT = ['AW01', 'AW02', 'AW03', 'AW04', 'AW05', 'AW06', 'AW07'];
-
-function parseDateSortKey(val: string | null | undefined): string {
-  const s = (val || '').trim();
-  if (!s || s === '-') return '';
-  if (/^\d{2}-\d{2}-\d{4}$/.test(s)) {
-    const [d, m, y] = s.split('-');
-    return `${y}${m}${d}`;
-  }
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
-    return s.slice(0, 10).replace(/-/g, '');
-  }
-  const dt = new Date(s);
-  return isNaN(dt.getTime()) ? '' : dt.toISOString().slice(0, 10).replace(/-/g, '');
-}
-
-function compareEmptyLast(aEmpty: boolean, bEmpty: boolean): number | null {
-  if (aEmpty && bEmpty) return 0;
-  if (aEmpty) return 1;
-  if (bEmpty) return -1;
-  return null;
-}
-
-function compareStrings(aVal: string | null | undefined, bVal: string | null | undefined, order: 'asc' | 'desc'): number {
-  const aStr = (aVal || '').trim();
-  const bStr = (bVal || '').trim();
-  const emptyCmp = compareEmptyLast(!aStr || aStr === '-', !bStr || bStr === '-');
-  if (emptyCmp !== null) return emptyCmp;
-  const cmp = aStr.localeCompare(bStr, 'id', { numeric: true, sensitivity: 'base' });
-  return order === 'asc' ? cmp : -cmp;
-}
-
-function compareNumbers(aVal: number | null | undefined, bVal: number | null | undefined, order: 'asc' | 'desc'): number {
-  const aValid = aVal !== null && aVal !== undefined && Number.isFinite(aVal);
-  const bValid = bVal !== null && bVal !== undefined && Number.isFinite(bVal);
-  const emptyCmp = compareEmptyLast(!aValid, !bValid);
-  if (emptyCmp !== null) return emptyCmp;
-  const diff = (aVal as number) - (bVal as number);
-  return order === 'asc' ? diff : -diff;
-}
-
-function compareDates(aVal: string | null | undefined, bVal: string | null | undefined, order: 'asc' | 'desc'): number {
-  const aKey = parseDateSortKey(aVal);
-  const bKey = parseDateSortKey(bVal);
-  const emptyCmp = compareEmptyLast(!aKey, !bKey);
-  if (emptyCmp !== null) return emptyCmp;
-  const cmp = aKey.localeCompare(bKey);
-  return order === 'asc' ? cmp : -cmp;
-}
 
 export async function GET(request: NextRequest) {
   try {
@@ -75,26 +31,18 @@ export async function GET(request: NextRequest) {
       prisma.listSulam.findMany(),
     ]);
 
-    if (
-      dbListRows.length === 0 &&
-      allCalculatedRows.some((r) => r.hasOrder || r.dropReal > 0 || r.sulamReal > 0)
-    ) {
+    const uniqueActiveLocationCount = new Set(
+      allCalculatedRows.map((r) => r.lokasi.trim().toUpperCase())
+    ).size;
+    if (dbListRows.length !== uniqueActiveLocationCount) {
       await syncAllSulamData();
       dbListRows = await prisma.listSulam.findMany();
     }
 
     const prosesFilterKey = proses && proses !== 'ALL' ? proses.trim().toLowerCase() : '';
-    const normProses = (val?: string | null) => {
-      const t = (val || '').trim();
-      return t && t !== '-' ? t.toLowerCase() : '-';
-    };
-
-    const filteredByProsesRows = prosesFilterKey
-      ? allCalculatedRows.filter((r) => normProses(r.keteranganProses) === prosesFilterKey)
-      : allCalculatedRows;
 
     const filteredSummaryRows = prosesFilterKey
-      ? dbListRows.filter((r) => normProses(r.keteranganProses) === prosesFilterKey)
+      ? dbListRows.filter((r) => normalizeSulamProsesKey(r.keteranganProses) === prosesFilterKey)
       : dbListRows;
 
     // 4. Kalkulasi Summary Monitor Sulam Per Wilayah (AW01 s/d AW07) langsung dari tabel database ListSulam
@@ -247,130 +195,19 @@ export async function GET(request: NextRequest) {
       }))
       .sort((a, b) => b.value - a.value);
 
-    // 8. Filter Tabel List Sulam (Multi-Search Lokasi + Text Search & Selected Wilayah)
-    const selectedLocationTokens = locationsParam
-      ? locationsParam
-          .split(',')
-          .map((t) => t.trim().toUpperCase())
-          .filter(Boolean)
-      : [];
-
+    // 8. Filter Tabel List Sulam (Multi-Search Lokasi + Text Search + Wilayah + Sort via shared helper)
     const availableLocations = Array.from(
       new Set(allCalculatedRows.map((r) => String(r.lokasi || '').trim()).filter(Boolean))
     ).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
 
-    let filteredListRows = filteredByProsesRows;
-    if (selectedLocationTokens.length > 0 || search) {
-      const searchTokens = search
-        ? search
-            .split(',')
-            .map((t) => t.trim().toLowerCase())
-            .filter(Boolean)
-        : [];
-      const matchesFreeText = (r: (typeof filteredListRows)[number], q: string) =>
-        r.lokasi.toLowerCase().includes(q) ||
-        r.stsSaatIni.toLowerCase().includes(q) ||
-        r.jenisBibit.toLowerCase().includes(q) ||
-        r.kelasBibit.toLowerCase().includes(q) ||
-        r.wilayah.toLowerCase().includes(q) ||
-        r.spekBibit.toLowerCase().includes(q) ||
-        r.keteranganProses.toLowerCase().includes(q);
-
-      filteredListRows = filteredListRows.filter((r) => {
-        const lokUpper = r.lokasi.trim().toUpperCase();
-        const matchSelected =
-          selectedLocationTokens.length > 0 &&
-          selectedLocationTokens.some((tok) => lokUpper === tok || lokUpper.includes(tok));
-        const matchQuery =
-          searchTokens.length > 0 && searchTokens.some((tok) => matchesFreeText(r, tok));
-
-        if (selectedLocationTokens.length > 0 && searchTokens.length > 0) {
-          return matchSelected || matchQuery;
-        }
-        return selectedLocationTokens.length > 0 ? matchSelected : matchQuery;
-      });
-    }
-    if (wilayah && wilayah !== 'ALL' && wilayah !== 'Semua Wilayah') {
-      const wilList = wilayah.split(',').map((w) => w.trim().toUpperCase());
-      filteredListRows = filteredListRows.filter((r) => wilList.includes(r.wilayah.toUpperCase()));
-    }
-
-    if (sortBy) {
-      filteredListRows = [...filteredListRows].sort((a, b) => {
-        let cmp = 0;
-        switch (sortBy) {
-          case 'wilayah':
-            cmp = compareStrings(a.wilayah, b.wilayah, sortOrder);
-            break;
-          case 'lokasi':
-            cmp = compareStrings(a.lokasi, b.lokasi, sortOrder);
-            break;
-          case 'stsSaatIni':
-            cmp = compareStrings(a.stsSaatIni, b.stsSaatIni, sortOrder);
-            break;
-          case 'jenisBibit':
-            cmp = compareStrings(a.jenisBibit, b.jenisBibit, sortOrder);
-            break;
-          case 'kelasBibit':
-            cmp = compareStrings(a.kelasBibit, b.kelasBibit, sortOrder);
-            break;
-          case 'tglRawat':
-            cmp = compareDates(a.tglRawat, b.tglRawat, sortOrder);
-            break;
-          case 'tglFMax':
-            cmp = compareDates(a.tglFMax, b.tglFMax, sortOrder);
-            break;
-          case 'tglOrder':
-            cmp = compareDates(a.tglOrder, b.tglOrder, sortOrder);
-            break;
-          case 'umurForcing':
-            cmp = compareNumbers(a.umurForcingNum, b.umurForcingNum, sortOrder);
-            break;
-          case 'spekBibit':
-            cmp = compareStrings(a.spekBibit, b.spekBibit, sortOrder);
-            break;
-          case 'permintaanJumlah':
-            cmp = compareNumbers(a.permintaanJumlah, b.permintaanJumlah, sortOrder);
-            break;
-          case 'permintaanRit':
-            cmp = compareNumbers(a.permintaanRit, b.permintaanRit, sortOrder);
-            break;
-          case 'dropReal':
-            cmp = compareNumbers(a.dropReal, b.dropReal, sortOrder);
-            break;
-          case 'dropDev':
-            cmp = compareNumbers(a.dropDev, b.dropDev, sortOrder);
-            break;
-          case 'dropPct':
-            cmp = compareNumbers(a.dropPct, b.dropPct, sortOrder);
-            break;
-          case 'sulamReal':
-            cmp = compareNumbers(a.sulamReal, b.sulamReal, sortOrder);
-            break;
-          case 'sulamSaldo':
-            cmp = compareNumbers(a.sulamSaldo, b.sulamSaldo, sortOrder);
-            break;
-          case 'sulamPct':
-            cmp = compareNumbers(a.sulamPct === '-' ? null : a.sulamPctNum, b.sulamPct === '-' ? null : b.sulamPctNum, sortOrder);
-            break;
-          case 'sulamLastDate':
-            cmp = compareDates(a.sulamLastDate, b.sulamLastDate, sortOrder);
-            break;
-          case 'keteranganProses':
-            cmp = compareStrings(a.hasOrder ? a.keteranganProses : '-', b.hasOrder ? b.keteranganProses : '-', sortOrder);
-            break;
-          case 'keteranganMati':
-            cmp = compareStrings(a.keteranganMati, b.keteranganMati, sortOrder);
-            break;
-          case 'keteranganRitase':
-            cmp = compareStrings(a.keteranganRitase, b.keteranganRitase, sortOrder);
-            break;
-          default:
-            cmp = 0;
-        }
-        return cmp !== 0 ? cmp : compareStrings(a.lokasi, b.lokasi, 'asc');
-      });
-    }
+    const filteredListRows = filterAndSortListSulamRows(allCalculatedRows, {
+      proses,
+      wilayah,
+      search,
+      locations: locationsParam,
+      sortBy,
+      sortOrder,
+    });
 
     const totalCount = filteredListRows.length;
     const skip = (page - 1) * limit;

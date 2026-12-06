@@ -402,6 +402,25 @@ export default function MonitorSulamView() {
     return `${selectedWilayah.length} Wilayah`;
   };
 
+  const exportHref = useMemo(() => {
+    const params = new URLSearchParams();
+    if (selectedProses && selectedProses !== 'ALL') params.set('proses', selectedProses);
+    else if (selectedProses === 'ALL') params.set('proses', 'ALL');
+    const wilParam =
+      selectedWilayah.length > 0 && selectedWilayah.length < WILAYAH_LIST.length
+        ? selectedWilayah.join(',')
+        : '';
+    if (wilParam) params.set('wilayah', wilParam);
+    if (search.trim()) params.set('search', search.trim());
+    if (selectedSearchLocations.length > 0) params.set('locations', selectedSearchLocations.join(','));
+    if (sortBy) {
+      params.set('sortBy', sortBy);
+      params.set('sortOrder', sortOrder);
+    }
+    const qs = params.toString();
+    return qs ? `/api/sulam/export?${qs}` : '/api/sulam/export';
+  }, [selectedProses, selectedWilayah, search, selectedSearchLocations, sortBy, sortOrder]);
+
   const totalPages = Math.ceil(totalCount / pageSize) || 1;
 
   return (
@@ -485,7 +504,7 @@ export default function MonitorSulamView() {
           )}
 
           <a
-            href="/api/sulam/export"
+            href={exportHref}
             className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-white text-emerald-800 hover:bg-emerald-50 transition-colors shadow-xs cursor-pointer whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
