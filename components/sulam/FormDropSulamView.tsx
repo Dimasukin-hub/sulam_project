@@ -140,6 +140,7 @@ export default function FormDropSulamView() {
   async function handleSelectLokasi(lok: string, wil: string | null) {
     setSelectedLokasi(lok);
     setWilayah(wil || '');
+    setKelasBibit('');
     setIsLokasiDropdownOpen(false);
     setFormMessage(null);
 
@@ -152,9 +153,6 @@ export default function FormDropSulamView() {
         setLocationJenisBibit(json.data.jenisBibit || null);
         const orderClassLabel = json.data.formattedKelasBibit || json.data.spekBB || null;
         setBibitOrderedFromList(orderClassLabel);
-        if (orderClassLabel && !kelasBibit) {
-          setKelasBibit(orderClassLabel);
-        }
         setMonitorDropInfo({
           orderedRit: json.data.ritCD || 0,
           droppedRit: 0,
@@ -242,7 +240,8 @@ export default function FormDropSulamView() {
         text: json.message || 'Transaksi drop sulam berhasil disimpan dan mengupdate tabel ListSulam!',
       });
 
-      // Reset input rit
+      // Reset input tanggal & rit
+      setTanggal('');
       setRitCD('');
       setRitFuso('');
       fetchDropHistory();

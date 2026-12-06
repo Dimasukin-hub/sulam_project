@@ -239,6 +239,7 @@ export default function FormRealisasiSulamView() {
       });
 
       // Reset inputs
+      setTanggal('');
       setJumlahTk('');
       setJumlahBibit('');
       fetchRealHistory();

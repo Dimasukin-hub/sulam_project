@@ -250,16 +250,10 @@ export default function FormOrderSulamView() {
         setWilayah(d.wilayah || '');
         setUsiaVal(d.usia !== undefined ? d.usia : null);
         setUsiaDisplay(d.usia !== null && d.usia !== undefined ? `${d.usia} Bulan` : '');
-        const matchedKelas = d.kelasBibit
-          ? KELAS_BIBIT_OPTIONS.find((opt) => opt.toLowerCase() === String(d.kelasBibit).trim().toLowerCase())
-          : undefined;
-        setKelasBibit(matchedKelas || '');
+        setKelasBibit('');
         setRitCD(d.ritCD || '');
         setRitFuso(d.ritFuso || '');
-        const matchedKet = d.keterangan
-          ? KETERANGAN_SULAM_OPTIONS.find((opt) => opt.toLowerCase() === String(d.keterangan).trim().toLowerCase())
-          : undefined;
-        setKeterangan(matchedKet || '');
+        setKeterangan('');
       }
     } catch (err) {
       console.error('Lookup failed:', err);
@@ -1284,7 +1278,7 @@ export default function FormOrderSulamView() {
                           </td>
 
                           {/* 9. Keterangan */}
-                          <td className="border border-black text-left px-2 text-[10.5px]">
+                          <td className="border border-black text-center px-2 text-[10.5px]">
                             {isFilled ? activeFormDoc.keterangan || '' : ''}
                           </td>
                         </tr>
