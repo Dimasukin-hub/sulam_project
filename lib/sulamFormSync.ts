@@ -187,7 +187,10 @@ export async function resolveLocationRealSpec(
     const { stdRitCD } = await resolveSulamSpekRit(bibitOrdered);
     return { bibitOrdered, stdRit: stdRitCD };
   }
-  const ls = await prisma.listSulam.findUnique({ where: { lokasi: lokasi.trim().toUpperCase() } });
+  const ls = await prisma.listSulam.findFirst({
+    where: { lokasi: lokasi.trim().toUpperCase() },
+    orderBy: [{ tglOrder: 'desc' }, { id: 'desc' }],
+  });
   if (ls?.spekBibit) {
     bibitOrdered = ls.spekBibit;
     const { stdRitCD } = await resolveSulamSpekRit(bibitOrdered);

@@ -181,6 +181,7 @@ export async function GET(request: NextRequest) {
       }),
       prisma.listSulam.findFirst({
         where: { lokasi: cleanLokasi },
+        orderBy: [{ tglOrder: 'desc' }, { id: 'desc' }],
       }),
       prisma.masterDataOrderSulam.findMany({
         where: { lokasi: cleanLokasi },

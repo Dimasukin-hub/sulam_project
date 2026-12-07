@@ -41,11 +41,11 @@ export async function GET(request: NextRequest) {
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
     const limit = Math.max(1, Math.min(500, parseInt(searchParams.get('limit') || '50', 10)));
 
-    // Kalkulasi baris tabel Monitoring & sinkronisasi ListSulam DB jika jumlah lokasi berubah
+    // Kalkulasi baris tabel Monitoring & sinkronisasi ListSulam DB per baris Order
     const [{ allCalculatedRows, prosesList }, initialDbListRows, masterSpekRows] = await Promise.all([
       computeListSulamRows(),
       prisma.listSulam.findMany({
-        select: { spekBibit: true, keteranganProses: true, dropDev: true },
+        select: { orderId: true, spekBibit: true, keteranganProses: true, dropDev: true },
       }),
       prisma.masterSpekBibitSulam.findMany({
         orderBy: { id: 'asc' },
@@ -53,14 +53,14 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
-    const uniqueActiveLocationCount = new Set(
-      allCalculatedRows.map((r) => r.lokasi.trim().toUpperCase())
-    ).size;
     let dbListRows = initialDbListRows;
-    if (dbListRows.length !== uniqueActiveLocationCount) {
+    const needsListSync =
+      dbListRows.length !== allCalculatedRows.length ||
+      (allCalculatedRows.some((r) => r.orderId !== null) && dbListRows.some((r) => r.orderId === null));
+    if (needsListSync) {
       await syncAllSulamData();
       dbListRows = await prisma.listSulam.findMany({
-        select: { spekBibit: true, keteranganProses: true, dropDev: true },
+        select: { orderId: true, spekBibit: true, keteranganProses: true, dropDev: true },
       });
     }
 

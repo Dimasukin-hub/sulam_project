@@ -59,6 +59,7 @@ export interface ListSulamSummaryResult {
 }
 
 interface ListSulamDbSyncRow {
+  orderId: number | null;
   wilayah: string | null;
   lokasi: string;
   stsSaatIni: string | null;
@@ -328,7 +329,7 @@ async function computeListSulamInternal(): Promise<{
     };
   };
 
-  const dbSyncMap = new Map<string, ListSulamDbSyncRow>();
+  const dbSyncRows: ListSulamDbSyncRow[] = [];
   const allCalculatedRows: ListSulamCalculatedRow[] = [];
 
   for (const cleanLok of allLocationKeys) {
@@ -373,12 +374,6 @@ async function computeListSulamInternal(): Promise<{
     const dropBuckets = partitionRecordsByOrder(orderEntries, lokDrops);
     const realBuckets = partitionRecordsByOrder(orderEntries, lokReals);
 
-    let aggPermintaanJumlah = 0;
-    let aggPermintaanRit = 0;
-    let aggDropReal = 0;
-    let aggSulamReal = 0;
-    let aggSulamLastDate: Date | null = null;
-
     for (let ordIdx = 0; ordIdx < orderEntries.length; ordIdx++) {
       const ord = orderEntries[ordIdx];
       const drpBucketRit = summarizeDropBucket(dropBuckets[ordIdx] || []);
@@ -388,7 +383,7 @@ async function computeListSulamInternal(): Promise<{
       const permintaanJumlah = ord?.jumlah ?? 0;
       const permintaanRit = ord?.rit ?? 0;
       const orderRealRit = ord?.permintaanRealRit ?? 0;
-      // Opsi 2: Jika baris order ini memiliki permintaanRealRit > 0 gunakan itu, jika tidak pakai drop bucket-nya
+      // Jika baris order ini memiliki permintaanRealRit > 0 gunakan itu; jika 0 hanya gunakan drop bucket milik order ini
       const effectiveBucketDropRit = orderRealRit > 0 ? 0 : drpBucketRit;
       const dropReal = Number((orderRealRit + effectiveBucketDropRit).toFixed(2));
       const dropDev = Number((permintaanRit - dropReal).toFixed(2));
@@ -406,14 +401,6 @@ async function computeListSulamInternal(): Promise<{
       if (dropReal > 0) {
         sulamPctNum = Number(((sulamReal / dropReal) * 100).toFixed(1));
         sulamPct = sulamPctNum;
-      }
-
-      aggPermintaanJumlah += permintaanJumlah;
-      aggPermintaanRit += permintaanRit;
-      aggDropReal += dropReal;
-      aggSulamReal += sulamReal;
-      if (rowLastDate && (!aggSulamLastDate || rowLastDate > aggSulamLastDate)) {
-        aggSulamLastDate = rowLastDate;
       }
 
       const rowWil = normalizeSulamWilayah(
@@ -452,55 +439,40 @@ async function computeListSulamInternal(): Promise<{
         keteranganMati: ord?.keteranganMati || '-',
         keteranganRitase: ord?.keteranganRitase || '-',
       });
+
+      // Simpan 1 baris per baris Order di tabel database ListSulam agar tidak menggabungkan permintaanRealRit antar order di lokasi sama
+      dbSyncRows.push({
+        orderId: ord?.id ?? null,
+        wilayah: cleanOptionalText(rowWil || wil),
+        lokasi: cleanLok,
+        stsSaatIni: cleanOptionalText(stsSaatIni),
+        jenisBibit: cleanOptionalText(jenisBibit),
+        kelasBibit: cleanOptionalText(kelasBibit),
+        tglRawat: matchedMaster?.tglRawat ?? null,
+        tglFMax: tglFMaxDate,
+        tglOrder: ord?.tanggalOrder ?? null,
+        umurForcing: umurForcingNum,
+        permintaanJumlah,
+        permintaanRit,
+        dropReal,
+        dropDev,
+        dropPct: dropPct ?? 0,
+        sulamReal,
+        sulamSaldo,
+        sulamPct: sulamPct === '-' ? null : sulamPctNum,
+        sulamLastDate: rowLastDate,
+        spekBibit: cleanOptionalText(ord?.spekBibit),
+        keteranganProses: cleanOptionalText(canonicalKp),
+        keteranganMati: cleanOptionalText(ord?.keteranganMati),
+        keteranganRitase: cleanOptionalText(ord?.keteranganRitase),
+      });
     }
-
-    // Aggregate per-location totals for physical ListSulam DB table (lokasi is @unique)
-    const latestOrd = lokOrders[0] || null;
-    const aggDropRealRounded = Number(aggDropReal.toFixed(2));
-    const aggSulamRealRounded = Number(aggSulamReal.toFixed(2));
-    const aggDropDev = Number((aggPermintaanRit - aggDropRealRounded).toFixed(2));
-    const aggDropPct =
-      aggPermintaanRit > 0 && Number.isFinite((aggDropRealRounded / aggPermintaanRit) * 100)
-        ? Number(((aggDropRealRounded / aggPermintaanRit) * 100).toFixed(1))
-        : 0;
-    const aggSulamSaldo = Number((aggDropRealRounded - aggSulamRealRounded).toFixed(2));
-    const aggSulamPct =
-      aggDropRealRounded > 0 && Number.isFinite((aggSulamRealRounded / aggDropRealRounded) * 100)
-        ? Number(((aggSulamRealRounded / aggDropRealRounded) * 100).toFixed(1))
-        : null;
-    const latestKpRaw = latestOrd?.keteranganProses?.trim();
-    const latestCanonicalKp = latestKpRaw ? prosesMap.get(latestKpRaw.toLowerCase()) || latestKpRaw : '-';
-
-    dbSyncMap.set(cleanLok, {
-      wilayah: cleanOptionalText(wil),
-      lokasi: cleanLok,
-      stsSaatIni: cleanOptionalText(stsSaatIni),
-      jenisBibit: cleanOptionalText(jenisBibit),
-      kelasBibit: cleanOptionalText(kelasBibit),
-      tglRawat: matchedMaster?.tglRawat ?? null,
-      tglFMax: tglFMaxDate,
-      tglOrder: latestOrd?.tanggalOrder ?? null,
-      umurForcing: umurForcingNum,
-      permintaanJumlah: aggPermintaanJumlah,
-      permintaanRit: aggPermintaanRit,
-      dropReal: aggDropRealRounded,
-      dropDev: aggDropDev,
-      dropPct: aggDropPct,
-      sulamReal: aggSulamRealRounded,
-      sulamSaldo: aggSulamSaldo,
-      sulamPct: aggSulamPct,
-      sulamLastDate: aggSulamLastDate,
-      spekBibit: cleanOptionalText(latestOrd?.spekBibit),
-      keteranganProses: cleanOptionalText(latestCanonicalKp),
-      keteranganMati: cleanOptionalText(latestOrd?.keteranganMati),
-      keteranganRitase: cleanOptionalText(latestOrd?.keteranganRitase),
-    });
   }
 
   return {
     allCalculatedRows,
     prosesList: Array.from(prosesMap.values()).sort(),
-    dbSyncRows: Array.from(dbSyncMap.values()),
+    dbSyncRows,
   };
 }
 

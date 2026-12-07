@@ -75,8 +75,9 @@ model MasterSpekBibitSulam {
 
 model ListSulam {
   id                 Int       @id @default(autoincrement())
+  orderId            Int?      // Tautan ID MasterDataOrderSulam per baris order
   wilayah            String?   // 1. Wilayah
-  lokasi             String    @unique // 2. Lokasi
+  lokasi             String    // 2. Lokasi (bisa >1 baris jika ada >1 order di lokasi sama)
   stsSaatIni         String?   // 3. Sts Saat Ini (dari StsSap.statusLokasi)
   jenisBibit         String?   // 4. Jenis Bibit
   kelasBibit         String?   // 5. Kelas Bibit
@@ -110,6 +111,7 @@ model ListSulam {
   updatedAt          DateTime  @updatedAt
 
   @@index([lokasi])
+  @@index([orderId])
   @@index([wilayah])
 }
 
