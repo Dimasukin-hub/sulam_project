@@ -13,16 +13,28 @@ import {
   Search,
   MapPin,
   Layers,
-  Users,
   Sprout,
   XCircle,
   Pencil,
   Trash2,
   X,
+  Plus,
 } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
 import DeleteConfirmationModal from '@/components/DeleteConfirmationModal';
 import SulamSelectDropdown from '@/components/sulam/SulamSelectDropdown';
+import { normalizeSpekBibitLabel, SPEK_BIBIT_STANDARD_OPTIONS } from '@/lib/sulamClassOptions';
+
+interface SpekSummaryInfo {
+  spek: string;
+  latestOrderId: number | null;
+  orderedRit: number;
+  dropRitTotal: number;
+  dropBtgTotal: number;
+  realBtgTotal: number;
+  saldoBibitBtg: number;
+  stdRit: number;
+}
 
 interface MasterLokasiItem {
   lokasi: string;
@@ -34,10 +46,55 @@ interface MasterLokasiItem {
   dropStdRit?: number;
   realBtgTotal?: number;
   saldoBibitBtg?: number;
+  droppedSpeks?: string[];
 }
 
+interface RealSlotState {
+  id: string;
+  lokasi: string;
+  wilayah: string;
+  tanggal: string;
+  jenisBibitDrop: string;
+  jumlahTk: number | '';
+  jumlahBibit: number | '';
+  droppedSpeks: string[];
+  spekSummaries: Record<string, SpekSummaryInfo>;
+  primarySummary: {
+    dropRitTotal: number;
+    dropBtgTotal: number;
+    dropSpek: string | null;
+    realBtgTotal: number;
+    saldoBibitBtg: number;
+  } | null;
+  calMonth: number;
+  calYear: number;
+}
+
+function createEmptyRealSlot(): RealSlotState {
+  const now = new Date();
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    lokasi: '',
+    wilayah: '',
+    tanggal: '',
+    jenisBibitDrop: '',
+    jumlahTk: '',
+    jumlahBibit: '',
+    droppedSpeks: [],
+    spekSummaries: {},
+    primarySummary: null,
+    calMonth: now.getMonth(),
+    calYear: now.getFullYear(),
+  };
+}
+
+const MONTH_NAMES = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+];
+
 export default function FormRealisasiSulamView() {
-  const { user, canEditMenuAccess, isMenuViewOnlyAccess, getPortalPermissions } = useAuth();
+  const { canEditMenuAccess, isMenuViewOnlyAccess, getPortalPermissions } = useAuth();
   const canEditRealForm = canEditMenuAccess('sulam', 'form_realisasi_sulam');
   const isRealViewOnly = isMenuViewOnlyAccess('sulam', 'form_realisasi_sulam');
   const sulamPerms = getPortalPermissions('sulam');
@@ -45,29 +102,15 @@ export default function FormRealisasiSulamView() {
   const canDeleteReal = !isRealViewOnly && canEditRealForm && sulamPerms.canDeleteTransactions;
   const canShowActionCol = canEditReal || canDeleteReal;
 
-  // Form states
   const [lokasiList, setLokasiList] = useState<MasterLokasiItem[]>([]);
-  const [selectedLokasi, setSelectedLokasi] = useState('');
-  const [lokasiSearch, setLokasiSearch] = useState('');
-  const [isLokasiDropdownOpen, setIsLokasiDropdownOpen] = useState(false);
+  const [slots, setSlots] = useState<RealSlotState[]>(() => [
+    createEmptyRealSlot(),
+    createEmptyRealSlot(),
+    createEmptyRealSlot(),
+  ]);
+  const [openLokasiSlotId, setOpenLokasiSlotId] = useState<string | null>(null);
+  const [openCalendarSlotId, setOpenCalendarSlotId] = useState<string | null>(null);
 
-  const [wilayah, setWilayah] = useState('');
-  const [statusTanaman, setStatusTanaman] = useState('');
-  const [spekBibit, setSpekBibit] = useState('');
-  const [selectedLokasiDetail, setSelectedLokasiDetail] = useState<MasterLokasiItem | null>(null);
-
-  // Datepicker states
-  const today = new Date();
-  const [tanggal, setTanggal] = useState<string>('');
-  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
-  const [calendarMonth, setCalendarMonth] = useState(today.getMonth());
-  const [calendarYear, setCalendarYear] = useState(today.getFullYear());
-
-  // Input Jumlah TK & Jumlah Bibit
-  const [jumlahTk, setJumlahTk] = useState<number | ''>('');
-  const [jumlahBibit, setJumlahBibit] = useState<number | ''>('');
-
-  // Submission & History states
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formMessage, setFormMessage] = useState<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null);
   const [realHistory, setRealHistory] = useState<any[]>([]);
@@ -78,13 +121,13 @@ export default function FormRealisasiSulamView() {
   const [editLokasi, setEditLokasi] = useState('');
   const [editWilayah, setEditWilayah] = useState('');
   const [editTanggal, setEditTanggal] = useState('');
+  const [editJenisDrop, setEditJenisDrop] = useState('');
   const [editJumlahTk, setEditJumlahTk] = useState<number | ''>('');
   const [editJumlahBibit, setEditJumlahBibit] = useState<number | ''>('');
   const [isEditSaving, setIsEditSaving] = useState(false);
   const [deletingItem, setDeletingItem] = useState<any | null>(null);
   const [isDeletingItem, setIsDeletingItem] = useState(false);
 
-  // 1. Fetch lokasi options
   async function fetchLokasiOptions() {
     try {
       const res = await fetch('/api/sulam/lookup-lokasi');
@@ -100,28 +143,36 @@ export default function FormRealisasiSulamView() {
   useEffect(() => {
     fetchLokasiOptions();
     fetchRealHistory();
+    const handleSync = () => {
+      fetchLokasiOptions();
+      fetchRealHistory();
+    };
+    window.addEventListener('sulam_updated', handleSync);
+    window.addEventListener('master_data_updated', handleSync);
+    return () => {
+      window.removeEventListener('sulam_updated', handleSync);
+      window.removeEventListener('master_data_updated', handleSync);
+    };
   }, []);
 
-  // Close dropdowns on outside click
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
       if (!target.closest('.lokasi-dropdown-container')) {
-        setIsLokasiDropdownOpen(false);
+        setOpenLokasiSlotId(null);
       }
       if (!target.closest('.datepicker-dropdown-container')) {
-        setIsCalendarOpen(false);
+        setOpenCalendarSlotId(null);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // 2. Fetch riwayat transaksi realisasi
   async function fetchRealHistory() {
     setIsHistoryLoading(true);
     try {
-      const res = await fetch('/api/sulam/form-realisasi?limit=25');
+      const res = await fetch('/api/sulam/form-realisasi?limit=30');
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
         setRealHistory(json.data);
@@ -133,32 +184,49 @@ export default function FormRealisasiSulamView() {
     }
   }
 
-  // 3. Handle location selection -> Auto lookup wilayah
-  async function handleSelectLokasi(lok: string, wil: string | null) {
-    setSelectedLokasi(lok);
-    setWilayah(wil || '');
-    setIsLokasiDropdownOpen(false);
+  const updateSlot = (slotId: string, patch: Partial<RealSlotState>) => {
+    setSlots((prev) => prev.map((s) => (s.id === slotId ? { ...s, ...patch } : s)));
+  };
+
+  async function handleSelectLokasi(slotId: string, lok: string, wil: string | null) {
+    const meta = lokasiList.find((item) => item.lokasi.trim().toUpperCase() === lok.trim().toUpperCase());
+    updateSlot(slotId, {
+      lokasi: lok,
+      wilayah: wil || meta?.wilayah || '',
+      droppedSpeks: meta?.droppedSpeks || [],
+      spekSummaries: {},
+      primarySummary: meta
+        ? {
+            dropRitTotal: meta.dropRitTotal ?? 0,
+            dropBtgTotal: meta.dropBtgTotal ?? 0,
+            dropSpek: meta.dropSpek ?? null,
+            realBtgTotal: meta.realBtgTotal ?? 0,
+            saldoBibitBtg: meta.saldoBibitBtg ?? 0,
+          }
+        : null,
+    });
+    setOpenLokasiSlotId(null);
     setFormMessage(null);
-    const listMatch = lokasiList.find((item) => item.lokasi.trim().toUpperCase() === lok.trim().toUpperCase());
-    setSelectedLokasiDetail(listMatch || null);
 
     try {
       const res = await fetch(`/api/sulam/lookup-lokasi?lokasi=${encodeURIComponent(lok)}`);
       const json = await res.json();
       if (json.success && json.data) {
-        if (json.data.wilayah) setWilayah(json.data.wilayah);
-        setStatusTanaman(json.data.keterangan || '-');
-        setSpekBibit(json.data.spekBB || '-');
-        setSelectedLokasiDetail({
-          lokasi: json.data.lokasi || lok,
-          wilayah: json.data.wilayah || wil,
-          status: json.data.keterangan || null,
-          dropRitTotal: json.data.dropRitTotal ?? 0,
-          dropBtgTotal: json.data.dropBtgTotal ?? 0,
-          dropSpek: json.data.dropSpek ?? null,
-          dropStdRit: json.data.dropStdRit ?? 0,
-          realBtgTotal: json.data.realBtgTotal ?? 0,
-          saldoBibitBtg: json.data.saldoBibitBtg ?? 0,
+        const d = json.data;
+        const nextDroppedSpeks: string[] = Array.isArray(d.droppedSpeks)
+          ? d.droppedSpeks
+          : meta?.droppedSpeks || [];
+        updateSlot(slotId, {
+          wilayah: d.wilayah || wil || meta?.wilayah || '',
+          droppedSpeks: nextDroppedSpeks,
+          spekSummaries: d.spekSummaries || {},
+          primarySummary: {
+            dropRitTotal: d.dropRitTotal ?? 0,
+            dropBtgTotal: d.dropBtgTotal ?? 0,
+            dropSpek: d.dropSpek ?? null,
+            realBtgTotal: d.realBtgTotal ?? 0,
+            saldoBibitBtg: d.saldoBibitBtg ?? 0,
+          },
         });
       }
     } catch (e) {
@@ -166,66 +234,122 @@ export default function FormRealisasiSulamView() {
     }
   }
 
-  // Datepicker helper
-  const MONTH_NAMES = [
-    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
-  ];
-
   const formatDateDisplay = (dateStr: string) => {
     if (!dateStr) return '';
     const d = new Date(dateStr);
     if (isNaN(d.getTime())) return dateStr;
-    const day = String(d.getDate()).padStart(2, '0');
-    const month = MONTH_NAMES[d.getMonth()];
-    const year = d.getFullYear();
-    return `${day} ${month} ${year}`;
+    return `${String(d.getDate()).padStart(2, '0')} ${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`;
   };
 
-  const getDaysInMonth = (year: number, month: number) => {
-    return new Date(year, month + 1, 0).getDate();
+  const getDaysInMonth = (year: number, month: number) => new Date(year, month + 1, 0).getDate();
+  const getFirstDayOfWeek = (year: number, month: number) => new Date(year, month, 1).getDay();
+
+  // Dropdown Jenis Bibit Drop: opsi yang ada dropnya tampil di paling atas dengan badge Ada Drop
+  const buildJenisDropOptions = (droppedSpeks: string[]) => {
+    const normDropped = new Set(droppedSpeks.map((s) => normalizeSpekBibitLabel(s).toLowerCase()));
+    const badged: Array<{ value: string; label: string; badge?: string }> = [];
+    const regular: Array<{ value: string; label: string; badge?: string }> = [];
+    for (const opt of SPEK_BIBIT_STANDARD_OPTIONS) {
+      if (normDropped.has(opt.toLowerCase())) {
+        badged.push({ value: opt, label: opt, badge: 'Ada Drop' });
+      } else {
+        regular.push({ value: opt, label: opt });
+      }
+    }
+    return [...badged, ...regular];
   };
 
-  const getFirstDayOfWeek = (year: number, month: number) => {
-    return new Date(year, month, 1).getDay();
+  const getSlotSaldoSummary = (slot: RealSlotState) => {
+    if (slot.jenisBibitDrop) {
+      const matchedKey = Object.keys(slot.spekSummaries).find(
+        (k) => k.toLowerCase() === slot.jenisBibitDrop.trim().toLowerCase()
+      );
+      if (matchedKey) {
+        const s = slot.spekSummaries[matchedKey];
+        return {
+          dropRitTotal: s.dropRitTotal,
+          dropBtgTotal: s.dropBtgTotal,
+          dropSpek: s.spek,
+          realBtgTotal: s.realBtgTotal,
+          saldoBibitBtg: s.saldoBibitBtg,
+          latestOrderId: s.latestOrderId,
+        };
+      }
+      return {
+        dropRitTotal: 0,
+        dropBtgTotal: 0,
+        dropSpek: slot.jenisBibitDrop,
+        realBtgTotal: 0,
+        saldoBibitBtg: 0,
+        latestOrderId: null,
+      };
+    }
+    return slot.primarySummary ? { ...slot.primarySummary, latestOrderId: null } : null;
   };
 
-  // Submit Handler
+  const getFilledSlots = () =>
+    slots.filter(
+      (s) =>
+        s.lokasi.trim() !== '' ||
+        s.tanggal.trim() !== '' ||
+        s.jumlahTk !== '' ||
+        s.jumlahBibit !== '' ||
+        s.jenisBibitDrop.trim() !== ''
+    );
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (isRealViewOnly || !canEditRealForm) {
       setFormMessage({ type: 'error', text: 'Mode View Only: Anda tidak memiliki izin menyimpan Form Realisasi Sulam.' });
       return;
     }
-    if (!selectedLokasi) {
-      setFormMessage({ type: 'error', text: 'Lokasi wajib dipilih!' });
-      return;
-    }
-    if (!tanggal) {
-      setFormMessage({ type: 'error', text: 'Tanggal realisasi wajib dipilih!' });
+
+    const filled = getFilledSlots();
+    if (filled.length === 0) {
+      setFormMessage({ type: 'error', text: 'Isi minimal 1 lokasi realisasi terlebih dahulu!' });
       return;
     }
 
-    const nBibit = Number(jumlahBibit) || 0;
-    if (nBibit <= 0) {
-      setFormMessage({ type: 'error', text: 'Jumlah bibit harus lebih dari 0!' });
-      return;
+    for (let i = 0; i < filled.length; i++) {
+      const s = filled[i];
+      if (!s.lokasi.trim()) {
+        setFormMessage({ type: 'error', text: `Kotak Realisasi #${i + 1}: Lokasi wajib dipilih!` });
+        return;
+      }
+      if (!s.tanggal) {
+        setFormMessage({ type: 'error', text: `Lokasi ${s.lokasi}: Tanggal realisasi wajib dipilih!` });
+        return;
+      }
+      const nBibit = Number(s.jumlahBibit) || 0;
+      if (nBibit <= 0) {
+        setFormMessage({ type: 'error', text: `Lokasi ${s.lokasi}: Jumlah bibit harus lebih dari 0!` });
+        return;
+      }
     }
 
     setIsSubmitting(true);
     setFormMessage(null);
 
     try {
+      const items = filled.map((s) => {
+        const matchedSpecKey = Object.keys(s.spekSummaries).find(
+          (k) => k.toLowerCase() === s.jenisBibitDrop.trim().toLowerCase()
+        );
+        return {
+          lokasi: s.lokasi.trim().toUpperCase(),
+          wilayah: s.wilayah.trim().toUpperCase(),
+          tanggal: s.tanggal,
+          jumlahTk: Number(s.jumlahTk) || 0,
+          jumlahBibit: Number(s.jumlahBibit) || 0,
+          jenisBibitDrop: s.jenisBibitDrop.trim(),
+          orderId: matchedSpecKey ? s.spekSummaries[matchedSpecKey]?.latestOrderId : null,
+        };
+      });
+
       const res = await fetch('/api/sulam/form-realisasi', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          lokasi: selectedLokasi,
-          wilayah,
-          tanggal,
-          jumlahTk: Number(jumlahTk) || 0,
-          jumlahBibit: nBibit,
-        }),
+        body: JSON.stringify({ items }),
       });
 
       const json = await res.json();
@@ -235,18 +359,12 @@ export default function FormRealisasiSulamView() {
 
       setFormMessage({
         type: 'success',
-        text: json.message || 'Transaksi realisasi sulam berhasil disimpan, baris baru ditambahkan ke MasterDataRealSulam, dan ListSulam diperbarui!',
+        text: json.message || 'Transaksi realisasi sulam berhasil disimpan!',
       });
 
-      // Reset inputs
-      setTanggal('');
-      setJumlahTk('');
-      setJumlahBibit('');
+      setSlots([createEmptyRealSlot(), createEmptyRealSlot(), createEmptyRealSlot()]);
       fetchRealHistory();
       fetchLokasiOptions();
-      if (selectedLokasi) {
-        handleSelectLokasi(selectedLokasi, wilayah || null);
-      }
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('sulam_updated'));
         window.dispatchEvent(new CustomEvent('master_data_updated'));
@@ -263,6 +381,7 @@ export default function FormRealisasiSulamView() {
     setEditLokasi(item.lokasi || '');
     setEditWilayah(item.wilayah || '');
     setEditTanggal(item.tanggal ? new Date(item.tanggal).toISOString().slice(0, 10) : '');
+    setEditJenisDrop(item.jenisBibitDrop || '');
     setEditJumlahTk(item.jumlahTk ?? 0);
     setEditJumlahBibit(item.jumlahBibit ?? 0);
   }
@@ -303,6 +422,7 @@ export default function FormRealisasiSulamView() {
           lokasi: editLokasi,
           wilayah: editWilayah,
           tanggal: editTanggal,
+          jenisBibitDrop: editJenisDrop.trim(),
           jumlahTk: Number(editJumlahTk) || 0,
           jumlahBibit: nBibit,
         }),
@@ -354,20 +474,6 @@ export default function FormRealisasiSulamView() {
     }
   }
 
-  // Filtered dropdown options
-  const filteredLokasiList = lokasiList.filter((item) =>
-    item.lokasi.toLowerCase().includes((selectedLokasi || '').toLowerCase()) ||
-    (item.wilayah && item.wilayah.toLowerCase().includes((selectedLokasi || '').toLowerCase()))
-  );
-
-  const selectedLokasiMeta =
-    selectedLokasiDetail &&
-    selectedLokasiDetail.lokasi.trim().toUpperCase() === selectedLokasi.trim().toUpperCase()
-      ? selectedLokasiDetail
-      : lokasiList.find(
-          (item) => item.lokasi.trim().toUpperCase() === selectedLokasi.trim().toUpperCase()
-        ) || null;
-
   return (
     <div className="space-y-4 sm:space-y-6 w-full pb-12">
       {/* HEADER SECTION */}
@@ -377,7 +483,7 @@ export default function FormRealisasiSulamView() {
           <div>
             <h1 className="text-2xl font-black tracking-tight">Form Realisasi Sulam</h1>
             <p className="text-xs text-white/80 mt-1 max-w-xl">
-              Pencatatan realisasi penanaman bibit sulam di lokasi lahan.
+              Pencatatan realisasi penanaman bibit sulam di lokasi lahan sesuai jenis bibit yang sudah di-drop.
             </p>
           </div>
         </div>
@@ -401,8 +507,11 @@ export default function FormRealisasiSulamView() {
         </div>
       )}
 
-      {/* FORM INPUT SECTION */}
-      <form onSubmit={handleSubmit} className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-6">
+      {/* FORM INPUT SECTION (Default 3 Lokasi + Tambah Lokasi) */}
+      <form
+        onSubmit={handleSubmit}
+        className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-5"
+      >
         <h2 className="text-sm font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
           <Layers className="w-4 h-4 text-teal-600" />
           <span>Input Data Realisasi Tanam Sulam</span>
@@ -414,319 +523,367 @@ export default function FormRealisasiSulamView() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {/* 1. KOTAK LOKASI (INPUT ALA GORONG-GORONG) */}
-          <div className="relative lokasi-dropdown-container">
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
-              <MapPin className="w-3.5 h-3.5 text-slate-500" />
-              <span>Lokasi <b className="text-rose-500">*</b></span>
-            </label>
+        <div className="space-y-4">
+          {slots.map((slot, slotIdx) => {
+            const filteredLokasiList = lokasiList.filter(
+              (item) =>
+                item.lokasi.toLowerCase().includes(slot.lokasi.toLowerCase()) ||
+                (item.wilayah && item.wilayah.toLowerCase().includes(slot.lokasi.toLowerCase()))
+            );
+            const isLokOpen = openLokasiSlotId === slot.id;
+            const isCalOpen = openCalendarSlotId === slot.id;
+            const jenisDropOpts = buildJenisDropOptions(slot.droppedSpeks);
+            const saldoInfo = slot.lokasi ? getSlotSaldoSummary(slot) : null;
 
-            <div className="relative">
-              <input
-                type="text"
-                value={selectedLokasi}
-                onChange={(e) => {
-                  const val = e.target.value.toUpperCase();
-                  setSelectedLokasi(val);
-                  setIsLokasiDropdownOpen(true);
-                  const match = lokasiList.find((item) => item.lokasi.trim().toUpperCase() === val.trim());
-                  if (match) {
-                    handleSelectLokasi(match.lokasi, match.wilayah);
-                  } else {
-                    setSelectedLokasiDetail(null);
-                  }
-                }}
-                onFocus={() => setIsLokasiDropdownOpen(true)}
-                placeholder=""
-                className="w-full pl-3.5 pr-9 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border-2 border-slate-300 dark:border-slate-600 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none"
-              />
-
-              {selectedLokasi ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedLokasi('');
-                    setWilayah('');
-                    setStatusTanaman('');
-                    setSpekBibit('');
-                    setSelectedLokasiDetail(null);
-                    setIsLokasiDropdownOpen(false);
-                  }}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer p-0.5"
-                  title="Hapus / Reset Lokasi"
-                >
-                  <XCircle className="w-4 h-4" />
-                </button>
-              ) : (
-                <Search className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-              )}
-            </div>
-
-            {/* Dropdown Options */}
-            {isLokasiDropdownOpen && (
-              <div className="absolute left-0 right-0 top-full mt-1.5 max-h-48 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border-2 border-slate-300 dark:border-slate-700 shadow-xl z-50 divide-y divide-slate-100 dark:divide-slate-800 scrollbar-thin">
-                {filteredLokasiList.length === 0 ? (
-                  <div className="px-3 py-2 text-xs text-slate-400 text-center">Lokasi tidak ditemukan</div>
-                ) : (
-                  filteredLokasiList.map((item) => (
+            return (
+              <div
+                key={slot.id}
+                className="p-4 rounded-2xl bg-slate-50/70 dark:bg-slate-800/35 border border-slate-200/90 dark:border-slate-700/80 space-y-4"
+              >
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/70 dark:border-slate-700/70">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-teal-700 dark:text-teal-400">
+                    Lokasi Realisasi #{slotIdx + 1}
+                  </span>
+                  {slots.length > 1 && (
                     <button
-                      key={item.lokasi}
                       type="button"
-                      onClick={() => {
-                        handleSelectLokasi(item.lokasi, item.wilayah);
-                        setIsLokasiDropdownOpen(false);
-                      }}
-                      className="w-full px-3.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                      onClick={() => setSlots((prev) => prev.filter((item) => item.id !== slot.id))}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
                     >
-                      <span className="font-bold text-teal-600">{item.lokasi}</span>
-                      <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                        {((item.dropBtgTotal ?? 0) > 0 || (item.realBtgTotal ?? 0) > 0) && (
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                              (item.saldoBibitBtg ?? 0) > 0
-                                ? 'bg-teal-100 text-teal-800 dark:bg-teal-900/50 dark:text-teal-300'
-                                : 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300'
-                            }`}
-                          >
-                            Saldo {(item.saldoBibitBtg ?? 0).toLocaleString('id-ID')} btg • Drop {item.dropRitTotal ?? 0} rit
-                          </span>
-                        )}
-                        <span className="text-[10.5px] font-mono text-slate-400">{item.wilayah || '-'}</span>
-                      </div>
+                      <Trash2 className="w-3 h-3" />
+                      <span>Hapus</span>
                     </button>
-                  ))
-                )}
-              </div>
-            )}
-
-            {/* Badge Saldo Bibit yang Sudah Di-Drop */}
-            {selectedLokasiMeta && (
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                {(selectedLokasiMeta.dropBtgTotal ?? 0) > 0 || (selectedLokasiMeta.realBtgTotal ?? 0) > 0 ? (
-                  <div
-                    className={`w-full px-2.5 py-2 rounded-xl border text-[11px] font-semibold leading-relaxed ${
-                      (selectedLokasiMeta.saldoBibitBtg ?? 0) > 0
-                        ? 'bg-teal-50/80 dark:bg-teal-950/40 border-teal-200 dark:border-teal-800 text-teal-900 dark:text-teal-200'
-                        : 'bg-amber-50/80 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                      <Sprout className="w-3.5 h-3.5 shrink-0" />
-                      <span className="font-bold">
-                        Drop: {selectedLokasiMeta.dropRitTotal ?? 0} Rit
-                        {selectedLokasiMeta.dropSpek ? ` (${selectedLokasiMeta.dropSpek})` : ''}
-                      </span>
-                      <span>• Total {(selectedLokasiMeta.dropBtgTotal ?? 0).toLocaleString('id-ID')} Btg</span>
-                    </div>
-                    <div className="mt-0.5 text-[10.5px] flex flex-wrap items-center gap-x-2">
-                      <span>Terpakai: {(selectedLokasiMeta.realBtgTotal ?? 0).toLocaleString('id-ID')} Btg</span>
-                      <span>|</span>
-                      <span className="font-extrabold">
-                        Sisa Saldo: {(selectedLokasiMeta.saldoBibitBtg ?? 0).toLocaleString('id-ID')} Btg
-                      </span>
-                    </div>
-                  </div>
-                ) : (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    Belum ada riwayat Drop Bibit (Sisa Saldo: 0 Btg)
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* 2. KOTAK WILAYAH */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              Wilayah
-            </label>
-            <input
-              type="text"
-              value={wilayah}
-              readOnly
-              placeholder=""
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 cursor-not-allowed"
-            />
-          </div>
-
-          {/* 3. KOTAK TANGGAL (DATEPICKER GORONG-GORONG STYLE) */}
-          <div className="relative datepicker-dropdown-container">
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-slate-500" />
-              <span>Tanggal Realisasi <b className="text-rose-500">*</b></span>
-            </label>
-
-            <div
-              onClick={() => setIsCalendarOpen((prev) => !prev)}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 border-2 border-slate-300 dark:border-slate-600 text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center justify-between cursor-pointer shadow-2xs hover:border-teal-600 transition-colors"
-            >
-              <span className="min-h-[16px]">{formatDateDisplay(tanggal)}</span>
-              <Calendar className="w-4 h-4 text-slate-400" />
-            </div>
-
-            {isCalendarOpen && (
-              <div className="absolute right-0 top-full mt-1.5 w-64 p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-150">
-                <div className="flex items-center justify-between mb-2">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (calendarMonth === 0) {
-                        setCalendarMonth(11);
-                        setCalendarYear((y) => y - 1);
-                      } else {
-                        setCalendarMonth((m) => m - 1);
-                      }
-                    }}
-                    className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <ChevronLeft className="w-4 h-4 text-slate-600 dark:text-slate-300" />
-                  </button>
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    {MONTH_NAMES[calendarMonth]} {calendarYear}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (calendarMonth === 11) {
-                        setCalendarMonth(0);
-                        setCalendarYear((y) => y + 1);
-                      } else {
-                        setCalendarMonth((m) => m + 1);
-                      }
-                    }}
-                    className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <ChevronRight className="w-4 h-4 text-slate-600 dark:text-slate-300" />
-                  </button>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-slate-400 mb-1">
-                  <span>Min</span><span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span><span>Sab</span>
-                </div>
-
-                <div className="grid grid-cols-7 gap-1">
-                  {Array.from({ length: getFirstDayOfWeek(calendarYear, calendarMonth) }).map((_, i) => (
-                    <div key={`empty-${i}`} />
-                  ))}
-                  {Array.from({ length: getDaysInMonth(calendarYear, calendarMonth) }).map((_, i) => {
-                    const dayNum = i + 1;
-                    const dateStr = `${calendarYear}-${String(calendarMonth + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
-                    const isSelected = tanggal === dateStr;
-
-                    return (
-                      <button
-                        key={dayNum}
-                        type="button"
-                        onClick={() => {
-                          setTanggal(dateStr);
-                          setIsCalendarOpen(false);
+                {/* Row 1: Lokasi, Wilayah, Tanggal Realisasi, Jenis Bibit Drop */}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {/* 1. Lokasi */}
+                  <div className="relative lokasi-dropdown-container">
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-slate-500" />
+                      <span>
+                        Lokasi <b className="text-rose-500">*</b>
+                      </span>
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={slot.lokasi}
+                        onChange={(e) => {
+                          const val = e.target.value.toUpperCase();
+                          updateSlot(slot.id, { lokasi: val });
+                          setOpenLokasiSlotId(slot.id);
+                          const match = lokasiList.find(
+                            (item) => item.lokasi.trim().toUpperCase() === val.trim()
+                          );
+                          if (match) handleSelectLokasi(slot.id, match.lokasi, match.wilayah);
                         }}
-                        className={`h-7 w-7 mx-auto rounded-lg text-xs font-semibold flex items-center justify-center transition-colors cursor-pointer ${
-                          isSelected
-                            ? 'bg-teal-600 text-white font-bold'
-                            : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                        onFocus={() => setOpenLokasiSlotId(slot.id)}
+                        placeholder="Pilih Lokasi"
+                        className="w-full pl-3.5 pr-9 py-2.5 rounded-xl bg-white dark:bg-slate-800 border-2 border-slate-300 dark:border-slate-600 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none"
+                      />
+                      {slot.lokasi ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateSlot(slot.id, {
+                              lokasi: '',
+                              wilayah: '',
+                              droppedSpeks: [],
+                              spekSummaries: {},
+                              primarySummary: null,
+                            });
+                            setOpenLokasiSlotId(null);
+                          }}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
+                        >
+                          <XCircle className="w-4 h-4" />
+                        </button>
+                      ) : (
+                        <Search className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                      )}
+                    </div>
+
+                    {isLokOpen && (
+                      <div className="absolute left-0 right-0 top-full mt-1.5 max-h-48 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border-2 border-slate-300 dark:border-slate-700 shadow-xl z-50 divide-y divide-slate-100 dark:divide-slate-800">
+                        {filteredLokasiList.length === 0 ? (
+                          <div className="px-3 py-2 text-xs text-slate-400 text-center">Lokasi tidak ditemukan</div>
+                        ) : (
+                          filteredLokasiList.map((item) => (
+                            <button
+                              key={item.lokasi}
+                              type="button"
+                              onClick={() => handleSelectLokasi(slot.id, item.lokasi, item.wilayah)}
+                              className="w-full px-3.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <span className="font-bold text-teal-600">{item.lokasi}</span>
+                              <span className="text-[10.5px] font-mono text-slate-400">{item.wilayah || '-'}</span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2. Wilayah */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Wilayah
+                    </label>
+                    <input
+                      type="text"
+                      value={slot.wilayah}
+                      readOnly
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 cursor-not-allowed"
+                    />
+                  </div>
+
+                  {/* 3. Tanggal Realisasi */}
+                  <div className="relative datepicker-dropdown-container">
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-slate-500" />
+                      <span>
+                        Tanggal Realisasi <b className="text-rose-500">*</b>
+                      </span>
+                    </label>
+                    <div
+                      onClick={() => setOpenCalendarSlotId(isCalOpen ? null : slot.id)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 border-2 border-slate-300 dark:border-slate-600 text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center justify-between cursor-pointer shadow-2xs hover:border-teal-600 transition-colors"
+                    >
+                      <span className="min-h-[16px]">{formatDateDisplay(slot.tanggal)}</span>
+                      <Calendar className="w-4 h-4 text-slate-400" />
+                    </div>
+
+                    {isCalOpen && (
+                      <div className="absolute right-0 top-full mt-1.5 w-64 p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-150">
+                        <div className="flex items-center justify-between mb-2">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (slot.calMonth === 0) {
+                                updateSlot(slot.id, { calMonth: 11, calYear: slot.calYear - 1 });
+                              } else {
+                                updateSlot(slot.id, { calMonth: slot.calMonth - 1 });
+                              }
+                            }}
+                            className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <ChevronLeft className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+                          </button>
+                          <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                            {MONTH_NAMES[slot.calMonth]} {slot.calYear}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (slot.calMonth === 11) {
+                                updateSlot(slot.id, { calMonth: 0, calYear: slot.calYear + 1 });
+                              } else {
+                                updateSlot(slot.id, { calMonth: slot.calMonth + 1 });
+                              }
+                            }}
+                            className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <ChevronRight className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-slate-400 mb-1">
+                          <span>Min</span><span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span><span>Sab</span>
+                        </div>
+
+                        <div className="grid grid-cols-7 gap-1">
+                          {Array.from({ length: getFirstDayOfWeek(slot.calYear, slot.calMonth) }).map((_, i) => (
+                            <div key={`empty-${i}`} />
+                          ))}
+                          {Array.from({ length: getDaysInMonth(slot.calYear, slot.calMonth) }).map((_, i) => {
+                            const dayNum = i + 1;
+                            const dateStr = `${slot.calYear}-${String(slot.calMonth + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+                            const isSelected = slot.tanggal === dateStr;
+                            return (
+                              <button
+                                key={dayNum}
+                                type="button"
+                                onClick={() => {
+                                  updateSlot(slot.id, { tanggal: dateStr });
+                                  setOpenCalendarSlotId(null);
+                                }}
+                                className={`h-7 w-7 mx-auto rounded-lg text-xs font-semibold flex items-center justify-center transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-teal-600 text-white font-bold'
+                                    : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                }`}
+                              >
+                                {dayNum}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] font-bold">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              updateSlot(slot.id, { tanggal: '' });
+                              setOpenCalendarSlotId(null);
+                            }}
+                            className="text-rose-500 hover:text-rose-600 dark:text-rose-400 cursor-pointer"
+                          >
+                            Kosongkan
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const now = new Date();
+                              const y = now.getFullYear();
+                              const m = String(now.getMonth() + 1).padStart(2, '0');
+                              const d = String(now.getDate()).padStart(2, '0');
+                              updateSlot(slot.id, {
+                                tanggal: `${y}-${m}-${d}`,
+                                calYear: y,
+                                calMonth: now.getMonth(),
+                              });
+                              setOpenCalendarSlotId(null);
+                            }}
+                            className="text-teal-600 hover:text-teal-700 dark:text-teal-400 cursor-pointer"
+                          >
+                            Hari ini
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 4. Jenis Bibit Drop (badge Ada Drop di posisi paling atas, semua 9 opsi tetap bisa dipilih) */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center justify-between">
+                      <span>Jenis Bibit Drop</span>
+                      {slot.droppedSpeks.length > 0 && (
+                        <span className="text-[10px] text-teal-600 dark:text-teal-400 font-bold truncate max-w-[120px]">
+                          Ada drop
+                        </span>
+                      )}
+                    </label>
+                    <SulamSelectDropdown
+                      value={slot.jenisBibitDrop}
+                      options={jenisDropOpts}
+                      onChange={(val) => updateSlot(slot.id, { jenisBibitDrop: val })}
+                      placeholder="Pilih Jenis Bibit Drop"
+                      accent="teal"
+                      triggerClassName="py-2.5 bg-white dark:bg-slate-800 border-2 border-slate-300 dark:border-slate-600 shadow-2xs"
+                    />
+                  </div>
+                </div>
+
+                {/* Saldo Info Banner terisolasi per jenis bibit / order terbaru */}
+                {saldoInfo && (
+                  <div>
+                    {(saldoInfo.dropBtgTotal ?? 0) > 0 || (saldoInfo.realBtgTotal ?? 0) > 0 ? (
+                      <div
+                        className={`px-3 py-2 rounded-xl border text-[11px] font-semibold leading-relaxed ${
+                          (saldoInfo.saldoBibitBtg ?? 0) > 0
+                            ? 'bg-teal-50/80 dark:bg-teal-950/40 border-teal-200 dark:border-teal-800 text-teal-900 dark:text-teal-200'
+                            : 'bg-amber-50/80 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
                         }`}
                       >
-                        {dayNum}
-                      </button>
-                    );
-                  })}
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <Sprout className="w-3.5 h-3.5 shrink-0" />
+                          <span className="font-bold">
+                            Drop: {saldoInfo.dropRitTotal ?? 0} Rit
+                            {saldoInfo.dropSpek ? ` (${saldoInfo.dropSpek})` : ''}
+                          </span>
+                          <span>• Total {(saldoInfo.dropBtgTotal ?? 0).toLocaleString('id-ID')} Btg</span>
+                          <span>|</span>
+                          <span>Terpakai: {(saldoInfo.realBtgTotal ?? 0).toLocaleString('id-ID')} Btg</span>
+                          <span>|</span>
+                          <span className="font-extrabold">
+                            Sisa Saldo: {(saldoInfo.saldoBibitBtg ?? 0).toLocaleString('id-ID')} Btg
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        Belum ada riwayat Drop Bibit{slot.jenisBibitDrop ? ` (${slot.jenisBibitDrop})` : ''} (Sisa Saldo: 0 Btg)
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Row 2: Jumlah TK & Jumlah Bibit */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 w-full">
+                  <div className="p-2.5 rounded-xl bg-slate-500/5 dark:bg-slate-500/10 border-2 border-slate-300 dark:border-slate-600 focus-within:border-teal-500 transition-all text-center shadow-2xs">
+                    <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-300 block mb-1">
+                      Jumlah Tenaga Kerja (TK)
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      value={slot.jumlahTk}
+                      onChange={(e) =>
+                        updateSlot(slot.id, {
+                          jumlahTk: e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0),
+                        })
+                      }
+                      placeholder="0"
+                      className="w-full text-center text-base sm:text-lg font-mono font-black text-slate-900 dark:text-white bg-transparent focus:outline-none py-1 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    />
+                    <span className="text-[10px] text-slate-400 block text-center mt-0.5 font-semibold">Orang</span>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-teal-500/5 dark:bg-teal-500/10 border-2 border-teal-500/40 dark:border-teal-500/60 focus-within:border-teal-500 transition-all text-center shadow-2xs">
+                    <span className="text-[11px] font-extrabold text-teal-800 dark:text-teal-300 block mb-1">
+                      Jumlah Bibit (Batang) <b className="text-rose-500">*</b>
+                    </span>
+                    <input
+                      type="number"
+                      min="1"
+                      value={slot.jumlahBibit}
+                      onChange={(e) =>
+                        updateSlot(slot.id, {
+                          jumlahBibit: e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0),
+                        })
+                      }
+                      placeholder="0"
+                      className="w-full text-center text-base sm:text-lg font-mono font-black text-slate-900 dark:text-white bg-transparent focus:outline-none py-1 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    />
+                    <span className="text-[10px] text-slate-400 block text-center mt-0.5 font-semibold">Batang</span>
+                  </div>
                 </div>
 
-                {/* Footer Kosongkan & Hari ini */}
-                <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] font-bold">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTanggal('');
-                      setIsCalendarOpen(false);
-                    }}
-                    className="text-rose-500 hover:text-rose-600 dark:text-rose-400 cursor-pointer"
-                  >
-                    Kosongkan
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const now = new Date();
-                      const y = now.getFullYear();
-                      const m = String(now.getMonth() + 1).padStart(2, '0');
-                      const d = String(now.getDate()).padStart(2, '0');
-                      setTanggal(`${y}-${m}-${d}`);
-                      setCalendarYear(y);
-                      setCalendarMonth(now.getMonth());
-                      setIsCalendarOpen(false);
-                    }}
-                    className="text-teal-600 hover:text-teal-700 dark:text-teal-400 cursor-pointer"
-                  >
-                    Hari ini
-                  </button>
-                </div>
+                {saldoInfo &&
+                  Number(slot.jumlahBibit) > 0 &&
+                  Number(slot.jumlahBibit) > (saldoInfo.saldoBibitBtg ?? 0) && (
+                    <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 text-amber-800 dark:text-amber-300 text-xs font-semibold flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+                      <span>
+                        Perhatian: Jumlah bibit diinput ({Number(slot.jumlahBibit).toLocaleString('id-ID')} btg) melebihi sisa saldo bibit ({(saldoInfo.saldoBibitBtg ?? 0).toLocaleString('id-ID')} btg). Data tetap dapat disimpan.
+                      </span>
+                    </div>
+                  )}
               </div>
-            )}
-          </div>
+            );
+          })}
         </div>
 
-        {/* 4. DUA KOTAK: JUMLAH TK & JUMLAH BIBIT (DIAMETER STYLE) */}
-        <div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 w-full">
-            {/* Jumlah TK */}
-            <div className="p-2 sm:p-3 rounded-xl bg-slate-500/5 dark:bg-slate-500/10 border-2 border-slate-300 dark:border-slate-600 focus-within:border-teal-500 transition-all text-center shadow-2xs">
-              <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-300 block mb-1">
-                Jumlah Tenaga Kerja (TK)
-              </span>
-              <input
-                type="number"
-                min="0"
-                value={jumlahTk}
-                onChange={(e) => setJumlahTk(e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10)))}
-                placeholder=""
-                className="w-full text-center text-base sm:text-lg font-mono font-black text-slate-900 dark:text-white bg-transparent focus:outline-none py-1 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-              />
-              <span className="text-[10px] text-slate-400 block text-center mt-0.5 font-semibold">Orang</span>
-            </div>
+        {/* Footer Buttons: Tambah Lokasi (Kiri) & Simpan (Kanan) */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+          <button
+            type="button"
+            onClick={() => setSlots((prev) => [...prev, createEmptyRealSlot()])}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-dashed border-teal-400 dark:border-teal-700 bg-teal-50/60 dark:bg-teal-950/30 hover:bg-teal-100 dark:hover:bg-teal-900/50 text-teal-700 dark:text-teal-300 font-bold text-xs cursor-pointer transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Tambah Lokasi</span>
+          </button>
 
-            {/* Jumlah Bibit */}
-            <div className="p-2 sm:p-3 rounded-xl bg-teal-500/5 dark:bg-teal-500/10 border-2 border-teal-500/40 dark:border-teal-500/60 focus-within:border-teal-500 transition-all text-center shadow-2xs">
-              <span className="text-[11px] font-extrabold text-teal-800 dark:text-teal-300 block mb-1">
-                Jumlah Bibit (Batang) <b className="text-rose-500">*</b>
-              </span>
-              <input
-                type="number"
-                min="1"
-                value={jumlahBibit}
-                onChange={(e) => setJumlahBibit(e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10)))}
-                placeholder=""
-                className="w-full text-center text-base sm:text-lg font-mono font-black text-slate-900 dark:text-white bg-transparent focus:outline-none py-1 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-              />
-              <span className="text-[10px] text-slate-400 block text-center mt-0.5 font-semibold">Batang</span>
-            </div>
-          </div>
-
-          {selectedLokasiMeta &&
-            ((selectedLokasiMeta.saldoBibitBtg ?? 0) <= 0 ||
-              (Number(jumlahBibit) > 0 && Number(jumlahBibit) > (selectedLokasiMeta.saldoBibitBtg ?? 0))) && (
-              <div className="mt-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 text-amber-800 dark:text-amber-300 text-xs font-semibold flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
-                <span>
-                  {(selectedLokasiMeta.saldoBibitBtg ?? 0) <= 0
-                    ? `Perhatian: Sisa saldo bibit di lokasi ${selectedLokasiMeta.lokasi} saat ini 0 batang (Drop: ${(selectedLokasiMeta.dropBtgTotal ?? 0).toLocaleString('id-ID')} btg, Terpakai: ${(selectedLokasiMeta.realBtgTotal ?? 0).toLocaleString('id-ID')} btg). Data tetap dapat disimpan.`
-                    : `Perhatian: Jumlah bibit diinput (${Number(jumlahBibit).toLocaleString('id-ID')} btg) melebihi sisa saldo bibit (${(selectedLokasiMeta.saldoBibitBtg ?? 0).toLocaleString('id-ID')} btg). Data tetap dapat disimpan.`}
-                </span>
-              </div>
-            )}
-        </div>
-
-        {/* TOMBOL SUBMIT */}
-        <div className="flex justify-end pt-2">
           <button
             type="submit"
-            disabled={isRealViewOnly || !canEditRealForm || isSubmitting}
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold text-xs transition-all shadow-md cursor-pointer hover:shadow-lg hover:-translate-y-0.5"
+            disabled={isRealViewOnly || !canEditRealForm || isSubmitting || getFilledSlots().length === 0}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold text-xs transition-all shadow-md cursor-pointer hover:shadow-lg hover:-translate-y-0.5"
           >
             {isSubmitting ? (
               <>
@@ -763,6 +920,7 @@ export default function FormRealisasiSulamView() {
                 <th className="py-2.5 px-3 text-center">Lokasi</th>
                 <th className="py-2.5 px-3 text-center">Wilayah</th>
                 <th className="py-2.5 px-3 text-center">Tanggal</th>
+                <th className="py-2.5 px-3 text-center">Jenis Bibit Drop</th>
                 <th className="py-2.5 px-3 text-center">Jumlah TK</th>
                 <th className="py-2.5 px-3 text-center">Jumlah Bibit (Btg)</th>
                 <th className="py-2.5 px-3 text-center">Estimasi Rit</th>
@@ -772,14 +930,14 @@ export default function FormRealisasiSulamView() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {isHistoryLoading ? (
                 <tr>
-                  <td colSpan={canShowActionCol ? 8 : 7} className="py-8 text-center text-slate-400">
+                  <td colSpan={canShowActionCol ? 9 : 8} className="py-8 text-center text-slate-400">
                     <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-teal-600" />
                     <span>Memuat riwayat transaksi realisasi...</span>
                   </td>
                 </tr>
               ) : realHistory.length === 0 ? (
                 <tr>
-                  <td colSpan={canShowActionCol ? 8 : 7} className="py-8 text-center text-slate-400">
+                  <td colSpan={canShowActionCol ? 9 : 8} className="py-8 text-center text-slate-400">
                     Belum ada riwayat realisasi sulam yang tersimpan.
                   </td>
                 </tr>
@@ -791,6 +949,9 @@ export default function FormRealisasiSulamView() {
                     <td className="py-2.5 px-3 text-center font-mono text-slate-600 dark:text-slate-300">{item.wilayah || '-'}</td>
                     <td className="py-2.5 px-3 text-center font-mono text-slate-500">
                       {item.tanggal ? new Date(item.tanggal).toISOString().slice(0, 10) : '-'}
+                    </td>
+                    <td className="py-2.5 px-3 text-center font-semibold text-teal-700 dark:text-teal-300">
+                      {item.jenisBibitDrop || '-'}
                     </td>
                     <td className="py-2.5 px-3 text-center font-mono font-semibold text-slate-700 dark:text-slate-300">
                       {item.jumlahTk ? `${item.jumlahTk} Org` : '-'}
@@ -809,7 +970,6 @@ export default function FormRealisasiSulamView() {
                               type="button"
                               onClick={() => openEditModal(item)}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 font-bold text-[11px] transition-colors cursor-pointer"
-                              title="Edit Realisasi Sulam"
                             >
                               <Pencil className="w-3 h-3" />
                               <span>Edit</span>
@@ -820,7 +980,6 @@ export default function FormRealisasiSulamView() {
                               type="button"
                               onClick={() => setDeletingItem(item)}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 font-bold text-[11px] transition-colors cursor-pointer"
-                              title="Hapus Realisasi Sulam"
                             >
                               <Trash2 className="w-3 h-3" />
                               <span>Hapus</span>
@@ -903,6 +1062,17 @@ export default function FormRealisasiSulamView() {
                 />
               </div>
 
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Jenis Bibit Drop</label>
+                <SulamSelectDropdown
+                  value={editJenisDrop}
+                  options={SPEK_BIBIT_STANDARD_OPTIONS}
+                  onChange={setEditJenisDrop}
+                  placeholder="Pilih Jenis Bibit Drop"
+                  accent="teal"
+                />
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Jumlah TK (Orang)</label>
@@ -954,7 +1124,6 @@ export default function FormRealisasiSulamView() {
         </div>
       )}
 
-      {/* MODAL KONFIRMASI HAPUS REALISASI SULAM */}
       <DeleteConfirmationModal
         isOpen={Boolean(deletingItem)}
         onClose={() => !isDeletingItem && setDeletingItem(null)}
@@ -970,4 +1139,3 @@ export default function FormRealisasiSulamView() {
     </div>
   );
 }
-

@@ -25,9 +25,7 @@ export type UserRole =
   | 'user'
   | 'user_planting'
   | 'kasbun_wil'
-  | 'ka_div_wil'
-  | 'ka_bag_planting_pg'
-  | 'manager_pm';
+  | 'ka_bag_planting_pg';
 
 export interface AuthUser {
   id: number;
@@ -65,12 +63,8 @@ export function getRoleDisplayName(role: UserRole | string | null | undefined): 
       return 'User Planting';
     case 'kasbun_wil':
       return 'Kasbun Wil';
-    case 'ka_div_wil':
-      return 'Ka Div Wil';
     case 'ka_bag_planting_pg':
       return 'Ka Bag Planting PG';
-    case 'manager_pm':
-      return 'Manager PM';
     default:
       return role ? String(role) : 'User';
   }

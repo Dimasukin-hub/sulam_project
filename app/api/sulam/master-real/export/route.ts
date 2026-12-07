@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import ExcelJS from 'exceljs';
-import { buildSpekCapMap } from '@/lib/sulamClassOptions';
+import {
+  buildLocationWilayahMap,
+  buildSpekCapMap,
+  filterRowsByLocationWilayah,
+} from '@/lib/sulamClassOptions';
 import { buildLatestOrderLookupMap, deriveMasterRealFields } from '@/lib/sulamMasterSync';
 
 export const dynamic = 'force-dynamic';
@@ -10,6 +14,8 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search')?.trim() || '';
+    const wilayah = searchParams.get('wilayah')?.trim() || '';
+    const hasWilayahFilter = Boolean(wilayah && wilayah !== 'ALL' && wilayah !== 'Semua Wilayah');
 
     const where: any = {};
     if (search) {
@@ -35,7 +41,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const [rawData, orders, listSulam, allSpek] = await Promise.all([
+    const [fetchedRawData, orders, listSulam, allSpek, statusLokList] = await Promise.all([
       prisma.masterDataRealSulam.findMany({
         where,
         orderBy: [{ tanggal: 'desc' }, { id: 'desc' }],
@@ -46,7 +52,14 @@ export async function GET(request: NextRequest) {
       }),
       prisma.listSulam.findMany({ select: { lokasi: true, spekBibit: true } }),
       prisma.masterSpekBibitSulam.findMany({ select: { spekBBSulamBtg: true, cd: true, fuso: true } }),
+      hasWilayahFilter
+        ? prisma.masterStatusLokasi.findMany({ select: { lokasi: true, strucPlant: true } })
+        : Promise.resolve([]),
     ]);
+
+    const rawData = hasWilayahFilter
+      ? filterRowsByLocationWilayah(fetchedRawData, wilayah, buildLocationWilayahMap(statusLokList, orders))
+      : fetchedRawData;
 
     const orderMap = buildLatestOrderLookupMap(orders);
     const listSulamMap = new Map<string, string>();

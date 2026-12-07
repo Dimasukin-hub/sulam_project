@@ -98,13 +98,13 @@ export function deriveMasterDropFields(
 
   let jumlahRit: number | null = null;
   if (hasilHa && stdRit && stdRit > 0) {
-    jumlahRit = Math.round((hasilHa * 73423) / stdRit);
+    jumlahRit = Number(((hasilHa * 73423) / stdRit).toFixed(2));
   } else if (input.jumlahRit !== null && input.jumlahRit !== undefined && input.jumlahRit > 0) {
-    jumlahRit = Math.round(input.jumlahRit);
+    jumlahRit = Number(input.jumlahRit.toFixed(2));
   } else if (hasilBtg > 0 && stdRit && stdRit > 0) {
-    jumlahRit = Math.round(hasilBtg / stdRit);
+    jumlahRit = Number((hasilBtg / stdRit).toFixed(2));
   } else if (input.jumlahRit !== null && input.jumlahRit !== undefined) {
-    jumlahRit = Math.round(input.jumlahRit);
+    jumlahRit = Number(input.jumlahRit.toFixed(2));
   }
 
   const tanggalOrder = matchedOrder?.tanggalOrder || input.tanggalOrder || null;
@@ -213,6 +213,7 @@ export async function syncAllSulamData(): Promise<{ syncedCount: number }> {
 
   const spekCapMap = buildSpekCapMap(speks);
   const orderMap = buildLatestOrderLookupMap(orders);
+  const orderByIdMap = new Map(orders.map((o) => [o.id, o]));
 
   const orderUpdates: Array<{ id: number; jumlah: number; wilayah: string | null }> = [];
   for (const ord of orders) {
@@ -230,7 +231,14 @@ export async function syncAllSulamData(): Promise<{ syncedCount: number }> {
   const dropUpdates: Array<{ id: number; data: DerivedDropFields }> = [];
   for (const d of drops) {
     const lok = d.lokasi.trim().toUpperCase();
-    const matchedOrder = orderMap.get(lok);
+    const explicitOrder = d.orderId ? orderByIdMap.get(d.orderId) : undefined;
+    const matchedOrder = explicitOrder
+      ? {
+          spekBibit: isValidSulamSpekName(explicitOrder.spekBibit) ? explicitOrder.spekBibit!.trim() : null,
+          tanggalOrder: explicitOrder.tanggalOrder ?? null,
+          wilayah: normalizeSulamWilayah(explicitOrder.wilayah) || null,
+        }
+      : orderMap.get(lok);
     const derived = deriveMasterDropFields(
       {
         hasilHa: d.hasilHa,
@@ -262,7 +270,14 @@ export async function syncAllSulamData(): Promise<{ syncedCount: number }> {
   const realUpdates: Array<{ id: number; data: DerivedRealFields }> = [];
   for (const r of reals) {
     const lok = r.lokasi.trim().toUpperCase();
-    const matchedOrder = orderMap.get(lok);
+    const explicitOrder = r.orderId ? orderByIdMap.get(r.orderId) : undefined;
+    const matchedOrder = explicitOrder
+      ? {
+          spekBibit: isValidSulamSpekName(explicitOrder.spekBibit) ? explicitOrder.spekBibit!.trim() : null,
+          tanggalOrder: explicitOrder.tanggalOrder ?? null,
+          wilayah: normalizeSulamWilayah(explicitOrder.wilayah) || null,
+        }
+      : orderMap.get(lok);
     const derived = deriveMasterRealFields(
       {
         hasilHa: r.hasilHa,

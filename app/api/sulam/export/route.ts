@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import ExcelJS from 'exceljs';
 import { computeListSulamRows, filterAndSortListSulamRows } from '@/lib/listSulamCalculator';
+import { parseSulamPeriodParams } from '@/lib/sulamClassOptions';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,9 +51,15 @@ const COLUMNS: Array<{ header: string; width: number; style: HeaderStyleSpec }> 
   { header: '%SULAM', width: 11, style: EMERALD_HEADER },
   { header: 'LAST SULAM', width: 14, style: EMERALD_HEADER },
   { header: 'KET PROSES', width: 15, style: SLATE_HEADER },
-  { header: 'KET MATI', width: 18, style: SLATE_HEADER },
+  { header: 'ALASAN SULAM', width: 22, style: SLATE_HEADER },
   { header: 'KET RITASE', width: 18, style: SLATE_HEADER },
 ];
+
+function parseOptionalInt(val: string | null): number | null {
+  if (val === null || val.trim() === '') return null;
+  const n = parseInt(val, 10);
+  return isNaN(n) ? null : n;
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -61,6 +68,11 @@ export async function GET(request: NextRequest) {
     const wilayah = searchParams.get('wilayah')?.trim() || '';
     const search = searchParams.get('search')?.trim() || '';
     const locations = searchParams.get('locations')?.trim() || '';
+    const spekBibit = searchParams.get('spekBibit')?.trim() || '';
+    const alasanSulam = searchParams.get('alasanSulam')?.trim() || '';
+    const umurMin = parseOptionalInt(searchParams.get('umurMin'));
+    const umurMax = parseOptionalInt(searchParams.get('umurMax'));
+    const period = parseSulamPeriodParams(searchParams);
     const sortBy = searchParams.get('sortBy')?.trim() || '';
     const sortOrder: 'asc' | 'desc' = searchParams.get('sortOrder') === 'desc' ? 'desc' : 'asc';
 
@@ -70,6 +82,11 @@ export async function GET(request: NextRequest) {
       wilayah,
       search,
       locations,
+      period,
+      umurMin,
+      umurMax,
+      spekBibit,
+      alasanSulam,
       sortBy,
       sortOrder,
     });

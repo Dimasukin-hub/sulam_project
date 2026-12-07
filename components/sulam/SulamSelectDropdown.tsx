@@ -3,7 +3,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ChevronDown, Check, Search } from 'lucide-react';
 
-export type SulamSelectOption = string | { value: string; label: string };
+export type SulamSelectOption =
+  | string
+  | { value: string; label: string; badge?: string };
 
 interface SulamSelectDropdownProps {
   value: string;
@@ -58,7 +60,7 @@ export default function SulamSelectDropdown({
   }, [isOpen]);
 
   const normalizedOptions = options.map((opt) =>
-    typeof opt === 'string' ? { value: opt, label: opt } : opt
+    typeof opt === 'string' ? { value: opt, label: opt, badge: undefined } : opt
   );
 
   const selectedOption = normalizedOptions.find((opt) => opt.value === value);
@@ -158,7 +160,14 @@ export default function SulamSelectDropdown({
                     }`}
                   >
                     <span className="truncate">{opt.label}</span>
-                    {isSelected && <Check className={`w-3.5 h-3.5 shrink-0 ${activeText}`} />}
+                    <span className="flex items-center gap-1.5 shrink-0">
+                      {opt.badge && (
+                        <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                          {opt.badge}
+                        </span>
+                      )}
+                      {isSelected && <Check className={`w-3.5 h-3.5 shrink-0 ${activeText}`} />}
+                    </span>
                   </button>
                 );
               })

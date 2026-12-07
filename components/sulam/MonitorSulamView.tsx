@@ -4,6 +4,14 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '@/components/AuthProvider';
 import { useTheme } from '@/components/ThemeProvider';
 import {
+  ALASAN_SULAM_OPTIONS,
+  SPEK_BIBIT_STANDARD_OPTIONS,
+  SulamPeriodRange,
+} from '@/lib/sulamClassOptions';
+import SulamPeriodPicker from '@/components/sulam/SulamPeriodPicker';
+import SulamSelectDropdown from '@/components/sulam/SulamSelectDropdown';
+import UmurForcingSlider from '@/components/sulam/UmurForcingSlider';
+import {
   Sprout,
   Search,
   Filter,
@@ -62,17 +70,18 @@ function formatUiDateDDMMYYYY(val: string | null | undefined): string {
   return s;
 }
 
-// Custom Tooltip Donut Sebaran Kebutuhan Bibit / Kelas (hanya kelas bibit & kebutuhan rit)
+// Custom Tooltip Donut Sebaran Kebutuhan Bibit / Kelas (kelas bibit, kebutuhan rit & persentase)
 const CustomSebaranBibitTooltip = ({ active, payload }: any) => {
   if (!active || !payload || !payload.length) return null;
   const data = payload[0];
   const item = data?.payload || {};
   const label = item.name || '-';
   const rit = Number(item.value ?? data.value ?? 0);
+  const pct = Number(item.pct ?? 0);
   const color = item.color || data.fill || '#10b981';
 
   return (
-    <div className="bg-[#0f172a] text-white p-2.5 rounded-xl border border-slate-700 shadow-2xl text-xs space-y-1.5 min-w-[155px] z-50 pointer-events-none">
+    <div className="bg-[#0f172a] text-white p-2.5 rounded-xl border border-slate-700 shadow-2xl text-xs space-y-1.5 min-w-[175px] z-50 pointer-events-none">
       <div className="flex items-center gap-2 font-bold pb-1 border-b border-slate-700/80">
         <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
         <span className="text-sm font-black text-slate-100">{label}</span>
@@ -83,7 +92,131 @@ const CustomSebaranBibitTooltip = ({ active, payload }: any) => {
           {rit.toLocaleString('id-ID')} Rit
         </span>
       </div>
+      <div className="flex items-center justify-between gap-3 font-bold">
+        <span className="text-slate-400 font-medium">Persentase:</span>
+        <span className="font-mono text-sky-400 font-black text-sm">
+          {pct.toLocaleString('id-ID', { maximumFractionDigits: 1 })}%
+        </span>
+      </div>
     </div>
+  );
+};
+
+// Custom Tooltip %Drop vs %Sulam (hanya 3 baris berurutan: Order, Drop, Sulam; tanpa persentase)
+const CustomOverallDropVsSulamTooltip = ({ active, payload }: any) => {
+  if (!active || !payload || !payload.length) return null;
+  const item = payload[0]?.payload || {};
+  const orderVal = Number(item.order ?? 0);
+  const dropVal = Number(item.drop ?? 0);
+  const sulamVal = Number(item.sulam ?? 0);
+
+  return (
+    <div className="bg-[#0f172a] text-white p-2.5 rounded-xl border border-slate-700 shadow-2xl text-xs space-y-1.5 min-w-[155px] z-50 pointer-events-none">
+      <div className="flex items-center justify-between gap-4 font-bold">
+        <span className="flex items-center gap-1.5 text-slate-300 font-medium">
+          <span className="w-2 h-2 rounded-xs bg-[#3b82f6]" />
+          Order
+        </span>
+        <span className="font-mono text-blue-400 font-bold">
+          {orderVal.toLocaleString('id-ID', { maximumFractionDigits: 2 })} Rit
+        </span>
+      </div>
+      <div className="flex items-center justify-between gap-4 font-bold">
+        <span className="flex items-center gap-1.5 text-slate-300 font-medium">
+          <span className="w-2 h-2 rounded-xs bg-[#f59e0b]" />
+          Drop
+        </span>
+        <span className="font-mono text-amber-400 font-bold">
+          {dropVal.toLocaleString('id-ID', { maximumFractionDigits: 2 })} Rit
+        </span>
+      </div>
+      <div className="flex items-center justify-between gap-4 font-bold">
+        <span className="flex items-center gap-1.5 text-slate-300 font-medium">
+          <span className="w-2 h-2 rounded-xs bg-[#10b981]" />
+          Sulam
+        </span>
+        <span className="font-mono text-emerald-400 font-bold">
+          {sulamVal.toLocaleString('id-ID', { maximumFractionDigits: 2 })} Rit
+        </span>
+      </div>
+    </div>
+  );
+};
+
+// Custom Tooltip Progres Drop % Sulam Per Wilayah dengan urutan terkunci: % Drop, % Sulam, Order, Drop, Sulam
+const CustomWilayahTooltip = ({ active, payload, label }: any) => {
+  if (!active || !payload || !payload.length) return null;
+  const row = payload[0]?.payload || {};
+  const activeKeys = new Set(payload.map((p: any) => p.dataKey));
+
+  const orderedItems = [
+    { key: 'pctDrop', name: '% Drop', val: `${Number(row.pctDrop ?? 0).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%`, color: '#06b6d4' },
+    { key: 'pctSulam', name: '% Sulam', val: `${Number(row.pctSulam ?? 0).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%`, color: '#8b5cf6' },
+    { key: 'order', name: 'Order', val: `${Number(row.order ?? 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })} Rit`, color: '#3b82f6' },
+    { key: 'drop', name: 'Drop', val: `${Number(row.drop ?? 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })} Rit`, color: '#f59e0b' },
+    { key: 'sulam', name: 'Sulam', val: `${Number(row.sulam ?? 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })} Rit`, color: '#10b981' },
+  ].filter((item) => activeKeys.has(item.key));
+
+  return (
+    <div className="bg-[#0f172a] text-white p-2.5 rounded-xl border border-slate-700 shadow-2xl text-xs space-y-1.5 min-w-[170px] z-50 pointer-events-none">
+      <div className="font-black text-slate-100 pb-1 border-b border-slate-700/80">{label}</div>
+      {orderedItems.map((item) => (
+        <div key={item.key} className="flex items-center justify-between gap-4">
+          <span className="flex items-center gap-1.5 text-slate-300 font-medium">
+            <span className="w-2 h-2 rounded-xs shrink-0" style={{ backgroundColor: item.color }} />
+            {item.name}
+          </span>
+          <span className="font-mono font-bold text-slate-100">{item.val}</span>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+// Custom Tooltip Grafik Distribusi Kebutuhan Bibit Sulam (Jenis Bibit & Btg)
+const CustomDistribusiBibitTooltip = ({ active, payload, label }: any) => {
+  if (!active || !payload || !payload.length) return null;
+  const item = payload[0]?.payload || {};
+  const btgVal = item.btg;
+  const displayBtg =
+    btgVal !== null && btgVal !== undefined && Number.isFinite(Number(btgVal))
+      ? Number(btgVal).toLocaleString('id-ID', { maximumFractionDigits: 6 })
+      : '';
+
+  return (
+    <div className="bg-[#0f172a] text-white p-2.5 rounded-xl border border-slate-700 shadow-2xl text-xs space-y-1.5 min-w-[175px] z-50 pointer-events-none">
+      <div className="font-bold text-slate-100 pb-1 border-b border-slate-700/80">
+        {item.jenisBibit || label || '-'}
+      </div>
+      <div className="flex items-center justify-between gap-3 pt-0.5 font-bold">
+        <span className="text-slate-400 font-medium">Btg:</span>
+        <span className="font-mono text-emerald-400 font-black text-sm">{displayBtg}</span>
+      </div>
+    </div>
+  );
+};
+
+// Label angka Btg di atas setiap batang Distribusi Kebutuhan Bibit Sulam
+const renderCustomBtgBarVal = (props: any, isDark: boolean) => {
+  const { x, y, width, value } = props;
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return null;
+  const numVal = Number(value);
+  return (
+    <text
+      x={x + width / 2}
+      y={y - 6}
+      fill={isDark ? '#34d399' : '#059669'}
+      stroke={isDark ? '#0f172a' : '#ffffff'}
+      strokeWidth={2.5}
+      strokeLinejoin="round"
+      paintOrder="stroke fill"
+      textAnchor="middle"
+      fontSize={10}
+      fontWeight="700"
+      className="select-none pointer-events-none"
+    >
+      {numVal.toLocaleString('id-ID', { maximumFractionDigits: 6 })}
+    </text>
   );
 };
 
@@ -157,6 +290,7 @@ export default function MonitorSulamView() {
   const [umurForcingChart, setUmurForcingChart] = useState<any[]>([]);
   const [overallDropVsSulam, setOverallDropVsSulam] = useState<any[]>([]);
   const [sebaranBibitChart, setSebaranBibitChart] = useState<any[]>([]);
+  const [distribusiKebutuhanBibitChart, setDistribusiKebutuhanBibitChart] = useState<any[]>([]);
   const [prosesList, setProsesList] = useState<string[]>([]);
 
   // Legend Toggles untuk 4 Grafik (Tombol bersih tanpa badge, redup saat hidden tanpa coret silang)
@@ -180,6 +314,11 @@ export default function MonitorSulamView() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [selectedWilayah, setSelectedWilayah] = useState<string[]>([]);
   const [selectedProses, setSelectedProses] = useState<string>('Proses');
+  const [periodRange, setPeriodRange] = useState<SulamPeriodRange | null>(null);
+  const [umurMin, setUmurMin] = useState<number>(-12);
+  const [umurMax, setUmurMax] = useState<number>(0);
+  const [selectedSpekFilter, setSelectedSpekFilter] = useState<string>('ALL');
+  const [selectedAlasanFilter, setSelectedAlasanFilter] = useState<string>('ALL');
   const [isWilayahOpen, setIsWilayahOpen] = useState(false);
   const [isProsesOpen, setIsProsesOpen] = useState(false);
   const prosesDropdownRef = useRef<HTMLDivElement>(null);
@@ -332,6 +471,21 @@ export default function MonitorSulamView() {
       if (selectedSearchLocations.length > 0) params.set('locations', selectedSearchLocations.join(','));
       if (wilParam) params.set('wilayah', wilParam);
       if (selectedProses && selectedProses !== 'ALL') params.set('proses', selectedProses);
+      if (periodRange) {
+        params.set('year', String(periodRange.year));
+        params.set('startMonth', String(periodRange.startMonth));
+        params.set('endMonth', String(periodRange.endMonth));
+      }
+      if (!(umurMin <= -12 && umurMax >= 0)) {
+        params.set('umurMin', String(umurMin));
+        params.set('umurMax', String(umurMax));
+      }
+      if (selectedSpekFilter && selectedSpekFilter !== 'ALL') {
+        params.set('spekBibit', selectedSpekFilter);
+      }
+      if (selectedAlasanFilter && selectedAlasanFilter !== 'ALL') {
+        params.set('alasanSulam', selectedAlasanFilter);
+      }
       if (sortBy) {
         params.set('sortBy', sortBy);
         params.set('sortOrder', sortOrder);
@@ -346,6 +500,7 @@ export default function MonitorSulamView() {
         if (json.umurForcingChart) setUmurForcingChart(json.umurForcingChart);
         if (json.overallDropVsSulam) setOverallDropVsSulam(json.overallDropVsSulam);
         if (json.sebaranBibitChart) setSebaranBibitChart(json.sebaranBibitChart);
+        if (json.distribusiKebutuhanBibitChart) setDistribusiKebutuhanBibitChart(json.distribusiKebutuhanBibitChart);
         if (json.prosesList) setProsesList(json.prosesList);
         if (Array.isArray(json.availableLocations)) setAvailableLocations(json.availableLocations);
         if (json.pagination) setTotalCount(json.pagination.total);
@@ -358,8 +513,24 @@ export default function MonitorSulamView() {
   };
 
   useEffect(() => {
-    fetchData();
-  }, [page, search, selectedSearchLocations, selectedWilayah, selectedProses, sortBy, sortOrder]);
+    const timer = setTimeout(() => {
+      fetchData(dataRows.length > 0);
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [
+    page,
+    search,
+    selectedSearchLocations,
+    selectedWilayah,
+    selectedProses,
+    periodRange,
+    umurMin,
+    umurMax,
+    selectedSpekFilter,
+    selectedAlasanFilter,
+    sortBy,
+    sortOrder,
+  ]);
 
   // Real-time auto-sync saat ada pembaruan data master sulam
   useEffect(() => {
@@ -372,7 +543,20 @@ export default function MonitorSulamView() {
       window.removeEventListener('sulam_updated', handleSync);
       window.removeEventListener('master_data_updated', handleSync);
     };
-  }, [page, search, selectedSearchLocations, selectedWilayah, selectedProses, sortBy, sortOrder]);
+  }, [
+    page,
+    search,
+    selectedSearchLocations,
+    selectedWilayah,
+    selectedProses,
+    periodRange,
+    umurMin,
+    umurMax,
+    selectedSpekFilter,
+    selectedAlasanFilter,
+    sortBy,
+    sortOrder,
+  ]);
 
   const handleToggleWilayah = (wil: string) => {
     if (selectedWilayah.includes(wil)) {
@@ -413,13 +597,40 @@ export default function MonitorSulamView() {
     if (wilParam) params.set('wilayah', wilParam);
     if (search.trim()) params.set('search', search.trim());
     if (selectedSearchLocations.length > 0) params.set('locations', selectedSearchLocations.join(','));
+    if (periodRange) {
+      params.set('year', String(periodRange.year));
+      params.set('startMonth', String(periodRange.startMonth));
+      params.set('endMonth', String(periodRange.endMonth));
+    }
+    if (!(umurMin <= -12 && umurMax >= 0)) {
+      params.set('umurMin', String(umurMin));
+      params.set('umurMax', String(umurMax));
+    }
+    if (selectedSpekFilter && selectedSpekFilter !== 'ALL') {
+      params.set('spekBibit', selectedSpekFilter);
+    }
+    if (selectedAlasanFilter && selectedAlasanFilter !== 'ALL') {
+      params.set('alasanSulam', selectedAlasanFilter);
+    }
     if (sortBy) {
       params.set('sortBy', sortBy);
       params.set('sortOrder', sortOrder);
     }
     const qs = params.toString();
     return qs ? `/api/sulam/export?${qs}` : '/api/sulam/export';
-  }, [selectedProses, selectedWilayah, search, selectedSearchLocations, sortBy, sortOrder]);
+  }, [
+    selectedProses,
+    selectedWilayah,
+    search,
+    selectedSearchLocations,
+    periodRange,
+    umurMin,
+    umurMax,
+    selectedSpekFilter,
+    selectedAlasanFilter,
+    sortBy,
+    sortOrder,
+  ]);
 
   const totalPages = Math.ceil(totalCount / pageSize) || 1;
 
@@ -502,6 +713,17 @@ export default function MonitorSulamView() {
               )}
             </div>
           )}
+
+          {/* Filter Periode Tahun / Rentang Bulan (di sebelah kanan Semua Proses) */}
+          <SulamPeriodPicker
+            value={periodRange}
+            onChange={(next) => {
+              setPeriodRange(next);
+              setPage(1);
+            }}
+            variant="banner"
+            align="right"
+          />
 
           <a
             href={exportHref}
@@ -608,12 +830,236 @@ export default function MonitorSulamView() {
         </div>
       </div>
 
-      {/* 3. GRAFIK MONITOR SULAM: 4 VISUALISASI */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-        {/* Baris Atas Kiri: Gabungan Grafik Batang %Drop vs %Sulam & Grafik Donat Sebaran Kebutuhan Bibit / Kelas */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
-          {/* Grafik Kiri: Batang %Drop vs %Sulam (Perbandingan Keseluruhan) */}
+      {/* 3. GRAFIK MONITOR SULAM: 5 VISUALISASI */}
+      <div className="space-y-6">
+        {/* BARIS ATAS: Sebaran Kebutuhan Bibit / Kelas (kiri) + Distribusi Kebutuhan Bibit Sulam (tengah) + Distribusi/Umur Tanaman (kanan) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[minmax(215px,2.4fr)_minmax(0,5.2fr)_minmax(0,4.4fr)] gap-5 items-stretch">
+          {/* Baris Atas Kiri: Donat Sebaran Kebutuhan Bibit / Kelas (ukuran sedikit lebih kecil) */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-2xs flex flex-col justify-between space-y-2">
+            <div className="space-y-0.5">
+              <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                Sebaran Kebutuhan Bibit / Kelas
+              </h4>
+              <p className="text-[11px] text-slate-500 leading-snug">
+                Proporsi kebutuhan ritase bibit sulam per kelas ({selectedProses === 'ALL' ? 'Semua Proses' : selectedProses})
+              </p>
+            </div>
+            <div className="flex flex-col items-center justify-center flex-1 py-1">
+              {sebaranBibitChart.length === 0 ? (
+                <div className="py-12 flex items-center justify-center text-xs text-slate-400 italic">
+                  Tidak ada data bibit untuk ditampilkan.
+                </div>
+              ) : (
+                <div className="w-full flex flex-col items-center justify-center py-1">
+                  <div className="relative w-[180px] h-[180px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={sebaranBibitChart}
+                          dataKey="value"
+                          nameKey="name"
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={50}
+                          outerRadius={80}
+                          paddingAngle={3}
+                          stroke="none"
+                        >
+                          {sebaranBibitChart.map((entry, index) => (
+                            <Cell key={`donut-${index}`} fill={entry.color} />
+                          ))}
+                        </Pie>
+                        <Tooltip
+                          content={<CustomSebaranBibitTooltip />}
+                          wrapperStyle={{ zIndex: 9999, outline: 'none' }}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                      <span className="text-xl font-black text-slate-900 dark:text-white tracking-tight">
+                        {Number(
+                          sebaranBibitChart.reduce((acc, d) => acc + Number(d.value || 0), 0).toFixed(1)
+                        ).toLocaleString('id-ID')}
+                      </span>
+                      <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider mt-0.5">
+                        Total Rit
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Baris Atas Tengah: Grafik Baru Distribusi Kebutuhan Bibit Sulam */}
+          <div className="md:col-span-2 lg:col-span-1 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-2xs flex flex-col justify-between space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                  Distribusi Kebutuhan Bibit Sulam
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  Kebutuhan batang (Btg) berdasarkan Jenis Bibit ({selectedProses === 'ALL' ? 'Semua Proses' : selectedProses})
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 shrink-0">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#059669] dark:bg-[#10b981]" />
+                <span>Btg</span>
+              </div>
+            </div>
+            <div className="h-72 w-full pt-1">
+              {distribusiKebutuhanBibitChart.length === 0 ? (
+                <div className="h-full flex items-center justify-center text-xs text-slate-400 italic">
+                  Tidak ada data spek bibit sulam.
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={distribusiKebutuhanBibitChart}
+                    margin={{ top: 22, right: 12, bottom: 26, left: 6 }}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke={isDark ? '#334155' : '#cbd5e1'}
+                      opacity={isDark ? 0.25 : 0.8}
+                    />
+                    <XAxis
+                      dataKey="jenisBibit"
+                      interval={0}
+                      angle={-25}
+                      textAnchor="end"
+                      height={64}
+                      tick={{ fontSize: 10, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 700 }}
+                      tickLine={false}
+                      axisLine={{ stroke: isDark ? '#475569' : '#94a3b8' }}
+                    />
+                    <YAxis
+                      tick={{ fontSize: 10.5, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 600 }}
+                      tickLine={false}
+                      axisLine={false}
+                      width={52}
+                      tickFormatter={(val: any) => Number(val).toLocaleString('id-ID')}
+                    />
+                    <Tooltip
+                      content={<CustomDistribusiBibitTooltip />}
+                      wrapperStyle={{ zIndex: 9999, outline: 'none' }}
+                    />
+                    <Bar
+                      dataKey="btg"
+                      name="Btg"
+                      fill={isDark ? '#10b981' : '#059669'}
+                      radius={[6, 6, 0, 0]}
+                      maxBarSize={36}
+                      label={(props: any) => renderCustomBtgBarVal(props, isDark)}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </div>
+
+          {/* Baris Atas Kanan: Grafik Distribusi/Umur Tanaman */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-2xs flex flex-col justify-between space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="space-y-0.5">
+                <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                  Distribusi/Umur Tanaman
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  Batang: %Drop • Garis: %Sulam berdasarkan tahapan umur forcing
+                </p>
+              </div>
+              {/* Tombol Legenda di Atas */}
+              <div className="flex items-center gap-3 pt-1 sm:pt-0 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowForcingDrop((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
+                    showForcingDrop ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
+                  }`}
+                  title="Klik untuk tampilkan/sembunyikan % Drop"
+                >
+                  <span className="w-2.5 h-2.5 rounded-xs bg-[#0284c7] dark:bg-[#0ea5e9]" />
+                  <span>% Drop</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowForcingSulam((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
+                    showForcingSulam ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
+                  }`}
+                  title="Klik untuk tampilkan/sembunyikan % Sulam"
+                >
+                  <span className="w-2.5 h-0.5 rounded-full bg-[#059669] dark:bg-[#10b981]" />
+                  <span>% Sulam</span>
+                </button>
+              </div>
+            </div>
+            <div className="h-72 w-full pt-2">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={umurForcingChart} margin={{ top: 20, right: 12, bottom: 20, left: -4 }}>
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                    stroke={isDark ? '#334155' : '#cbd5e1'}
+                    opacity={isDark ? 0.25 : 0.8}
+                  />
+                  <XAxis
+                    dataKey="kategori"
+                    tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 700 }}
+                    tickLine={false}
+                    axisLine={{ stroke: isDark ? '#475569' : '#94a3b8' }}
+                  />
+                  <YAxis
+                    domain={[0, 100]}
+                    tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 600 }}
+                    tickLine={false}
+                    axisLine={false}
+                    unit="%"
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                      borderRadius: '12px',
+                      border: '1px solid #334155',
+                      color: '#fff',
+                      fontSize: '11px',
+                    }}
+                    formatter={(val: any, name: any) => [`${val}%`, name]}
+                  />
+                  {showForcingDrop && (
+                    <Bar
+                      dataKey="pctDrop"
+                      name="% Drop"
+                      fill={isDark ? '#0ea5e9' : '#0284c7'}
+                      radius={[6, 6, 0, 0]}
+                      maxBarSize={40}
+                      label={(props: any) => renderCustomBarVal(props, isDark)}
+                    />
+                  )}
+                  {showForcingSulam && (
+                    <Line
+                      type="linear"
+                      dataKey="pctSulam"
+                      name="% Sulam"
+                      stroke={isDark ? '#10b981' : '#059669'}
+                      strokeWidth={isDark ? 2.5 : 3}
+                      dot={{ r: 4, fill: isDark ? '#10b981' : '#059669', stroke: isDark ? '#0f172a' : '#ffffff', strokeWidth: 1.5 }}
+                      label={(props: any) => renderCustomLineVal(props, isDark)}
+                    />
+                  )}
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </div>
+
+        {/* BARIS BAWAH: %Drop vs %Sulam (kiri, ukuran tetap) + Progres Drop % Sulam Per Wilayah (kanan, menyesuaikan sisa lebar) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+          {/* Baris Bawah Kiri: Batang %Drop vs %Sulam */}
+          <div className="lg:col-span-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-2xs flex flex-col justify-between space-y-2">
             <div className="space-y-0.5">
               <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
                 %Drop vs %Sulam
@@ -653,14 +1099,8 @@ export default function MonitorSulamView() {
                     unit="%"
                   />
                   <Tooltip
-                    contentStyle={{
-                      backgroundColor: 'rgba(15, 23, 42, 0.95)',
-                      borderRadius: '12px',
-                      border: '1px solid #334155',
-                      color: '#fff',
-                      fontSize: '11px',
-                    }}
-                    formatter={(val: any) => [`${val}%`, 'Persentase']}
+                    content={<CustomOverallDropVsSulamTooltip />}
+                    wrapperStyle={{ zIndex: 9999, outline: 'none' }}
                   />
                   <Bar
                     dataKey="value"
@@ -718,307 +1158,149 @@ export default function MonitorSulamView() {
             </div>
           </div>
 
-          {/* Grafik Kanan: Donat Sebaran Kebutuhan Bibit / Kelas */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-2xs flex flex-col justify-between space-y-2">
-            <div className="space-y-0.5">
-              <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                Sebaran Kebutuhan Bibit / Kelas
-              </h4>
-              <p className="text-[11px] text-slate-500 leading-snug">
-                Proporsi kebutuhan ritase bibit sulam per kelas ({selectedProses === 'ALL' ? 'Semua Proses' : selectedProses})
-              </p>
-            </div>
-            <div className="flex flex-col items-center justify-center flex-1 py-1">
-              {sebaranBibitChart.length === 0 ? (
-                <div className="py-16 flex items-center justify-center text-xs text-slate-400 italic">
-                  Tidak ada data bibit untuk ditampilkan.
-                </div>
-              ) : (
-                <div className="w-full flex flex-col items-center justify-center py-2">
-                  <div className="relative w-[220px] h-[220px]">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={sebaranBibitChart}
-                          dataKey="value"
-                          nameKey="name"
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={60}
-                          outerRadius={96}
-                          paddingAngle={3}
-                          stroke="none"
-                        >
-                          {sebaranBibitChart.map((entry, index) => (
-                            <Cell key={`donut-${index}`} fill={entry.color} />
-                          ))}
-                        </Pie>
-                        <Tooltip
-                          content={<CustomSebaranBibitTooltip />}
-                          wrapperStyle={{ zIndex: 9999, outline: 'none' }}
-                        />
-                      </PieChart>
-                    </ResponsiveContainer>
-                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                      <span className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                        {Number(
-                          sebaranBibitChart.reduce((acc, d) => acc + Number(d.value || 0), 0).toFixed(1)
-                        ).toLocaleString('id-ID')}
-                      </span>
-                      <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider mt-0.5">
-                        Total Rit
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+          {/* Baris Bawah Kanan: Grafik Progres Drop % Sulam Per Wilayah */}
+          <div className="lg:col-span-9 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-2xs space-y-3">
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+              <div className="space-y-0.5">
+                <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                  Progres Drop % Sulam Per Wilayah
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  Batang: Order, Drop, Sulam (Rit) • Garis: %Drop & %Sulam
+                </p>
+              </div>
+              {/* Tombol Legenda di Atas */}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1 xl:pt-0">
+                <button
+                  type="button"
+                  onClick={() => setShowWilayahPctDrop((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
+                    showWilayahPctDrop ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
+                  }`}
+                  title="Klik untuk tampilkan/sembunyikan % Drop"
+                >
+                  <span className="w-2.5 h-0.5 rounded-full bg-[#0891b2] dark:bg-[#06b6d4]" />
+                  <span>% Drop</span>
+                </button>
 
-        {/* Baris Atas Kanan: Grafik Distribusi/Umur Tanaman (tetap di posisi semula) */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-2xs flex flex-col justify-between space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="space-y-0.5">
-              <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                Distribusi/Umur Tanaman
-              </h4>
-              <p className="text-[11px] text-slate-500">
-                Batang: %Drop • Garis: %Sulam berdasarkan tahapan umur forcing
-              </p>
-            </div>
-            {/* Tombol Legenda di Atas */}
-            <div className="flex items-center gap-3 pt-1 sm:pt-0">
-              <button
-                type="button"
-                onClick={() => setShowForcingDrop((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
-                  showForcingDrop ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
-                }`}
-                title="Klik untuk tampilkan/sembunyikan % Drop"
-              >
-                <span className="w-2.5 h-2.5 rounded-xs bg-[#0284c7] dark:bg-[#0ea5e9]" />
-                <span>% Drop</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setShowWilayahPctSulam((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
+                    showWilayahPctSulam ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
+                  }`}
+                  title="Klik untuk tampilkan/sembunyikan % Sulam"
+                >
+                  <span className="w-2.5 h-0.5 rounded-full bg-[#7c3aed] dark:bg-[#8b5cf6]" />
+                  <span>% Sulam</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setShowForcingSulam((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
-                  showForcingSulam ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
-                }`}
-                title="Klik untuk tampilkan/sembunyikan % Sulam"
-              >
-                <span className="w-2.5 h-0.5 rounded-full bg-[#059669] dark:bg-[#10b981]" />
-                <span>% Sulam</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setShowWilayahDrop((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
+                    showWilayahDrop ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
+                  }`}
+                  title="Klik untuk tampilkan/sembunyikan Drop"
+                >
+                  <span className="w-2.5 h-2.5 rounded-xs bg-[#d97706] dark:bg-[#f59e0b]" />
+                  <span>Drop</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowWilayahOrder((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
+                    showWilayahOrder ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
+                  }`}
+                  title="Klik untuk tampilkan/sembunyikan Order"
+                >
+                  <span className="w-2.5 h-2.5 rounded-xs bg-[#2563eb] dark:bg-[#3b82f6]" />
+                  <span>Order</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowWilayahSulam((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
+                    showWilayahSulam ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
+                  }`}
+                  title="Klik untuk tampilkan/sembunyikan Sulam"
+                >
+                  <span className="w-2.5 h-2.5 rounded-xs bg-[#059669] dark:bg-[#10b981]" />
+                  <span>Sulam</span>
+                </button>
+              </div>
             </div>
-          </div>
-          <div className="h-72 w-full pt-2">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={umurForcingChart} margin={{ top: 20, right: 15, bottom: 20, left: 5 }}>
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  vertical={false}
-                  stroke={isDark ? '#334155' : '#cbd5e1'}
-                  opacity={isDark ? 0.25 : 0.8}
-                />
-                <XAxis
-                  dataKey="kategori"
-                  tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 700 }}
-                  tickLine={false}
-                  axisLine={{ stroke: isDark ? '#475569' : '#94a3b8' }}
-                />
-                <YAxis
-                  domain={[0, 100]}
-                  tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 600 }}
-                  tickLine={false}
-                  axisLine={false}
-                  unit="%"
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: 'rgba(15, 23, 42, 0.95)',
-                    borderRadius: '12px',
-                    border: '1px solid #334155',
-                    color: '#fff',
-                    fontSize: '11px',
-                  }}
-                  formatter={(val: any, name: any) => [`${val}%`, name]}
-                />
-                {showForcingDrop && (
-                  <Bar
-                    dataKey="pctDrop"
-                    name="% Drop"
-                    fill={isDark ? '#0ea5e9' : '#0284c7'}
-                    radius={[6, 6, 0, 0]}
-                    maxBarSize={40}
-                    label={(props: any) => renderCustomBarVal(props, isDark)}
+            <div className="h-72 sm:h-80 w-full pt-2">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={wilayahSummary} margin={{ top: 20, right: 15, bottom: 20, left: 5 }}>
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                    stroke={isDark ? '#334155' : '#cbd5e1'}
+                    opacity={isDark ? 0.25 : 0.8}
                   />
-                )}
-                {showForcingSulam && (
-                  <Line
-                    type="linear"
-                    dataKey="pctSulam"
-                    name="% Sulam"
-                    stroke={isDark ? '#10b981' : '#059669'}
-                    strokeWidth={isDark ? 2.5 : 3}
-                    dot={{ r: 4, fill: isDark ? '#10b981' : '#059669', stroke: isDark ? '#0f172a' : '#ffffff', strokeWidth: 1.5 }}
-                    label={(props: any) => renderCustomLineVal(props, isDark)}
+                  <XAxis
+                    dataKey="wilayah"
+                    tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 700 }}
+                    tickLine={false}
+                    axisLine={{ stroke: isDark ? '#475569' : '#94a3b8' }}
                   />
-                )}
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Baris Bawah (Lebar Penuh): Grafik Progres Drop % Sulam Per Wilayah */}
-        <div className="lg:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-2xs space-y-3">
-          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
-            <div className="space-y-0.5">
-              <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                Progres Drop % Sulam Per Wilayah
-              </h4>
-              <p className="text-[11px] text-slate-500">
-                Batang: Order, Drop, Sulam (Rit) • Garis: %Drop & %Sulam
-              </p>
-            </div>
-            {/* Tombol Legenda di Atas */}
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1 xl:pt-0">
-              <button
-                type="button"
-                onClick={() => setShowWilayahPctDrop((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
-                  showWilayahPctDrop ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
-                }`}
-                title="Klik untuk tampilkan/sembunyikan % Drop"
-              >
-                <span className="w-2.5 h-0.5 rounded-full bg-[#0891b2] dark:bg-[#06b6d4]" />
-                <span>% Drop</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowWilayahPctSulam((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
-                  showWilayahPctSulam ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
-                }`}
-                title="Klik untuk tampilkan/sembunyikan % Sulam"
-              >
-                <span className="w-2.5 h-0.5 rounded-full bg-[#7c3aed] dark:bg-[#8b5cf6]" />
-                <span>% Sulam</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowWilayahDrop((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
-                  showWilayahDrop ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
-                }`}
-                title="Klik untuk tampilkan/sembunyikan Drop"
-              >
-                <span className="w-2.5 h-2.5 rounded-xs bg-[#d97706] dark:bg-[#f59e0b]" />
-                <span>Drop</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowWilayahOrder((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
-                  showWilayahOrder ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
-                }`}
-                title="Klik untuk tampilkan/sembunyikan Order"
-              >
-                <span className="w-2.5 h-2.5 rounded-xs bg-[#2563eb] dark:bg-[#3b82f6]" />
-                <span>Order</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowWilayahSulam((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
-                  showWilayahSulam ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
-                }`}
-                title="Klik untuk tampilkan/sembunyikan Sulam"
-              >
-                <span className="w-2.5 h-2.5 rounded-xs bg-[#059669] dark:bg-[#10b981]" />
-                <span>Sulam</span>
-              </button>
-            </div>
-          </div>
-          <div className="h-72 sm:h-80 w-full pt-2">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={wilayahSummary} margin={{ top: 20, right: 15, bottom: 20, left: 5 }}>
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  vertical={false}
-                  stroke={isDark ? '#334155' : '#cbd5e1'}
-                  opacity={isDark ? 0.25 : 0.8}
-                />
-                <XAxis
-                  dataKey="wilayah"
-                  tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 700 }}
-                  tickLine={false}
-                  axisLine={{ stroke: isDark ? '#475569' : '#94a3b8' }}
-                />
-                <YAxis
-                  yAxisId="left"
-                  tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 600 }}
-                  tickLine={false}
-                  axisLine={false}
-                  unit=" Rit"
-                />
-                <YAxis
-                  yAxisId="right"
-                  orientation="right"
-                  domain={[0, 100]}
-                  tick={{ fontSize: 11, fill: isDark ? '#10b981' : '#059669', fontWeight: 700 }}
-                  tickLine={false}
-                  axisLine={false}
-                  unit="%"
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: 'rgba(15, 23, 42, 0.95)',
-                    borderRadius: '12px',
-                    border: '1px solid #334155',
-                    color: '#fff',
-                    fontSize: '11px',
-                  }}
-                />
-                {showWilayahOrder && (
-                  <Bar yAxisId="left" dataKey="order" name="Order" fill={isDark ? '#3b82f6' : '#2563eb'} radius={[4, 4, 0, 0]} maxBarSize={28} />
-                )}
-                {showWilayahDrop && (
-                  <Bar yAxisId="left" dataKey="drop" name="Drop" fill={isDark ? '#f59e0b' : '#d97706'} radius={[4, 4, 0, 0]} maxBarSize={28} />
-                )}
-                {showWilayahSulam && (
-                  <Bar yAxisId="left" dataKey="sulam" name="Sulam" fill={isDark ? '#10b981' : '#059669'} radius={[4, 4, 0, 0]} maxBarSize={28} />
-                )}
-                {showWilayahPctDrop && (
-                  <Line
+                  <YAxis
+                    yAxisId="left"
+                    tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 600 }}
+                    tickLine={false}
+                    axisLine={false}
+                    unit=" Rit"
+                  />
+                  <YAxis
                     yAxisId="right"
-                    type="linear"
-                    dataKey="pctDrop"
-                    name="% Drop"
-                    stroke={isDark ? '#06b6d4' : '#0891b2'}
-                    strokeWidth={isDark ? 2 : 2.5}
-                    dot={{ r: 3.5, fill: isDark ? '#06b6d4' : '#0891b2', stroke: isDark ? '#0f172a' : '#ffffff', strokeWidth: 1.5 }}
+                    orientation="right"
+                    domain={[0, 100]}
+                    tick={{ fontSize: 11, fill: isDark ? '#10b981' : '#059669', fontWeight: 700 }}
+                    tickLine={false}
+                    axisLine={false}
+                    unit="%"
                   />
-                )}
-                {showWilayahPctSulam && (
-                  <Line
-                    yAxisId="right"
-                    type="linear"
-                    dataKey="pctSulam"
-                    name="% Sulam"
-                    stroke={isDark ? '#8b5cf6' : '#7c3aed'}
-                    strokeWidth={isDark ? 2 : 2.5}
-                    dot={{ r: 3.5, fill: isDark ? '#8b5cf6' : '#7c3aed', stroke: isDark ? '#0f172a' : '#ffffff', strokeWidth: 1.5 }}
+                  <Tooltip
+                    content={<CustomWilayahTooltip />}
+                    wrapperStyle={{ zIndex: 9999, outline: 'none' }}
                   />
-                )}
-              </ComposedChart>
-            </ResponsiveContainer>
+                  {showWilayahOrder && (
+                    <Bar yAxisId="left" dataKey="order" name="Order" fill={isDark ? '#3b82f6' : '#2563eb'} radius={[4, 4, 0, 0]} maxBarSize={28} />
+                  )}
+                  {showWilayahDrop && (
+                    <Bar yAxisId="left" dataKey="drop" name="Drop" fill={isDark ? '#f59e0b' : '#d97706'} radius={[4, 4, 0, 0]} maxBarSize={28} />
+                  )}
+                  {showWilayahSulam && (
+                    <Bar yAxisId="left" dataKey="sulam" name="Sulam" fill={isDark ? '#10b981' : '#059669'} radius={[4, 4, 0, 0]} maxBarSize={28} />
+                  )}
+                  {showWilayahPctDrop && (
+                    <Line
+                      yAxisId="right"
+                      type="linear"
+                      dataKey="pctDrop"
+                      name="% Drop"
+                      stroke={isDark ? '#06b6d4' : '#0891b2'}
+                      strokeWidth={isDark ? 2 : 2.5}
+                      dot={{ r: 3.5, fill: isDark ? '#06b6d4' : '#0891b2', stroke: isDark ? '#0f172a' : '#ffffff', strokeWidth: 1.5 }}
+                    />
+                  )}
+                  {showWilayahPctSulam && (
+                    <Line
+                      yAxisId="right"
+                      type="linear"
+                      dataKey="pctSulam"
+                      name="% Sulam"
+                      stroke={isDark ? '#8b5cf6' : '#7c3aed'}
+                      strokeWidth={isDark ? 2 : 2.5}
+                      dot={{ r: 3.5, fill: isDark ? '#8b5cf6' : '#7c3aed', stroke: isDark ? '#0f172a' : '#ffffff', strokeWidth: 1.5 }}
+                    />
+                  )}
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
           </div>
         </div>
       </div>
@@ -1225,7 +1507,53 @@ export default function MonitorSulamView() {
           )}
         </div>
 
-        <div className={`relative wilayah-dropdown-container ${isWilayahOpen ? 'z-50' : 'z-20'}`}>
+        <div className="flex flex-wrap items-center gap-3 w-full xl:w-auto">
+          {/* Filter Umur Forcing (-12 s.d. 0, Model A dual slider tanpa Reset) */}
+          <div className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+            <UmurForcingSlider
+              minVal={umurMin}
+              maxVal={umurMax}
+              onChange={(nextMin, nextMax) => {
+                setUmurMin(nextMin);
+                setUmurMax(nextMax);
+                setPage(1);
+              }}
+            />
+          </div>
+
+          {/* Filter Jenis Bibit */}
+          <div className="w-full sm:w-48">
+            <SulamSelectDropdown
+              value={selectedSpekFilter}
+              options={[
+                { value: 'ALL', label: 'Semua Jenis Bibit' },
+                ...SPEK_BIBIT_STANDARD_OPTIONS.map((opt) => ({ value: opt, label: opt })),
+              ]}
+              onChange={(val) => {
+                setSelectedSpekFilter(val);
+                setPage(1);
+              }}
+              triggerClassName="py-2 bg-slate-50 dark:bg-slate-800 border"
+            />
+          </div>
+
+          {/* Filter Alasan Sulam */}
+          <div className="w-full sm:w-52">
+            <SulamSelectDropdown
+              value={selectedAlasanFilter}
+              options={[
+                { value: 'ALL', label: 'Semua Alasan Sulam' },
+                ...ALASAN_SULAM_OPTIONS.map((opt) => ({ value: opt, label: opt })),
+              ]}
+              onChange={(val) => {
+                setSelectedAlasanFilter(val);
+                setPage(1);
+              }}
+              triggerClassName="py-2 bg-slate-50 dark:bg-slate-800 border"
+            />
+          </div>
+
+          <div className={`relative wilayah-dropdown-container ${isWilayahOpen ? 'z-50' : 'z-20'}`}>
           <button
             type="button"
             onClick={() => setIsWilayahOpen(!isWilayahOpen)}
@@ -1277,6 +1605,7 @@ export default function MonitorSulamView() {
                 </div>
             </div>
           )}
+        </div>
         </div>
       </div>
 
@@ -1413,7 +1742,7 @@ export default function MonitorSulamView() {
                   className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[120px] cursor-pointer select-none"
                 >
                   <div className="inline-flex items-center justify-center gap-1">
-                    <span>Ket Mati</span>
+                    <span>Alasan Sulam</span>
                     {renderSortArrows('keteranganMati')}
                   </div>
                 </th>

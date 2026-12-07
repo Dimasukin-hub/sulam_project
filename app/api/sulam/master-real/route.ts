@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractRecordId, verifySulamMasterDelete } from '@/lib/sulamFormSync';
 import { prisma } from '@/lib/prisma';
-import { buildSpekCapMap } from '@/lib/sulamClassOptions';
+import {
+  buildLocationWilayahMap,
+  buildSpekCapMap,
+  filterRowsByLocationWilayah,
+} from '@/lib/sulamClassOptions';
 import {
   buildLatestOrderLookupMap,
   deriveMasterRealFields,
@@ -47,6 +51,8 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search')?.trim() || '';
+    const wilayah = searchParams.get('wilayah')?.trim() || '';
+    const hasWilayahFilter = Boolean(wilayah && wilayah !== 'ALL' && wilayah !== 'Semua Wilayah');
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
     const limit = Math.max(1, Math.min(200, parseInt(searchParams.get('limit') || '50', 10)));
     const skip = (page - 1) * limit;
@@ -75,13 +81,12 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const [total, rawData, orders, listSulam, allSpek] = await Promise.all([
-      prisma.masterDataRealSulam.count({ where }),
+    const [dbTotal, fetchedRawData, orders, listSulam, allSpek, statusLokList] = await Promise.all([
+      hasWilayahFilter ? Promise.resolve(0) : prisma.masterDataRealSulam.count({ where }),
       prisma.masterDataRealSulam.findMany({
         where,
         orderBy: [{ tanggal: 'desc' }, { id: 'desc' }],
-        skip,
-        take: limit,
+        ...(hasWilayahFilter ? {} : { skip, take: limit }),
       }),
       prisma.masterDataOrderSulam.findMany({
         select: { lokasi: true, wilayah: true, spekBibit: true, tanggalOrder: true },
@@ -93,7 +98,19 @@ export async function GET(request: NextRequest) {
       prisma.masterSpekBibitSulam.findMany({
         select: { spekBBSulamBtg: true, cd: true, fuso: true },
       }),
+      hasWilayahFilter
+        ? prisma.masterStatusLokasi.findMany({ select: { lokasi: true, strucPlant: true } })
+        : Promise.resolve([]),
     ]);
+
+    let total = dbTotal;
+    let rawData = fetchedRawData;
+    if (hasWilayahFilter) {
+      const wilMap = buildLocationWilayahMap(statusLokList, orders);
+      const filtered = filterRowsByLocationWilayah(fetchedRawData, wilayah, wilMap);
+      total = filtered.length;
+      rawData = filtered.slice(skip, skip + limit);
+    }
 
     const orderMap = buildLatestOrderLookupMap(orders);
     const listSulamMap = new Map<string, string>();

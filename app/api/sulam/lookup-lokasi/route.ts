@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { formatSulamClassLabel, normalizeSpekBibitLabel } from '@/lib/sulamClassOptions';
+import { computeListSulamRows } from '@/lib/listSulamCalculator';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,11 +10,11 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const lokasiParam = searchParams.get('lokasi');
 
-    // Jika dipanggil untuk mengambil seluruh daftar lokasi untuk dropdown
+    // Jika dipanggil untuk mengambil seluruh daftar lokasi & ringkasan order/drop per spek
     if (!lokasiParam) {
       const [statusLokasi, listSulam, spekBibit, allOrders, allDrops, allReals, allTikets] = await Promise.all([
         prisma.masterStatusLokasi.findMany({
-          select: { lokasi: true, strucPlant: true, status: true },
+          select: { lokasi: true, strucPlant: true, status: true, statusLengkap: true, umurFProd: true },
           orderBy: { lokasi: 'asc' },
         }),
         prisma.listSulam.findMany({
@@ -23,19 +24,20 @@ export async function GET(request: NextRequest) {
           orderBy: { spekBBSulamBtg: 'asc' },
         }),
         prisma.masterDataOrderSulam.findMany({
-          select: { lokasi: true, tanggalOrder: true, rit: true, spekBibit: true },
+          select: { id: true, lokasi: true, tanggalOrder: true, rit: true, spekBibit: true },
           orderBy: [{ tanggalOrder: 'desc' }, { id: 'desc' }],
         }),
         prisma.masterDataDropBibitSulam.findMany({
           where: { statusDrop: 'V' },
-          select: { lokasi: true, jumlahRit: true, hasilBtg: true, stdRit: true, bibitOrdered: true },
+          select: { id: true, lokasi: true, orderId: true, jumlahRit: true, hasilBtg: true, stdRit: true, bibitOrdered: true, tanggal: true },
           orderBy: [{ tanggal: 'desc' }, { id: 'desc' }],
         }),
         prisma.masterDataRealSulam.findMany({
-          select: { lokasi: true, hasilBtg: true, ritPlanted: true, stdRit: true },
+          select: { id: true, lokasi: true, orderId: true, hasilBtg: true, ritPlanted: true, stdRit: true, bibitOrdered: true },
         }),
         prisma.formTiketOrderSulam.findMany({
-          select: { lokasi: true, ritCD: true, ritFuso: true, createdAt: true },
+          where: { status: { not: 'DITOLAK' } },
+          select: { lokasi: true, ritCD: true, ritFuso: true, kelasBibit: true, createdAt: true },
           orderBy: [{ id: 'desc' }],
         }),
       ]);
@@ -51,8 +53,14 @@ export async function GET(request: NextRequest) {
       };
 
       const orderSummaryMap = new Map<string, { date: Date | null; rit: number; spek: string | null }>();
+      const orderedSpeksMap = new Map<string, Set<string>>();
       for (const ord of allOrders) {
         const k = ord.lokasi.trim().toUpperCase();
+        const normSpek = normalizeSpekBibitLabel(ord.spekBibit);
+        if (normSpek !== '-') {
+          if (!orderedSpeksMap.has(k)) orderedSpeksMap.set(k, new Set());
+          orderedSpeksMap.get(k)!.add(normSpek);
+        }
         if (!orderSummaryMap.has(k)) {
           orderSummaryMap.set(k, {
             date: ord.tanggalOrder ?? null,
@@ -69,17 +77,23 @@ export async function GET(request: NextRequest) {
           orderSummaryMap.set(k, {
             date: tktDate,
             rit: (tkt.ritCD || 0) + (tkt.ritFuso || 0),
-            spek: prev?.spek || null,
+            spek: tkt.kelasBibit || prev?.spek || null,
           });
         }
       }
 
+      const droppedSpeksMap = new Map<string, Set<string>>();
       const dropSummaryMap = new Map<
         string,
         { ritTotal: number; btgTotal: number; spek: string | null; stdRit: number }
       >();
       for (const drp of allDrops) {
         const k = drp.lokasi.trim().toUpperCase();
+        const normSpek = normalizeSpekBibitLabel(drp.bibitOrdered);
+        if (normSpek !== '-') {
+          if (!droppedSpeksMap.has(k)) droppedSpeksMap.set(k, new Set());
+          droppedSpeksMap.get(k)!.add(normSpek);
+        }
         const prev = dropSummaryMap.get(k) || {
           ritTotal: 0,
           btgTotal: 0,
@@ -88,8 +102,8 @@ export async function GET(request: NextRequest) {
         };
         const rit = drp.jumlahRit || 0;
         const std = drp.stdRit || prev.stdRit || 2000;
-        const btg = drp.hasilBtg && drp.hasilBtg > 0 ? drp.hasilBtg : rit * std;
-        prev.ritTotal += rit;
+        const btg = drp.hasilBtg && drp.hasilBtg > 0 ? drp.hasilBtg : Math.round(rit * std);
+        prev.ritTotal = Number((prev.ritTotal + rit).toFixed(2));
         prev.btgTotal += btg;
         if (!prev.spek && drp.bibitOrdered) prev.spek = drp.bibitOrdered;
         dropSummaryMap.set(k, prev);
@@ -98,7 +112,7 @@ export async function GET(request: NextRequest) {
       const realSummaryMap = new Map<string, number>();
       for (const rel of allReals) {
         const k = rel.lokasi.trim().toUpperCase();
-        const btg = rel.hasilBtg && rel.hasilBtg > 0 ? rel.hasilBtg : (rel.ritPlanted || 0) * (rel.stdRit || 2000);
+        const btg = rel.hasilBtg && rel.hasilBtg > 0 ? rel.hasilBtg : Math.round((rel.ritPlanted || 0) * (rel.stdRit || 2000));
         realSummaryMap.set(k, (realSummaryMap.get(k) || 0) + btg);
       }
 
@@ -115,6 +129,8 @@ export async function GET(request: NextRequest) {
           dropStdRit: number;
           realBtgTotal: number;
           saldoBibitBtg: number;
+          orderedSpeks: string[];
+          droppedSpeks: string[];
         }
       >();
 
@@ -134,6 +150,8 @@ export async function GET(request: NextRequest) {
           dropStdRit: drpInfo?.stdRit || getCd(ordInfo?.spek),
           realBtgTotal,
           saldoBibitBtg: Math.max(0, dropBtgTotal - realBtgTotal),
+          orderedSpeks: Array.from(orderedSpeksMap.get(lok) || []),
+          droppedSpeks: Array.from(droppedSpeksMap.get(lok) || []),
         };
       };
 
@@ -157,20 +175,19 @@ export async function GET(request: NextRequest) {
 
     const cleanLokasi = lokasiParam.trim().toUpperCase();
 
-    // Ambil data dari MasterStatusLokasi, ListSulam, MasterDataOrderSulam, Drop, Real, Tiket, dan Spek
-    const [statusLokasi, listSulam, latestOrder, latestTicket, allSpek, dropRows, realRows] = await Promise.all([
+    const [statusLokasi, listSulam, orders, latestTicket, allSpek, dropRows, realRows, calcRes] = await Promise.all([
       prisma.masterStatusLokasi.findFirst({
         where: { lokasi: cleanLokasi },
       }),
       prisma.listSulam.findFirst({
         where: { lokasi: cleanLokasi },
       }),
-      prisma.masterDataOrderSulam.findFirst({
+      prisma.masterDataOrderSulam.findMany({
         where: { lokasi: cleanLokasi },
         orderBy: [{ tanggalOrder: 'desc' }, { id: 'desc' }],
       }),
       prisma.formTiketOrderSulam.findFirst({
-        where: { lokasi: cleanLokasi },
+        where: { lokasi: cleanLokasi, status: { not: 'DITOLAK' } },
         orderBy: [{ id: 'desc' }],
       }),
       prisma.masterSpekBibitSulam.findMany({}),
@@ -180,10 +197,13 @@ export async function GET(request: NextRequest) {
       }),
       prisma.masterDataRealSulam.findMany({
         where: { lokasi: cleanLokasi },
+        orderBy: [{ tanggal: 'desc' }, { id: 'desc' }],
       }),
+      computeListSulamRows(),
     ]);
 
-    const wilayah = statusLokasi?.strucPlant || listSulam?.wilayah || null;
+    const latestOrder = orders[0] || null;
+    const wilayah = statusLokasi?.strucPlant || latestOrder?.wilayah || listSulam?.wilayah || null;
     const tglFMax = listSulam?.tglFMax || null;
 
     let usia: number | null = statusLokasi?.umurFProd ?? listSulam?.umurForcing ?? null;
@@ -196,19 +216,14 @@ export async function GET(request: NextRequest) {
         usia = Math.round(diffDays / 30.4);
       }
     }
-    const usiaDetailStr = usia !== null && usia !== undefined ? `${usia} Bulan` : '-';
+    const usiaRounded = usia !== null && usia !== undefined ? Math.round(usia) : null;
+    const usiaDetailStr = usiaRounded !== null ? String(usiaRounded) : '';
 
     const jenisBibit = statusLokasi?.jenis || listSulam?.jenisBibit || null;
-    const spekBB = listSulam?.spekBibit || latestOrder?.spekBibit || null;
+    const spekBB = latestOrder?.spekBibit || listSulam?.spekBibit || null;
     const formattedKelasBibit = spekBB && spekBB.trim() !== '-'
       ? formatSulamClassLabel(jenisBibit, spekBB)
       : null;
-    const spekLower = (spekBB || '').toLowerCase();
-    const keterangan = spekLower.includes('pangkas 60')
-      ? 'Pangkas 60'
-      : spekLower.includes('panjang')
-      ? 'Tanpa Pangkas (Panjang)'
-      : 'Pangkas Produksi';
 
     let stdRitCD = 0;
     let stdRitFuso = 0;
@@ -225,15 +240,137 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const dropRitTotal = dropRows.reduce((acc, d) => acc + (d.jumlahRit || 0), 0);
-    const dropSpek = dropRows[0]?.bibitOrdered || spekBB || null;
-    const dropStdRit = dropRows[0]?.stdRit || stdRitCD || 2000;
-    const dropBtgTotal = dropRows.reduce(
-      (acc, d) => acc + (d.hasilBtg && d.hasilBtg > 0 ? d.hasilBtg : (d.jumlahRit || 0) * (d.stdRit || dropStdRit)),
+    const spekCdMap = new Map<string, number>();
+    for (const sp of allSpek) {
+      spekCdMap.set(sp.spekBBSulamBtg.trim().toLowerCase(), sp.cd || 2000);
+    }
+    const getCd = (spekName?: string | null) => {
+      if (!spekName) return 2000;
+      const norm = normalizeSpekBibitLabel(spekName).toLowerCase();
+      return spekCdMap.get(spekName.trim().toLowerCase()) || spekCdMap.get(norm) || 2000;
+    };
+
+    const orderedSpeks = Array.from(
+      new Set(
+        orders
+          .map((o) => normalizeSpekBibitLabel(o.spekBibit))
+          .filter((s) => s && s !== '-')
+      )
+    );
+    const droppedSpeks = Array.from(
+      new Set(
+        dropRows
+          .map((d) => normalizeSpekBibitLabel(d.bibitOrdered))
+          .filter((s) => s && s !== '-')
+      )
+    );
+
+    // Per-order isolated drop/real rows from computeListSulamRows
+    const locationCalculatedOrders = calcRes.allCalculatedRows
+      .filter((r) => r.lokasi.trim().toUpperCase() === cleanLokasi && r.hasOrder)
+      .map((r) => {
+        const cdCap = getCd(r.spekBibit);
+        const dropBtg = Math.round(r.dropReal * cdCap);
+        const realBtg = Math.round(r.sulamReal * cdCap);
+        return {
+          orderId: r.orderId,
+          spekBibit: r.spekBibit,
+          tglOrder: r.tglOrder,
+          permintaanRit: r.permintaanRit,
+          dropReal: r.dropReal,
+          sulamReal: r.sulamReal,
+          dropBtgTotal: dropBtg,
+          realBtgTotal: realBtg,
+          saldoBibitBtg: Math.max(0, dropBtg - realBtg),
+        };
+      });
+
+    // Per-spek summary for Form Drop & Form Realisasi saldo preview
+    const spekSummaries: Record<
+      string,
+      {
+        spek: string;
+        latestOrderId: number | null;
+        orderedRit: number;
+        dropRitTotal: number;
+        dropBtgTotal: number;
+        realBtgTotal: number;
+        saldoBibitBtg: number;
+        stdRit: number;
+      }
+    > = {};
+
+    for (const spName of new Set([...orderedSpeks, ...droppedSpeks])) {
+      const matchingOrders = orders.filter(
+        (o) => normalizeSpekBibitLabel(o.spekBibit).toLowerCase() === spName.toLowerCase()
+      );
+      const latestMatchOrder = matchingOrders[0] || null;
+      const latestMatchCalc = latestMatchOrder
+        ? locationCalculatedOrders.find((c) => c.orderId === latestMatchOrder.id)
+        : null;
+
+      const spDrops = dropRows.filter(
+        (d) =>
+          normalizeSpekBibitLabel(d.bibitOrdered).toLowerCase() === spName.toLowerCase() &&
+          (!latestMatchOrder || !d.orderId || d.orderId === latestMatchOrder.id)
+      );
+      const spReals = realRows.filter(
+        (r) =>
+          normalizeSpekBibitLabel(r.bibitOrdered).toLowerCase() === spName.toLowerCase() &&
+          (!latestMatchOrder || !r.orderId || r.orderId === latestMatchOrder.id)
+      );
+      const std = getCd(spName);
+      const dropRitTotal = Number(spDrops.reduce((acc, d) => acc + (d.jumlahRit || 0), 0).toFixed(2));
+      const dropBtgTotal = spDrops.reduce(
+        (acc, d) => acc + (d.hasilBtg && d.hasilBtg > 0 ? d.hasilBtg : Math.round((d.jumlahRit || 0) * (d.stdRit || std))),
+        0
+      );
+      const realBtgTotal = spReals.reduce(
+        (acc, r) => acc + (r.hasilBtg && r.hasilBtg > 0 ? r.hasilBtg : Math.round((r.ritPlanted || 0) * (r.stdRit || std))),
+        0
+      );
+      spekSummaries[spName] = {
+        spek: spName,
+        latestOrderId: latestMatchOrder?.id ?? null,
+        orderedRit: latestMatchOrder?.rit ?? 0,
+        dropRitTotal: latestMatchCalc ? latestMatchCalc.dropReal : dropRitTotal,
+        dropBtgTotal,
+        realBtgTotal,
+        saldoBibitBtg: Math.max(0, dropBtgTotal - realBtgTotal),
+        stdRit: std,
+      };
+    }
+
+    // Use newest order's drops/reals as primary overview (instead of mixing previous orders at the same location)
+    const primaryOrder = orders[0] || null;
+    const primaryDrops = primaryOrder
+      ? dropRows.filter(
+          (d) =>
+            d.orderId === primaryOrder.id ||
+            (!d.orderId &&
+              (!primaryOrder.tanggalOrder ||
+                (d.tanggal && d.tanggal.getTime() >= primaryOrder.tanggalOrder.getTime())))
+        )
+      : dropRows;
+    const primaryReals = primaryOrder
+      ? realRows.filter(
+          (r) =>
+            r.orderId === primaryOrder.id ||
+            (!r.orderId &&
+              (!primaryOrder.tanggalOrder ||
+                (r.tanggal && r.tanggal.getTime() >= primaryOrder.tanggalOrder.getTime())))
+        )
+      : realRows;
+
+    const dropRitTotal = Number(primaryDrops.reduce((acc, d) => acc + (d.jumlahRit || 0), 0).toFixed(2));
+    const dropSpek = primaryDrops[0]?.bibitOrdered || spekBB || null;
+    const dropStdRit = primaryDrops[0]?.stdRit || stdRitCD || 2000;
+    const dropBtgTotal = primaryDrops.reduce(
+      (acc, d) => acc + (d.hasilBtg && d.hasilBtg > 0 ? d.hasilBtg : Math.round((d.jumlahRit || 0) * (d.stdRit || dropStdRit))),
       0
     );
-    const realBtgTotal = realRows.reduce(
-      (acc, r) => acc + (r.hasilBtg && r.hasilBtg > 0 ? r.hasilBtg : (r.ritPlanted || 0) * (r.stdRit || dropStdRit)),
+    const realBtgTotal = primaryReals.reduce(
+      (acc, r) => acc + (r.hasilBtg && r.hasilBtg > 0 ? r.hasilBtg : Math.round((r.ritPlanted || 0) * (r.stdRit || dropStdRit))),
       0
     );
     const saldoBibitBtg = Math.max(0, dropBtgTotal - realBtgTotal);
@@ -256,16 +393,17 @@ export async function GET(request: NextRequest) {
         lokasi: cleanLokasi,
         wilayah,
         jenisBibit,
+        stsSaatIni: statusLokasi?.statusLengkap || null,
         tanggalForcingMax: tglFMax ? new Date(tglFMax).toISOString().slice(0, 10) : null,
-        usia,
+        usia: usiaRounded,
         usiaDisplay: usiaDetailStr,
         kelasBibit: spekBB || 'No. 0+ Panjang',
         formattedKelasBibit,
         spekBB,
-        keterangan,
-        ritCD: listSulam?.permintaanRit || latestOrder?.rit || 0,
+        keterangan: latestOrder?.keteranganMati || null,
+        ritCD: latestOrder?.rit || 0,
         ritFuso: 0,
-        permintaanRitaseBtg: listSulam?.permintaanJumlah || latestOrder?.jumlah || 0,
+        permintaanRitaseBtg: latestOrder?.jumlah || 0,
         stdRitCD,
         stdRitFuso,
         lastOrderDate: lastOrderDate ? new Date(lastOrderDate).toISOString() : null,
@@ -276,6 +414,10 @@ export async function GET(request: NextRequest) {
         dropStdRit,
         realBtgTotal,
         saldoBibitBtg,
+        orderedSpeks,
+        droppedSpeks,
+        orders: locationCalculatedOrders,
+        spekSummaries,
       },
     });
   } catch (error: any) {

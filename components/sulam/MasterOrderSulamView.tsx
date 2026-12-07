@@ -492,7 +492,7 @@ export default function MasterOrderSulamView() {
                     }}
                     className="text-rose-400 hover:text-rose-300 font-semibold cursor-pointer"
                   >
-                    Reset Filter
+                    Reset
                   </button>
                   <button
                     type="button"
@@ -526,7 +526,7 @@ export default function MasterOrderSulamView() {
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[90px]">Real Rit</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[150px]">Spek Bibit</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[140px]">Keterangan Proses</th>
-                <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[130px]">Keterangan Mati</th>
+                <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[130px]">Alasan Sulam</th>
                 <th className={`py-3 px-3 text-center ${canDeleteMaster ? 'border-r ' : ''}border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[140px]`}>Keterangan Ritase</th>
                 {canDeleteMaster && (
                   <th className="py-3 px-3 text-center border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[70px]">Aksi</th>

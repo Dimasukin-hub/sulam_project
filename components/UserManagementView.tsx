@@ -71,9 +71,7 @@ const ALL_ASSIGNABLE_ROLES: { role: UserRole; label: string; requireSuperAdmin?:
   { role: 'user_wilayah', label: 'Mandor Wilayah' },
   { role: 'user_planting', label: 'User Planting' },
   { role: 'kasbun_wil', label: 'Kasbun Wil' },
-  { role: 'ka_div_wil', label: 'Ka Div Wil' },
   { role: 'ka_bag_planting_pg', label: 'Ka Bag Planting PG' },
-  { role: 'manager_pm', label: 'Manager PM' },
 ];
 
 const WILAYAH_OPTIONS = [
@@ -573,9 +571,7 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
           </span>
         );
       case 'kasbun_wil':
-      case 'ka_div_wil':
       case 'ka_bag_planting_pg':
-      case 'manager_pm':
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950/70 border border-indigo-300/60 dark:border-indigo-700/50 text-indigo-800 dark:text-indigo-300 text-[11px] font-bold">
             <ShieldCheck className="w-3 h-3" />

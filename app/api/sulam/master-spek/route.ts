@@ -2,27 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { extractRecordId, verifySulamMasterDelete } from '@/lib/sulamFormSync';
 import { prisma } from '@/lib/prisma';
 import { syncAllSulamData } from '@/lib/sulamMasterSync';
-import {
-  cleanExcelText,
-  detectExcelColumns,
-  ExcelColumnRule,
-  parseExcelNumber,
-  parseUploadMode,
-  readExcelSheetRows,
-  verifySulamMasterWrite,
-} from '@/lib/sulamUploadHelper';
+import { verifySulamMasterWrite } from '@/lib/sulamUploadHelper';
 
 export const dynamic = 'force-dynamic';
-
-type SpekColKey = 'spek' | 'cd' | 'fuso' | 'spesifikasi' | 'keterangan';
-
-const SPEK_COLUMN_RULES: ExcelColumnRule<SpekColKey>[] = [
-  { key: 'spek', exactAliases: ['spek bb sulam btg', 'spek_bb_sulam_btg', 'spek bb', 'spek bibit', 'spek', 'bibit'], excludes: ['spesifikasi'] },
-  { key: 'spesifikasi', exactAliases: ['spesifikasi', 'spek detail'], includesAliases: ['spesifikasi'] },
-  { key: 'cd', exactAliases: ['cd', 'std rit cd', 'std cd'], includesAliases: ['cd'] },
-  { key: 'fuso', exactAliases: ['fuso', 'std rit fuso', 'std fuso'], includesAliases: ['fuso'] },
-  { key: 'keterangan', exactAliases: ['keterangan', 'ket'], includesAliases: ['ket'] },
-];
 
 // GET: Ambil master data Spek Bibit Sulam (5 kolom)
 export async function GET(request: NextRequest) {
@@ -71,123 +53,148 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST: Upload Excel Spek Bibit Sulam (Replace All / Tambah Data)
+// POST: Tambah data Master Spek Bibit Sulam secara manual
 export async function POST(request: NextRequest) {
   try {
     const auth = await verifySulamMasterWrite(request);
     if (!auth.authorized) {
       return NextResponse.json(
-        { success: false, message: auth.message || 'Anda tidak memiliki izin mengunggah data.' },
+        { success: false, message: auth.message || 'Anda tidak memiliki izin menambah data.' },
         { status: auth.status || 403 }
       );
     }
 
-    const formData = await request.formData();
-    const file = formData.get('file') as File | null;
-    const mode = parseUploadMode(formData.get('mode'));
-    if (!mode) {
-      return NextResponse.json({ success: false, message: 'Metode unggah tidak valid.' }, { status: 400 });
-    }
+    const body = await request.json();
+    const spekName = String(body?.spekBBSulamBtg || '').trim();
+    const cd = Math.max(0, Math.round(Number(body?.cd) || 0));
+    const fuso = Math.max(0, Math.round(Number(body?.fuso) || 0));
+    const spesifikasi = body?.spesifikasi ? String(body.spesifikasi).trim() : null;
+    const keterangan = body?.keterangan ? String(body.keterangan).trim() : null;
 
-    const { rows, errorResponse } = await readExcelSheetRows(
-      file,
-      (name) => name.includes('spek') || name.includes('bibit')
-    );
-    if (errorResponse || !rows) return errorResponse!;
-
-    const detected = detectExcelColumns(rows, SPEK_COLUMN_RULES, 'spek');
-    if (!detected) {
+    if (!spekName) {
       return NextResponse.json(
-        { success: false, message: 'Kolom "Spek BB Sulam Btg" tidak ditemukan pada header Excel Spek Bibit.' },
+        { success: false, message: 'Nama Spek BB Sulam Btg wajib diisi.' },
         { status: 400 }
       );
     }
-    const { headerRowIdx, colMap } = detected;
+    if (cd <= 0) {
+      return NextResponse.json(
+        { success: false, message: 'Kapasitas CD harus lebih dari 0.' },
+        { status: 400 }
+      );
+    }
 
-    const getCell = (row: any[], key: SpekColKey) => {
-      const idx = colMap[key];
-      return idx !== undefined ? row[idx] : undefined;
-    };
+    const duplicate = await prisma.masterSpekBibitSulam.findFirst({
+      where: { spekBBSulamBtg: { equals: spekName, mode: 'insensitive' } },
+    });
+    if (duplicate) {
+      return NextResponse.json(
+        { success: false, message: `Spek "${spekName}" sudah terdaftar di Master Spek Bibit.` },
+        { status: 400 }
+      );
+    }
 
-    // Deduplikasi berdasarkan key spekBBSulamBtg (case-insensitive) agar constraint @unique aman
-    const dedupedMap = new Map<
-      string,
-      { spekBBSulamBtg: string; cd: number; fuso: number; spesifikasi: string | null; keterangan: string | null }
-    >();
-
-    for (let r = headerRowIdx + 1; r < rows.length; r++) {
-      const row = rows[r];
-      if (!Array.isArray(row)) continue;
-      const spek = cleanExcelText(getCell(row, 'spek'));
-      if (!spek) continue;
-      const spekUpper = spek.toUpperCase();
-      if (spekUpper === 'TOTAL' || spekUpper.startsWith('TOTAL ') || spekUpper === 'SPEK BB SULAM BTG') continue;
-
-      const cd = Math.max(0, Math.round(parseExcelNumber(getCell(row, 'cd')) ?? 0));
-      const fuso = Math.max(0, Math.round(parseExcelNumber(getCell(row, 'fuso')) ?? 0));
-      const spesifikasi = cleanExcelText(getCell(row, 'spesifikasi'));
-      const keterangan = cleanExcelText(getCell(row, 'keterangan'));
-
-      dedupedMap.set(spek.toLowerCase(), {
-        spekBBSulamBtg: spek,
+    const created = await prisma.masterSpekBibitSulam.create({
+      data: {
+        spekBBSulamBtg: spekName,
         cd,
         fuso,
         spesifikasi,
         keterangan,
-      });
-    }
-
-    const records = Array.from(dedupedMap.values());
-    if (records.length === 0) {
-      return NextResponse.json(
-        { success: false, message: 'Tidak ada baris data spek bibit yang valid untuk diimpor.' },
-        { status: 400 }
-      );
-    }
-
-    await prisma.$transaction(
-      async (tx) => {
-        if (mode === 'full_replace') {
-          await tx.masterSpekBibitSulam.deleteMany({});
-          for (let i = 0; i < records.length; i += 200) {
-            await tx.masterSpekBibitSulam.createMany({ data: records.slice(i, i + 200), skipDuplicates: true });
-          }
-        } else {
-          const existingRows = await tx.masterSpekBibitSulam.findMany({
-            select: { id: true, spekBBSulamBtg: true },
-          });
-          const existingByLower = new Map<string, number>();
-          for (const ex of existingRows) {
-            existingByLower.set(ex.spekBBSulamBtg.trim().toLowerCase(), ex.id);
-          }
-
-          for (const rec of records) {
-            const existingId = existingByLower.get(rec.spekBBSulamBtg.toLowerCase());
-            if (existingId !== undefined) {
-              await tx.masterSpekBibitSulam.update({
-                where: { id: existingId },
-                data: rec,
-              });
-            } else {
-              const created = await tx.masterSpekBibitSulam.create({ data: rec });
-              existingByLower.set(created.spekBBSulamBtg.trim().toLowerCase(), created.id);
-            }
-          }
-        }
       },
-      { timeout: 60000 }
-    );
+    });
 
     await syncAllSulamData();
 
     return NextResponse.json({
       success: true,
-      message: `Berhasil mengunggah ${records.length} data master spek bibit sulam (${mode === 'full_replace' ? 'Replace All' : 'Tambah Data'}).`,
+      message: `Spek bibit "${spekName}" berhasil ditambahkan.`,
+      data: created,
     });
   } catch (error: any) {
     console.error('Error in POST /api/sulam/master-spek:', error);
     return NextResponse.json(
-      { success: false, message: 'Gagal memproses unggahan data master spek bibit sulam.' },
+      { success: false, message: 'Gagal menambahkan data master spek bibit sulam.' },
+      { status: 500 }
+    );
+  }
+}
+
+// PUT: Edit data Master Spek Bibit Sulam secara manual
+export async function PUT(request: NextRequest) {
+  try {
+    const auth = await verifySulamMasterWrite(request);
+    if (!auth.authorized) {
+      return NextResponse.json(
+        { success: false, message: auth.message || 'Anda tidak memiliki izin mengubah data.' },
+        { status: auth.status || 403 }
+      );
+    }
+
+    const body = await request.json();
+    const id = Number(body?.id);
+    const spekName = String(body?.spekBBSulamBtg || '').trim();
+    const cd = Math.max(0, Math.round(Number(body?.cd) || 0));
+    const fuso = Math.max(0, Math.round(Number(body?.fuso) || 0));
+    const spesifikasi = body?.spesifikasi ? String(body.spesifikasi).trim() : null;
+    const keterangan = body?.keterangan ? String(body.keterangan).trim() : null;
+
+    if (!id || isNaN(id)) {
+      return NextResponse.json({ success: false, message: 'ID data spek tidak valid.' }, { status: 400 });
+    }
+    if (!spekName) {
+      return NextResponse.json(
+        { success: false, message: 'Nama Spek BB Sulam Btg wajib diisi.' },
+        { status: 400 }
+      );
+    }
+    if (cd <= 0) {
+      return NextResponse.json(
+        { success: false, message: 'Kapasitas CD harus lebih dari 0.' },
+        { status: 400 }
+      );
+    }
+
+    const existing = await prisma.masterSpekBibitSulam.findUnique({ where: { id } });
+    if (!existing) {
+      return NextResponse.json({ success: false, message: 'Data master spek tidak ditemukan.' }, { status: 404 });
+    }
+
+    const duplicate = await prisma.masterSpekBibitSulam.findFirst({
+      where: {
+        id: { not: id },
+        spekBBSulamBtg: { equals: spekName, mode: 'insensitive' },
+      },
+    });
+    if (duplicate) {
+      return NextResponse.json(
+        { success: false, message: `Spek "${spekName}" sudah digunakan data lain.` },
+        { status: 400 }
+      );
+    }
+
+    const updated = await prisma.masterSpekBibitSulam.update({
+      where: { id },
+      data: {
+        spekBBSulamBtg: spekName,
+        cd,
+        fuso,
+        spesifikasi,
+        keterangan,
+      },
+    });
+
+    await syncAllSulamData();
+
+    return NextResponse.json({
+      success: true,
+      message: `Spek bibit "${spekName}" berhasil diperbarui.`,
+      data: updated,
+    });
+  } catch (error: any) {
+    console.error('Error in PUT /api/sulam/master-spek:', error);
+    return NextResponse.json(
+      { success: false, message: 'Gagal memperbarui data master spek bibit sulam.' },
       { status: 500 }
     );
   }

@@ -389,7 +389,6 @@ export const SULAM_ROUTES = {
   masterDrop: '/sulam/master-data/master-data-drop-bibit',
   masterReal: '/sulam/master-data/master-data-real-sulam',
   masterSpek: '/sulam/master-data/master-data-spek-bibit-sulam',
-  masterStsSap: '/sulam/master-data/sts-sap',
 
   // Menu 5: Manajemen User
   userManagement: '/sulam/manajemen-user',
@@ -417,7 +416,6 @@ export function getSulamRoute(activeTab: string, subTab?: string): string {
       if (subTab === 'master_drop') return SULAM_ROUTES.masterDrop;
       if (subTab === 'master_real') return SULAM_ROUTES.masterReal;
       if (subTab === 'master_spek' || subTab === 'master_spek_bibit') return SULAM_ROUTES.masterSpek;
-      if (subTab === 'master_sts_sap' || subTab === 'sts_sap') return SULAM_ROUTES.masterStsSap;
       return SULAM_ROUTES.masterStatusLokasi;
     case 'user_management':
       return SULAM_ROUTES.userManagement;
@@ -554,8 +552,8 @@ export function parseSulamPathname(pathname: string) {
     return {
       activeTab: 'master_data',
       formInputSubTab: 'form_order_sulam',
-      masterDataSubTab: 'master_sts_sap',
-      redirectTo: null,
+      masterDataSubTab: 'master_status_lokasi',
+      redirectTo: SULAM_ROUTES.masterStatusLokasi,
     };
   }
 

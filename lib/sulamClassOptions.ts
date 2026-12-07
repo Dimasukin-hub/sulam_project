@@ -141,6 +141,81 @@ export function buildSpekCapMap(
   return map;
 }
 
+export const SPEK_BIBIT_STANDARD_OPTIONS: string[] = [
+  'No. 0+ Panjang',
+  'No. 0 Pangkas 60cm',
+  'No. 1 Panjang',
+  'No. 1 Pangkas Prod',
+  'No. 2 Panjang',
+  'No. 2 Pangkas Prod',
+  'No. 3 Pangkas Prod',
+  'No. 2 / 3 Crown',
+  'No. 4 Crown',
+];
+
+export const ALASAN_SULAM_OPTIONS: string[] = [
+  'Mati Phytoptora',
+  'Mati Dickeya',
+  'Mati Kering',
+  'Tanaman Kerdil/Masalah Akar',
+  'Tanaman Cabang',
+  'Pemenuhan Populasi',
+];
+
+export interface SulamPeriodRange {
+  year: number;
+  startMonth: number; // 0-11
+  endMonth: number; // 0-11
+}
+
+export function parseSulamPeriodParams(searchParams: URLSearchParams): SulamPeriodRange | null {
+  const yearParam = searchParams.get('year');
+  const startMonthParam = searchParams.get('startMonth');
+  const endMonthParam = searchParams.get('endMonth');
+  if (yearParam === null || startMonthParam === null || endMonthParam === null) return null;
+  const year = parseInt(yearParam, 10);
+  const startMonth = parseInt(startMonthParam, 10);
+  const endMonth = parseInt(endMonthParam, 10);
+  if (isNaN(year) || isNaN(startMonth) || isNaN(endMonth)) return null;
+  return {
+    year,
+    startMonth: Math.max(0, Math.min(11, Math.min(startMonth, endMonth))),
+    endMonth: Math.max(0, Math.min(11, Math.max(startMonth, endMonth))),
+  };
+}
+
+export function isDateInSulamPeriod(
+  dt: Date | string | null | undefined,
+  period: SulamPeriodRange | null
+): boolean {
+  if (!period) return true;
+  if (!dt) return false;
+  const dObj = typeof dt === 'string' ? new Date(dt) : dt;
+  if (isNaN(dObj.getTime())) return false;
+  const y = dObj.getUTCFullYear();
+  const m = dObj.getUTCMonth();
+  return y === period.year && m >= period.startMonth && m <= period.endMonth;
+}
+
+/**
+ * Compute drop/converted ritase in CD units.
+ * Formula for Fuso: (fusoCapacity / cdCapacity) * qtyFuso, returned as 2-decimal float.
+ */
+export function computeConvertedDropRit(
+  qtyCD: number,
+  qtyFuso: number,
+  cdCapacity: number,
+  fusoCapacity: number
+): number {
+  const fusoPart =
+    qtyFuso > 0
+      ? cdCapacity > 0 && fusoCapacity > 0
+        ? (fusoCapacity / cdCapacity) * qtyFuso
+        : qtyFuso
+      : 0;
+  return Number((qtyCD + fusoPart).toFixed(2));
+}
+
 /**
  * Resolve standard CD and Fuso batang/rit capacity with normalization and defaults (2000 CD / 3500 Fuso).
  */
@@ -170,6 +245,53 @@ export function normalizeSulamWilayah(wil?: string | null): string {
     return `AW${awMatch[1].padStart(2, '0')}`;
   }
   return cleaned;
+}
+
+/**
+ * Bangun peta Lokasi (UPPERCASE) -> kode Wilayah ternormalisasi (mis. "AW01"),
+ * memprioritaskan MasterStatusLokasi.strucPlant dan fallback ke MasterDataOrderSulam.wilayah.
+ */
+export function buildLocationWilayahMap(
+  statusRows: Array<{ lokasi: string; strucPlant?: string | null }>,
+  orderRows: Array<{ lokasi: string; wilayah?: string | null }> = []
+): Map<string, string> {
+  const wilMap = new Map<string, string>();
+  for (const s of statusRows) {
+    const lok = (s.lokasi || '').trim().toUpperCase();
+    const norm = normalizeSulamWilayah(s.strucPlant);
+    if (lok && norm) wilMap.set(lok, norm);
+  }
+  for (const o of orderRows) {
+    const lok = (o.lokasi || '').trim().toUpperCase();
+    if (!lok || wilMap.has(lok)) continue;
+    const norm = normalizeSulamWilayah(o.wilayah);
+    if (norm) wilMap.set(lok, norm);
+  }
+  return wilMap;
+}
+
+/**
+ * Filter baris berdasarkan parameter query `wilayah` (comma-separated)
+ * memakai peta Lokasi -> Wilayah ternormalisasi.
+ */
+export function filterRowsByLocationWilayah<T extends { lokasi: string }>(
+  rows: T[],
+  wilayahParam: string | null | undefined,
+  locationWilayahMap: Map<string, string>
+): T[] {
+  const raw = (wilayahParam || '').trim();
+  if (!raw || raw === 'ALL' || raw === 'Semua Wilayah') return rows;
+  const targetWilayah = new Set(
+    raw
+      .split(',')
+      .map((w) => normalizeSulamWilayah(w))
+      .filter(Boolean)
+  );
+  if (targetWilayah.size === 0) return rows;
+  return rows.filter((row) => {
+    const wil = locationWilayahMap.get((row.lokasi || '').trim().toUpperCase()) || '';
+    return wil !== '' && targetWilayah.has(wil);
+  });
 }
 
 

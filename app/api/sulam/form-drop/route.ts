@@ -6,8 +6,33 @@ import {
   resolveSulamSpekRit,
   syncListSulamTable,
 } from '@/lib/sulamFormSync';
+import { computeConvertedDropRit, normalizeSpekBibitLabel } from '@/lib/sulamClassOptions';
 
 export const dynamic = 'force-dynamic';
+
+async function resolveMatchingOrderForDrop(
+  cleanLokasi: string,
+  jenisBibitOrder: string | null,
+  explicitOrderId?: number | null
+) {
+  if (explicitOrderId && !isNaN(Number(explicitOrderId))) {
+    const ord = await prisma.masterDataOrderSulam.findUnique({ where: { id: Number(explicitOrderId) } });
+    if (ord) return ord;
+  }
+  const orders = await prisma.masterDataOrderSulam.findMany({
+    where: { lokasi: cleanLokasi },
+    orderBy: [{ tanggalOrder: 'desc' }, { id: 'desc' }],
+  });
+  if (orders.length === 0) return null;
+  if (jenisBibitOrder) {
+    const normTarget = normalizeSpekBibitLabel(jenisBibitOrder).toLowerCase();
+    const specMatch = orders.find(
+      (o) => normalizeSpekBibitLabel(o.spekBibit).toLowerCase() === normTarget
+    );
+    if (specMatch) return specMatch;
+  }
+  return orders[0];
+}
 
 // GET: Ambil daftar riwayat input form drop sulam
 export async function GET(request: NextRequest) {
@@ -25,6 +50,7 @@ export async function GET(request: NextRequest) {
         { lokasi: { contains: search, mode: 'insensitive' } },
         { wilayah: { contains: search, mode: 'insensitive' } },
         { kelasBibit: { contains: search, mode: 'insensitive' } },
+        { jenisBibitOrder: { contains: search, mode: 'insensitive' } },
       ];
     }
     if (wilayah && wilayah !== 'ALL') {
@@ -60,7 +86,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST: Simpan transaksi drop sulam baru
+// POST: Simpan 1 atau banyak transaksi drop sulam sekaligus
 export async function POST(request: NextRequest) {
   try {
     const { allowed } = await isAuthorizedForSulamForm(
@@ -81,75 +107,98 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { lokasi, wilayah, tanggal, cd, fuso, kelasBibit } = body;
-
-    if (!lokasi || !lokasi.trim()) {
-      return NextResponse.json(
-        { success: false, message: 'Lokasi petak wajib dipilih!' },
-        { status: 400 }
-      );
+    const rawItems: any[] = Array.isArray(body?.items) ? body.items : [body];
+    if (rawItems.length === 0) {
+      return NextResponse.json({ success: false, message: 'Minimal 1 lokasi drop wajib diisi!' }, { status: 400 });
     }
 
-    const nCD = Math.max(0, parseInt(cd, 10) || 0);
-    const nFuso = Math.max(0, parseInt(fuso, 10) || 0);
-    const totalRit = nCD + nFuso;
-
-    if (totalRit <= 0) {
-      return NextResponse.json(
-        { success: false, message: 'Minimal salah satu jenis rit (CD atau Fuso) harus lebih dari 0!' },
-        { status: 400 }
-      );
+    for (let i = 0; i < rawItems.length; i++) {
+      const it = rawItems[i];
+      if (!it?.lokasi || !String(it.lokasi).trim()) {
+        return NextResponse.json(
+          { success: false, message: `Baris ${i + 1}: Lokasi petak wajib dipilih!` },
+          { status: 400 }
+        );
+      }
+      const nCD = Math.max(0, parseInt(it.cd, 10) || 0);
+      const nFuso = Math.max(0, parseInt(it.fuso, 10) || 0);
+      if (nCD + nFuso <= 0) {
+        return NextResponse.json(
+          { success: false, message: `Baris ${i + 1} (${it.lokasi}): Minimal Rit CD atau Rit Fuso harus lebih dari 0!` },
+          { status: 400 }
+        );
+      }
     }
 
-    const cleanLokasi = lokasi.trim().toUpperCase();
-    const cleanWilayah = wilayah ? wilayah.trim().toUpperCase() : null;
-    const dropDate = tanggal ? new Date(tanggal) : new Date();
+    const createdList: any[] = [];
+    for (const it of rawItems) {
+      const cleanLokasi = String(it.lokasi).trim().toUpperCase();
+      const cleanWilayah = it.wilayah ? String(it.wilayah).trim().toUpperCase() : null;
+      const dropDate = it.tanggal ? new Date(it.tanggal) : new Date();
+      const nCD = Math.max(0, parseInt(it.cd, 10) || 0);
+      const nFuso = Math.max(0, parseInt(it.fuso, 10) || 0);
+      const cleanKelas = it.kelasBibit ? String(it.kelasBibit).trim() : null;
+      const cleanJenisOrder = it.jenisBibitOrder ? String(it.jenisBibitOrder).trim() : null;
 
-    // 1. Simpan baris baru ke tabel FormDropSulam
-    const createdForm = await prisma.formDropSulam.create({
-      data: {
-        lokasi: cleanLokasi,
-        wilayah: cleanWilayah,
-        tanggal: dropDate,
-        cd: nCD,
-        fuso: nFuso,
-        kelasBibit: kelasBibit?.trim() || null,
-      },
-    });
+      const matchedOrder = await resolveMatchingOrderForDrop(
+        cleanLokasi,
+        cleanJenisOrder || cleanKelas,
+        it.orderId ? Number(it.orderId) : null
+      );
+      const resolvedOrderId = matchedOrder?.id ?? null;
 
-    // 2. Simpan baris baru ke MasterDataDropBibitSulam (menambah record baru)
-    try {
-      const { stdRitCD: stdRit, stdRitFuso: fusoRit } = await resolveSulamSpekRit(kelasBibit);
+      // Kalkulasi Fuso -> CD berbasis MasterSpekBibitSulam dari Jenis Bibit Order (Poin 12 + desimal Poin 3)
+      const spekLookupKey = cleanJenisOrder || cleanKelas;
+      const { stdRitCD: stdRit, stdRitFuso: fusoRit } = await resolveSulamSpekRit(spekLookupKey);
+      const convertedTotalRit = computeConvertedDropRit(nCD, nFuso, stdRit, fusoRit);
       const btgTotal = nCD * stdRit + nFuso * fusoRit;
       const jenisUnit = nCD > 0 && nFuso > 0 ? 'CD + FUSO' : nFuso > 0 ? 'FUSO' : 'CD';
 
-      await prisma.masterDataDropBibitSulam.create({
+      const createdForm = await prisma.formDropSulam.create({
         data: {
           lokasi: cleanLokasi,
+          wilayah: cleanWilayah,
           tanggal: dropDate,
-          bibitOrdered: kelasBibit?.trim() || null,
-          stdRit,
-          jumlahRit: totalRit,
-          hasilBtg: btgTotal,
-          jenisUnit,
-          statusDrop: 'V',
+          cd: nCD,
+          fuso: nFuso,
+          kelasBibit: cleanKelas,
+          jenisBibitOrder: cleanJenisOrder,
+          orderId: resolvedOrderId,
         },
       });
-    } catch (e) {
-      console.warn('Sync to MasterDataDropBibitSulam error:', e);
+      createdList.push(createdForm);
+
+      try {
+        await prisma.masterDataDropBibitSulam.create({
+          data: {
+            lokasi: cleanLokasi,
+            orderId: resolvedOrderId,
+            tanggal: dropDate,
+            bibitOrdered: cleanJenisOrder || cleanKelas || null,
+            stdRit,
+            jumlahRit: convertedTotalRit,
+            hasilBtg: btgTotal,
+            jenisUnit,
+            tanggalOrder: matchedOrder?.tanggalOrder || null,
+            statusDrop: 'V',
+          },
+        });
+      } catch (e) {
+        console.warn('Sync to MasterDataDropBibitSulam error:', e);
+      }
     }
 
-    // 3. Sinkronkan penuh tabel ListSulam
     try {
       await syncListSulamTable();
     } catch (e) {
       console.warn('Sync to ListSulam error:', e);
     }
 
+    const summaryLocs = createdList.map((c) => c.lokasi).join(', ');
     return NextResponse.json({
       success: true,
-      message: `Form Drop Sulam untuk lokasi ${cleanLokasi} berhasil disimpan (${totalRit} Rit). Data drop di ListSulam telah diperbarui.`,
-      data: createdForm,
+      message: `${createdList.length} data Form Drop Sulam (${summaryLocs}) berhasil disimpan dan ListSulam telah diperbarui.`,
+      data: createdList.length === 1 ? createdList[0] : createdList,
     });
   } catch (error: any) {
     console.error('Error in POST /api/sulam/form-drop:', error);
@@ -178,7 +227,7 @@ export async function PUT(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { id, lokasi, wilayah, tanggal, cd, fuso, kelasBibit } = body;
+    const { id, lokasi, wilayah, tanggal, cd, fuso, kelasBibit, jenisBibitOrder, orderId } = body;
 
     if (!id) {
       return NextResponse.json({ success: false, message: 'ID drop wajib disertakan!' }, { status: 400 });
@@ -189,8 +238,7 @@ export async function PUT(request: NextRequest) {
 
     const nCD = Math.max(0, parseInt(cd, 10) || 0);
     const nFuso = Math.max(0, parseInt(fuso, 10) || 0);
-    const newTotalRit = nCD + nFuso;
-    if (newTotalRit <= 0) {
+    if (nCD + nFuso <= 0) {
       return NextResponse.json(
         { success: false, message: 'Minimal salah satu jenis rit (CD atau Fuso) harus lebih dari 0!' },
         { status: 400 }
@@ -206,14 +254,27 @@ export async function PUT(request: NextRequest) {
     const cleanWilayah = wilayah ? String(wilayah).trim().toUpperCase() : null;
     const newDropDate = tanggal ? new Date(tanggal) : existing.tanggal || new Date();
     const cleanKelas = kelasBibit?.trim() || null;
+    const cleanJenisOrder = jenisBibitOrder?.trim() || null;
 
-    const oldTotalRit = (existing.cd || 0) + (existing.fuso || 0);
+    const oldSpek = existing.jenisBibitOrder || existing.kelasBibit;
+    const oldCap = await resolveSulamSpekRit(oldSpek);
+    const oldConvertedRit = computeConvertedDropRit(existing.cd || 0, existing.fuso || 0, oldCap.stdRitCD, oldCap.stdRitFuso);
     const oldJenisUnit =
       existing.cd > 0 && existing.fuso > 0 ? 'CD + FUSO' : existing.fuso > 0 ? 'FUSO' : 'CD';
-    const newJenisUnit = nCD > 0 && nFuso > 0 ? 'CD + FUSO' : nFuso > 0 ? 'FUSO' : 'CD';
 
-    const { stdRitCD: newStdRit, stdRitFuso: newFusoRit } = await resolveSulamSpekRit(cleanKelas);
+    const matchedOrder = await resolveMatchingOrderForDrop(
+      cleanLokasi,
+      cleanJenisOrder || cleanKelas,
+      orderId ? Number(orderId) : existing.orderId
+    );
+    const resolvedOrderId = matchedOrder?.id ?? existing.orderId ?? null;
+
+    const { stdRitCD: newStdRit, stdRitFuso: newFusoRit } = await resolveSulamSpekRit(
+      cleanJenisOrder || cleanKelas
+    );
+    const newConvertedRit = computeConvertedDropRit(nCD, nFuso, newStdRit, newFusoRit);
     const newBtgTotal = nCD * newStdRit + nFuso * newFusoRit;
+    const newJenisUnit = nCD > 0 && nFuso > 0 ? 'CD + FUSO' : nFuso > 0 ? 'FUSO' : 'CD';
 
     const updated = await prisma.formDropSulam.update({
       where: { id: existing.id },
@@ -224,6 +285,8 @@ export async function PUT(request: NextRequest) {
         cd: nCD,
         fuso: nFuso,
         kelasBibit: cleanKelas,
+        jenisBibitOrder: cleanJenisOrder,
+        orderId: resolvedOrderId,
       },
     });
 
@@ -231,7 +294,6 @@ export async function PUT(request: NextRequest) {
       let masterRow = await prisma.masterDataDropBibitSulam.findFirst({
         where: {
           lokasi: existing.lokasi,
-          jumlahRit: oldTotalRit,
           jenisUnit: oldJenisUnit,
           ...(existing.tanggal ? { tanggal: existing.tanggal } : {}),
         },
@@ -239,7 +301,10 @@ export async function PUT(request: NextRequest) {
       });
       if (!masterRow) {
         masterRow = await prisma.masterDataDropBibitSulam.findFirst({
-          where: { lokasi: existing.lokasi, jumlahRit: oldTotalRit },
+          where: {
+            lokasi: existing.lokasi,
+            jumlahRit: { in: [oldConvertedRit, (existing.cd || 0) + (existing.fuso || 0)] },
+          },
           orderBy: { id: 'desc' },
         });
       }
@@ -248,12 +313,14 @@ export async function PUT(request: NextRequest) {
           where: { id: masterRow.id },
           data: {
             lokasi: cleanLokasi,
+            orderId: resolvedOrderId,
             tanggal: newDropDate,
-            bibitOrdered: cleanKelas,
+            bibitOrdered: cleanJenisOrder || cleanKelas,
             stdRit: newStdRit,
-            jumlahRit: newTotalRit,
+            jumlahRit: newConvertedRit,
             hasilBtg: newBtgTotal,
             jenisUnit: newJenisUnit,
+            tanggalOrder: matchedOrder?.tanggalOrder || masterRow.tanggalOrder,
             statusDrop: 'V',
           },
         });
@@ -261,12 +328,14 @@ export async function PUT(request: NextRequest) {
         await prisma.masterDataDropBibitSulam.create({
           data: {
             lokasi: cleanLokasi,
+            orderId: resolvedOrderId,
             tanggal: newDropDate,
-            bibitOrdered: cleanKelas,
+            bibitOrdered: cleanJenisOrder || cleanKelas,
             stdRit: newStdRit,
-            jumlahRit: newTotalRit,
+            jumlahRit: newConvertedRit,
             hasilBtg: newBtgTotal,
             jenisUnit: newJenisUnit,
+            tanggalOrder: matchedOrder?.tanggalOrder || null,
             statusDrop: 'V',
           },
         });
@@ -283,7 +352,7 @@ export async function PUT(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `Data Form Drop Sulam lokasi ${cleanLokasi} berhasil diperbarui (${newTotalRit} Rit).`,
+      message: `Data Form Drop Sulam lokasi ${cleanLokasi} berhasil diperbarui (${newConvertedRit} Rit CD).`,
       data: updated,
     });
   } catch (error: any) {
@@ -322,7 +391,8 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ success: false, message: 'Data form drop sulam tidak ditemukan.' }, { status: 404 });
     }
 
-    const oldTotalRit = (existing.cd || 0) + (existing.fuso || 0);
+    const oldCap = await resolveSulamSpekRit(existing.jenisBibitOrder || existing.kelasBibit);
+    const oldConvertedRit = computeConvertedDropRit(existing.cd || 0, existing.fuso || 0, oldCap.stdRitCD, oldCap.stdRitFuso);
     const oldJenisUnit =
       existing.cd > 0 && existing.fuso > 0 ? 'CD + FUSO' : existing.fuso > 0 ? 'FUSO' : 'CD';
 
@@ -332,7 +402,6 @@ export async function DELETE(request: NextRequest) {
       let masterRow = await prisma.masterDataDropBibitSulam.findFirst({
         where: {
           lokasi: existing.lokasi,
-          jumlahRit: oldTotalRit,
           jenisUnit: oldJenisUnit,
           ...(existing.tanggal ? { tanggal: existing.tanggal } : {}),
         },
@@ -340,7 +409,10 @@ export async function DELETE(request: NextRequest) {
       });
       if (!masterRow) {
         masterRow = await prisma.masterDataDropBibitSulam.findFirst({
-          where: { lokasi: existing.lokasi, jumlahRit: oldTotalRit },
+          where: {
+            lokasi: existing.lokasi,
+            jumlahRit: { in: [oldConvertedRit, (existing.cd || 0) + (existing.fuso || 0)] },
+          },
           orderBy: { id: 'desc' },
         });
       }
@@ -359,7 +431,7 @@ export async function DELETE(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `Data Form Drop Sulam lokasi ${existing.lokasi} (${oldTotalRit} Rit) berhasil dihapus dan ListSulam disinkronkan.`,
+      message: `Data Form Drop Sulam lokasi ${existing.lokasi} berhasil dihapus dan ListSulam disinkronkan.`,
     });
   } catch (error: any) {
     console.error('Error in DELETE /api/sulam/form-drop:', error);

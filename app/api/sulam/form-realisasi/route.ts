@@ -6,8 +6,33 @@ import {
   resolveLocationRealSpec,
   syncListSulamTable,
 } from '@/lib/sulamFormSync';
+import { normalizeSpekBibitLabel } from '@/lib/sulamClassOptions';
 
 export const dynamic = 'force-dynamic';
+
+async function resolveMatchingOrderForReal(
+  cleanLokasi: string,
+  jenisBibitDrop: string | null,
+  explicitOrderId?: number | null
+) {
+  if (explicitOrderId && !isNaN(Number(explicitOrderId))) {
+    const ord = await prisma.masterDataOrderSulam.findUnique({ where: { id: Number(explicitOrderId) } });
+    if (ord) return ord;
+  }
+  const orders = await prisma.masterDataOrderSulam.findMany({
+    where: { lokasi: cleanLokasi },
+    orderBy: [{ tanggalOrder: 'desc' }, { id: 'desc' }],
+  });
+  if (orders.length === 0) return null;
+  if (jenisBibitDrop) {
+    const normTarget = normalizeSpekBibitLabel(jenisBibitDrop).toLowerCase();
+    const specMatch = orders.find(
+      (o) => normalizeSpekBibitLabel(o.spekBibit).toLowerCase() === normTarget
+    );
+    if (specMatch) return specMatch;
+  }
+  return orders[0];
+}
 
 // GET: Ambil daftar riwayat input form realisasi sulam
 export async function GET(request: NextRequest) {
@@ -24,6 +49,7 @@ export async function GET(request: NextRequest) {
       where.OR = [
         { lokasi: { contains: search, mode: 'insensitive' } },
         { wilayah: { contains: search, mode: 'insensitive' } },
+        { jenisBibitDrop: { contains: search, mode: 'insensitive' } },
       ];
     }
     if (wilayah && wilayah !== 'ALL') {
@@ -59,7 +85,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST: Simpan transaksi realisasi sulam baru
+// POST: Simpan 1 atau banyak transaksi realisasi sulam sekaligus
 export async function POST(request: NextRequest) {
   try {
     const { allowed } = await isAuthorizedForSulamForm(
@@ -80,71 +106,89 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { lokasi, wilayah, tanggal, jumlahTk, jumlahBibit } = body;
-
-    if (!lokasi || !lokasi.trim()) {
-      return NextResponse.json(
-        { success: false, message: 'Lokasi petak wajib dipilih!' },
-        { status: 400 }
-      );
+    const rawItems: any[] = Array.isArray(body?.items) ? body.items : [body];
+    if (rawItems.length === 0) {
+      return NextResponse.json({ success: false, message: 'Minimal 1 lokasi realisasi wajib diisi!' }, { status: 400 });
     }
 
-    const nBibit = Math.max(0, parseInt(jumlahBibit, 10) || 0);
-    const nTK = Math.max(0, parseInt(jumlahTk, 10) || 0);
-
-    if (nBibit <= 0) {
-      return NextResponse.json(
-        { success: false, message: 'Jumlah bibit harus lebih dari 0!' },
-        { status: 400 }
-      );
+    for (let i = 0; i < rawItems.length; i++) {
+      const it = rawItems[i];
+      if (!it?.lokasi || !String(it.lokasi).trim()) {
+        return NextResponse.json(
+          { success: false, message: `Baris ${i + 1}: Lokasi petak wajib dipilih!` },
+          { status: 400 }
+        );
+      }
+      const nBibit = Math.max(0, parseInt(it.jumlahBibit, 10) || 0);
+      if (nBibit <= 0) {
+        return NextResponse.json(
+          { success: false, message: `Baris ${i + 1} (${it.lokasi}): Jumlah bibit harus lebih dari 0!` },
+          { status: 400 }
+        );
+      }
     }
 
-    const cleanLokasi = lokasi.trim().toUpperCase();
-    const cleanWilayah = wilayah ? wilayah.trim().toUpperCase() : null;
-    const realDate = tanggal ? new Date(tanggal) : new Date();
+    const createdList: any[] = [];
+    for (const it of rawItems) {
+      const cleanLokasi = String(it.lokasi).trim().toUpperCase();
+      const cleanWilayah = it.wilayah ? String(it.wilayah).trim().toUpperCase() : null;
+      const realDate = it.tanggal ? new Date(it.tanggal) : new Date();
+      const nBibit = Math.max(0, parseInt(it.jumlahBibit, 10) || 0);
+      const nTK = Math.max(0, parseInt(it.jumlahTk, 10) || 0);
+      const cleanJenisDrop = it.jenisBibitDrop ? String(it.jenisBibitDrop).trim() : null;
 
-    // 1. Simpan baris baru ke tabel FormRealisasiSulam
-    const createdForm = await prisma.formRealisasiSulam.create({
-      data: {
-        lokasi: cleanLokasi,
-        wilayah: cleanWilayah,
-        tanggal: realDate,
-        jumlahTk: nTK,
-        jumlahBibit: nBibit,
-      },
-    });
+      const matchedOrder = await resolveMatchingOrderForReal(
+        cleanLokasi,
+        cleanJenisDrop,
+        it.orderId ? Number(it.orderId) : null
+      );
+      const resolvedOrderId = matchedOrder?.id ?? null;
 
-    // 2. Simpan baris baru ke tabel MasterDataRealSulam secara otomatis
-    const { bibitOrdered, stdRit } = await resolveLocationRealSpec(cleanLokasi);
-    const ritPlanted = Math.max(1, Math.ceil(nBibit / stdRit));
-
-    try {
-      await prisma.masterDataRealSulam.create({
+      const createdForm = await prisma.formRealisasiSulam.create({
         data: {
           lokasi: cleanLokasi,
+          wilayah: cleanWilayah,
           tanggal: realDate,
-          hasilBtg: nBibit,
-          bibitOrdered,
-          stdRit,
-          ritPlanted,
-          keterangan: `Realisasi Sulam (TK: ${nTK}, Bibit: ${nBibit})`,
+          jumlahTk: nTK,
+          jumlahBibit: nBibit,
+          jenisBibitDrop: cleanJenisDrop,
+          orderId: resolvedOrderId,
         },
       });
-    } catch (e) {
-      console.warn('Sync to MasterDataRealSulam error:', e);
+      createdList.push(createdForm);
+
+      const { bibitOrdered, stdRit } = await resolveLocationRealSpec(cleanLokasi, cleanJenisDrop, resolvedOrderId);
+      const ritPlanted = Number((nBibit / stdRit).toFixed(2));
+
+      try {
+        await prisma.masterDataRealSulam.create({
+          data: {
+            lokasi: cleanLokasi,
+            orderId: resolvedOrderId,
+            tanggal: realDate,
+            hasilBtg: nBibit,
+            bibitOrdered,
+            stdRit,
+            ritPlanted,
+            keterangan: `Realisasi Sulam (TK: ${nTK}, Bibit: ${nBibit})`,
+          },
+        });
+      } catch (e) {
+        console.warn('Sync to MasterDataRealSulam error:', e);
+      }
     }
 
-    // 3. Sinkronkan penuh tabel ListSulam
     try {
       await syncListSulamTable();
     } catch (e) {
       console.warn('Sync to ListSulam error:', e);
     }
 
+    const summaryLocs = createdList.map((c) => c.lokasi).join(', ');
     return NextResponse.json({
       success: true,
-      message: `Form Realisasi Sulam untuk lokasi ${cleanLokasi} berhasil disimpan (${nBibit.toLocaleString('id-ID')} btg / ~${ritPlanted} Rit). Kolom sulamReal bertambah dan sulamSaldo berkurang di ListSulam.`,
-      data: createdForm,
+      message: `${createdList.length} data Form Realisasi Sulam (${summaryLocs}) berhasil disimpan dan ListSulam diperbarui.`,
+      data: createdList.length === 1 ? createdList[0] : createdList,
     });
   } catch (error: any) {
     console.error('Error in POST /api/sulam/form-realisasi:', error);
@@ -173,7 +217,7 @@ export async function PUT(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { id, lokasi, wilayah, tanggal, jumlahTk, jumlahBibit } = body;
+    const { id, lokasi, wilayah, tanggal, jumlahTk, jumlahBibit, jenisBibitDrop, orderId } = body;
 
     if (!id) {
       return NextResponse.json({ success: false, message: 'ID realisasi wajib disertakan!' }, { status: 400 });
@@ -199,12 +243,17 @@ export async function PUT(request: NextRequest) {
     const cleanLokasi = String(lokasi).trim().toUpperCase();
     const cleanWilayah = wilayah ? String(wilayah).trim().toUpperCase() : null;
     const newRealDate = tanggal ? new Date(tanggal) : existing.tanggal || new Date();
+    const cleanJenisDrop = jenisBibitDrop ? String(jenisBibitDrop).trim() : null;
 
-    const oldSpec = await resolveLocationRealSpec(existing.lokasi);
-    const oldRitPlanted = Math.max(1, Math.ceil((existing.jumlahBibit || 0) / oldSpec.stdRit));
+    const matchedOrder = await resolveMatchingOrderForReal(
+      cleanLokasi,
+      cleanJenisDrop,
+      orderId ? Number(orderId) : existing.orderId
+    );
+    const resolvedOrderId = matchedOrder?.id ?? existing.orderId ?? null;
 
-    const newSpec = await resolveLocationRealSpec(cleanLokasi);
-    const newRitPlanted = Math.max(1, Math.ceil(nBibit / newSpec.stdRit));
+    const newSpec = await resolveLocationRealSpec(cleanLokasi, cleanJenisDrop, resolvedOrderId);
+    const newRitPlanted = Number((nBibit / newSpec.stdRit).toFixed(2));
 
     const updated = await prisma.formRealisasiSulam.update({
       where: { id: existing.id },
@@ -214,6 +263,8 @@ export async function PUT(request: NextRequest) {
         tanggal: newRealDate,
         jumlahTk: nTK,
         jumlahBibit: nBibit,
+        jenisBibitDrop: cleanJenisDrop,
+        orderId: resolvedOrderId,
       },
     });
 
@@ -237,6 +288,7 @@ export async function PUT(request: NextRequest) {
           where: { id: masterRow.id },
           data: {
             lokasi: cleanLokasi,
+            orderId: resolvedOrderId,
             tanggal: newRealDate,
             hasilBtg: nBibit,
             bibitOrdered: newSpec.bibitOrdered,
@@ -249,6 +301,7 @@ export async function PUT(request: NextRequest) {
         await prisma.masterDataRealSulam.create({
           data: {
             lokasi: cleanLokasi,
+            orderId: resolvedOrderId,
             tanggal: newRealDate,
             hasilBtg: nBibit,
             bibitOrdered: newSpec.bibitOrdered,
@@ -270,7 +323,7 @@ export async function PUT(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `Data Form Realisasi Sulam lokasi ${cleanLokasi} berhasil diperbarui (${nBibit.toLocaleString('id-ID')} btg / ~${newRitPlanted} Rit).`,
+      message: `Data Form Realisasi Sulam lokasi ${cleanLokasi} berhasil diperbarui (${nBibit.toLocaleString('id-ID')} btg).`,
       data: updated,
     });
   } catch (error: any) {
@@ -311,9 +364,6 @@ export async function DELETE(request: NextRequest) {
         { status: 404 }
       );
     }
-
-    const oldSpec = await resolveLocationRealSpec(existing.lokasi);
-    const oldRitPlanted = Math.max(1, Math.ceil((existing.jumlahBibit || 0) / oldSpec.stdRit));
 
     await prisma.formRealisasiSulam.delete({ where: { id } });
 

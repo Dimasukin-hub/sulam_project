@@ -136,12 +136,13 @@ model MasterDataOrderSulam {
 model MasterDataDropBibitSulam {
   id           Int       @id @default(autoincrement())
   lokasi       String    // 1. Lokasi
+  orderId      Int?      // Opsional tautan ke ID MasterDataOrderSulam
   hasilHa      Float?    // 2. Hasil Ha
   hasilBtg     Int       @default(0) // 3. Hasil Btg
   tanggal      DateTime? // 4. Tanggal
   bibitOrdered String?   // 5. Bibit Ordered
   stdRit       Int?      // 6. Std Rit
-  jumlahRit    Int?      // 7. Jumlah Rit
+  jumlahRit    Float?    // 7. Jumlah Rit (desimal hasil konversi Fuso -> CD)
   jenisUnit    String?   // 8. Jenis Unit
   tanggalOrder DateTime? // 9. Tanggal Order
   statusDrop   String?   // 10. Status Drop
@@ -149,6 +150,7 @@ model MasterDataDropBibitSulam {
   updatedAt    DateTime  @updatedAt
 
   @@index([lokasi])
+  @@index([orderId])
   @@index([tanggal])
   @@index([tanggalOrder])
 }
@@ -156,18 +158,20 @@ model MasterDataDropBibitSulam {
 model MasterDataRealSulam {
   id           Int       @id @default(autoincrement())
   lokasi       String
+  orderId      Int?      // Opsional tautan ke ID MasterDataOrderSulam
   hasilHa      Float?
   hasilBtg     Int       @default(0)
   tanggal      DateTime?
-  bibitOrdered String?   // Spek BB dari List Sulam
+  bibitOrdered String?   // Spek BB dari List Sulam / Drop
   stdRit       Int?      // Nilai CD dari MasterSpekBibitSulam
-  ritPlanted   Int?      // CEILING(hasilBtg / stdRit)
+  ritPlanted   Float?    // hasilBtg / stdRit
   sulamManual  Float     @default(0)
   keterangan   String?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
   @@index([lokasi])
+  @@index([orderId])
   @@index([tanggal])
 }
 
@@ -181,7 +185,7 @@ model FormTiketOrderSulam {
   ritFuso        Int       @default(0)
   ritCD          Int       @default(0)
   keterangan     String?   // Keterangan pangkas produksi, dll.
-  status                        String    @default("DIAJUKAN") // DIAJUKAN | PROSES_APPROVAL | APPROVED
+  status                        String    @default("DIAJUKAN") // DIAJUKAN | PROSES_APPROVAL | REVISI | DITOLAK | APPROVED
   pemohonName                   String?
   pemohonRole                   String?
   approvedByName                String?
@@ -194,6 +198,15 @@ model FormTiketOrderSulam {
   kaBagPlantingApprovedAt       DateTime?
   managerPmApprovedByName       String?
   managerPmApprovedAt           DateTime?
+  rejectedByName                String?
+  rejectedByRole                String?
+  rejectedAt                    DateTime?
+  rejectReason                  String?
+  revisionNote                  String?
+  revisionByName                String?
+  revisionByRole                String?
+  revisionTargetRole            String?
+  revisionAt                    DateTime?
   syncedToMasterOrder           Boolean   @default(false)
   catatan                       String?
   createdAt      DateTime  @default(now())
@@ -206,34 +219,40 @@ model FormTiketOrderSulam {
 }
 
 model FormDropSulam {
-  id         Int       @id @default(autoincrement())
-  lokasi     String    // 1. Lokasi
-  wilayah    String?   // 2. Wilayah
-  tanggal    DateTime? // 3. Tanggal
-  cd         Int       @default(0) // 4. CD
-  fuso       Int       @default(0) // 5. Fuso
-  kelasBibit String?   // 6. Kelas Bibit
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  id              Int       @id @default(autoincrement())
+  lokasi          String    // 1. Lokasi
+  wilayah         String?   // 2. Wilayah
+  tanggal         DateTime? // 3. Tanggal
+  cd              Int       @default(0) // 4. CD
+  fuso            Int       @default(0) // 5. Fuso
+  kelasBibit      String?   // 6. Kelas Bibit
+  jenisBibitOrder String?   // 7. Jenis Bibit Order (9 spek standar)
+  orderId         Int?      // Tautan ID MasterDataOrderSulam
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   @@index([lokasi])
   @@index([wilayah])
   @@index([tanggal])
+  @@index([orderId])
 }
 
 model FormRealisasiSulam {
-  id          Int       @id @default(autoincrement())
-  lokasi      String    // 1. Lokasi
-  wilayah     String?   // 2. Wilayah
-  tanggal     DateTime? // 3. Tanggal
-  jumlahTk    Int       @default(0) // 4. Jumlah TK
-  jumlahBibit Int       @default(0) // 5. Jumlah Bibit
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id             Int       @id @default(autoincrement())
+  lokasi         String    // 1. Lokasi
+  wilayah        String?   // 2. Wilayah
+  tanggal        DateTime? // 3. Tanggal
+  jumlahTk       Int       @default(0) // 4. Jumlah TK
+  jumlahBibit    Int       @default(0) // 5. Jumlah Bibit
+  jenisBibitDrop String?   // Jenis Bibit Drop (9 spek standar)
+  orderId        Int?      // Tautan ID MasterDataOrderSulam
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   @@index([lokasi])
   @@index([wilayah])
   @@index([tanggal])
+  @@index([orderId])
 }
 
 model StsSap {

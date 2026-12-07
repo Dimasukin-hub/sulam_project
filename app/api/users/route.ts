@@ -230,7 +230,7 @@ export async function POST(req: Request) {
       ? String(rawWilayah).trim().toUpperCase()
       : null;
 
-    // Hanya role lapangan (termasuk Kasbun Wil & Ka Div Wil) yang memiliki wilayah tugas
+    // Hanya role lapangan (termasuk Kasbun Wil & Ka Wil) yang memiliki wilayah tugas
     if (!FIELD_WILAYAH_ROLES.includes(role)) {
       cleanWilayah = null;
     } else if (!cleanWilayah) {

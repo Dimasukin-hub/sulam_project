@@ -14,7 +14,6 @@ import MasterOrderSulamView from '@/components/sulam/MasterOrderSulamView';
 import MasterDropBibitSulamView from '@/components/sulam/MasterDropBibitSulamView';
 import MasterRealSulamView from '@/components/sulam/MasterRealSulamView';
 import MasterSpekBibitSulamView from '@/components/sulam/MasterSpekBibitSulamView';
-import MasterStsSapView from '@/components/sulam/MasterStsSapView';
 import UserManagementView from '@/components/UserManagementView';
 import { useAuth } from '@/components/AuthProvider';
 import {
@@ -219,9 +218,6 @@ export default function SulamPage() {
             </div>
             <div className={masterDataSubTab === 'master_spek' ? 'block' : 'hidden'}>
               <MasterSpekBibitSulamView />
-            </div>
-            <div className={masterDataSubTab === 'master_sts_sap' ? 'block' : 'hidden'}>
-              <MasterStsSapView />
             </div>
           </div>
         )}

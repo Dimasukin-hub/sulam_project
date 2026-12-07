@@ -116,7 +116,6 @@ export const SULAM_MASTER_DATA_SUB_MENUS: SubMenuItem[] = [
   { id: 'master_drop', label: 'Master Data Drop Bibit' },
   { id: 'master_real', label: 'Master Data Real Sulam' },
   { id: 'master_spek', label: 'Master Data Spek Bibit Sulam' },
-  { id: 'master_sts_sap', label: 'Sts SAP' },
 ];
 
 export const OVERVIEW_SUB_MENUS = PENGOLAHAN_SUB_MENUS;

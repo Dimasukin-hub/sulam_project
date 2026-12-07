@@ -39,9 +39,7 @@ export const VALID_USER_ROLES = [
   'manajer_osd',
   'kepala_wilayah',
   'kasbun_wil',
-  'ka_div_wil',
   'ka_bag_planting_pg',
-  'manager_pm',
 ] as const;
 
 export const FIELD_WILAYAH_ROLES: string[] = [
@@ -50,15 +48,12 @@ export const FIELD_WILAYAH_ROLES: string[] = [
   'user',
   'user_fe',
   'kasbun_wil',
-  'ka_div_wil',
 ];
 
 export const SULAM_ONLY_ROLES: string[] = [
   'user_planting',
   'kasbun_wil',
-  'ka_div_wil',
   'ka_bag_planting_pg',
-  'manager_pm',
 ];
 
 export const PORTAL_MENUS: Record<PortalKey, PortalMenuOption[]> = {
@@ -215,7 +210,7 @@ export function getDefaultMenusForRole(role: string | null | undefined, portal: 
       'user_management',
     ];
   }
-  if (['kasbun_wil', 'ka_div_wil', 'ka_bag_planting_pg', 'manager_pm'].includes(r)) {
+  if (['kasbun_wil', 'kepala_wilayah', 'ka_bag_planting_pg', 'manajer_fe'].includes(r)) {
     return ['monitor_sulam', 'form_input', 'approval_order'];
   }
   if (r === 'user_wilayah' || r === 'user' || r === 'user_planting') {
@@ -247,13 +242,13 @@ export function getDefaultMenuLevelForRole(
   }
 
   if (portal === 'sulam') {
-    if (['kasbun_wil', 'ka_div_wil', 'ka_bag_planting_pg', 'manager_pm'].includes(r)) {
+    if (['kepala_wilayah', 'ka_bag_planting_pg', 'manajer_fe'].includes(r)) {
       return norm === 'approval_order' || norm === 'form_input' ? 'edit' : 'view';
     }
-    if (r === 'user_wilayah' || r === 'user' || r === 'user_planting') {
+    if (r === 'kasbun_wil') {
       return norm === 'form_input' ? 'edit' : 'view';
     }
-    if (r === 'kepala_wilayah') {
+    if (r === 'user_wilayah' || r === 'user' || r === 'user_planting') {
       return norm === 'form_input' ? 'edit' : 'view';
     }
     return 'view';

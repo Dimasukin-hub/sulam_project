@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { formatSulamClassLabel, normalizeSulamWilayah } from '@/lib/sulamClassOptions';
+import {
+  formatSulamClassLabel,
+  isDateInSulamPeriod,
+  normalizeSulamWilayah,
+  parseSulamPeriodParams,
+} from '@/lib/sulamClassOptions';
 import {
   computeListSulamRows,
   filterAndSortListSulamRows,
@@ -13,6 +18,12 @@ export const dynamic = 'force-dynamic';
 
 const WILAYAH_DEFAULT = ['AW01', 'AW02', 'AW03', 'AW04', 'AW05', 'AW06', 'AW07'];
 
+function parseOptionalInt(val: string | null): number | null {
+  if (val === null || val.trim() === '') return null;
+  const n = parseInt(val, 10);
+  return isNaN(n) ? null : n;
+}
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
@@ -20,30 +31,51 @@ export async function GET(request: NextRequest) {
     const locationsParam = searchParams.get('locations')?.trim() || '';
     const wilayah = searchParams.get('wilayah')?.trim() || '';
     const proses = searchParams.get('proses')?.trim() || '';
+    const spekBibit = searchParams.get('spekBibit')?.trim() || '';
+    const alasanSulam = searchParams.get('alasanSulam')?.trim() || '';
+    const umurMin = parseOptionalInt(searchParams.get('umurMin'));
+    const umurMax = parseOptionalInt(searchParams.get('umurMax'));
+    const period = parseSulamPeriodParams(searchParams);
     const sortBy = searchParams.get('sortBy')?.trim() || '';
     const sortOrder: 'asc' | 'desc' = searchParams.get('sortOrder') === 'desc' ? 'desc' : 'asc';
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
     const limit = Math.max(1, Math.min(500, parseInt(searchParams.get('limit') || '50', 10)));
 
-    // Kalkulasi baris tabel Monitoring & ambil baris fisik tabel database ListSulam untuk Summary/Grafik
-    let [{ allCalculatedRows, prosesList }, dbListRows] = await Promise.all([
+    // Kalkulasi baris tabel Monitoring & sinkronisasi ListSulam DB jika jumlah lokasi berubah
+    const [{ allCalculatedRows, prosesList }, initialDbListRows, masterSpekRows] = await Promise.all([
       computeListSulamRows(),
-      prisma.listSulam.findMany(),
+      prisma.listSulam.findMany({
+        select: { spekBibit: true, keteranganProses: true, dropDev: true },
+      }),
+      prisma.masterSpekBibitSulam.findMany({
+        orderBy: { id: 'asc' },
+        select: { spekBBSulamBtg: true, cd: true },
+      }),
     ]);
 
     const uniqueActiveLocationCount = new Set(
       allCalculatedRows.map((r) => r.lokasi.trim().toUpperCase())
     ).size;
+    let dbListRows = initialDbListRows;
     if (dbListRows.length !== uniqueActiveLocationCount) {
       await syncAllSulamData();
-      dbListRows = await prisma.listSulam.findMany();
+      dbListRows = await prisma.listSulam.findMany({
+        select: { spekBibit: true, keteranganProses: true, dropDev: true },
+      });
     }
 
     const prosesFilterKey = proses && proses !== 'ALL' ? proses.trim().toLowerCase() : '';
 
-    const filteredSummaryRows = prosesFilterKey
-      ? dbListRows.filter((r) => normalizeSulamProsesKey(r.keteranganProses) === prosesFilterKey)
-      : dbListRows;
+    // Summary Cards, Wilayah Summary & 4 Charts mengikuti filter Proses + Periode Tahun/Bulan
+    const filteredSummaryRows = allCalculatedRows.filter((r) => {
+      if (prosesFilterKey && normalizeSulamProsesKey(r.keteranganProses) !== prosesFilterKey) {
+        return false;
+      }
+      if (period && !isDateInSulamPeriod(r.tglOrderDate, period)) {
+        return false;
+      }
+      return true;
+    });
 
     // 4. Kalkulasi Summary Monitor Sulam Per Wilayah (AW01 s/d AW07) langsung dari tabel database ListSulam
     // 1) Order: Total permintaanRit
@@ -56,7 +88,7 @@ export async function GET(request: NextRequest) {
     let sumPctDrop = 0;
     let sumPctSulam = 0;
 
-    const sumListSulamMetrics = (rows: typeof dbListRows) => {
+    const sumListSulamMetrics = (rows: typeof filteredSummaryRows) => {
       let order = 0;
       let drop = 0;
       let sulam = 0;
@@ -66,9 +98,9 @@ export async function GET(request: NextRequest) {
         sulam += r.sulamReal || 0;
       }
       return {
-        order: parseFloat(order.toFixed(1)),
-        drop: parseFloat(drop.toFixed(1)),
-        sulam: parseFloat(sulam.toFixed(1)),
+        order: parseFloat(order.toFixed(2)),
+        drop: parseFloat(drop.toFixed(2)),
+        sulam: parseFloat(sulam.toFixed(2)),
       };
     };
 
@@ -145,7 +177,7 @@ export async function GET(request: NextRequest) {
     ];
 
     const umurForcingChart = umurForcingCategories.map((cat) => {
-      const catRows = filteredSummaryRows.filter((r) => cat.match(r.umurForcing));
+      const catRows = filteredSummaryRows.filter((r) => cat.match(r.umurForcingNum));
       const { order: catOrder, drop: catDrop, sulam: catSulam } = sumListSulamMetrics(catRows);
 
       const pctDrop = catOrder > 0 ? parseFloat(((catDrop / catOrder) * 100).toFixed(1)) : 0;
@@ -163,8 +195,22 @@ export async function GET(request: NextRequest) {
 
     // 6. Grafik Batang %Drop vs %Sulam (Perbandingan Keseluruhan)
     const overallDropVsSulam = [
-      { name: '% Drop', value: avgPctDrop, fill: '#0ea5e9' },
-      { name: '% Sulam', value: avgPctSulam, fill: '#10b981' },
+      {
+        name: '% Drop',
+        value: avgPctDrop,
+        fill: '#0ea5e9',
+        order: overallTotals.order,
+        drop: overallTotals.drop,
+        sulam: overallTotals.sulam,
+      },
+      {
+        name: '% Sulam',
+        value: avgPctSulam,
+        fill: '#10b981',
+        order: overallTotals.order,
+        drop: overallTotals.drop,
+        sulam: overallTotals.sulam,
+      },
     ];
 
     // 7. Grafik Donat Sebaran Kebutuhan Bibit / Kelas (Proporsi Ritase Order Per Kelas dari ListSulam)
@@ -187,13 +233,49 @@ export async function GET(request: NextRequest) {
       '#10b981', '#3b82f6', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16',
       '#f97316', '#14b8a6', '#6366f1', '#eab308', '#ef4444', '#a855f7', '#0ea5e9',
     ];
+    const sebaranTotal = Array.from(bibitMap.values()).reduce((sum, val) => sum + val, 0);
     const sebaranBibitChart = Array.from(bibitMap.entries())
       .map(([name, value], idx) => ({
         name,
         value: parseFloat(value.toFixed(1)),
+        pct: sebaranTotal > 0 ? parseFloat(((value / sebaranTotal) * 100).toFixed(1)) : 0,
         color: DONUT_COLORS[idx % DONUT_COLORS.length],
       }))
       .sort((a, b) => b.value - a.value);
+
+    // 8. Grafik Distribusi Kebutuhan Bibit Sulam (MasterSpekBibitSulam x ListSulam.dropDev sesuai filter Status Proses)
+    const distribusiKebutuhanBibitChart = masterSpekRows.map((spek) => {
+      const jenisBibit = (spek.spekBBSulamBtg || '').trim();
+      let jmlRit = 0;
+      for (const row of dbListRows) {
+        if ((row.spekBibit || '').trim() !== jenisBibit) continue;
+        if (prosesFilterKey && normalizeSulamProsesKey(row.keteranganProses) !== prosesFilterKey) {
+          continue;
+        }
+        jmlRit += Number(row.dropDev || 0);
+      }
+
+      let btg: number | null = null;
+      try {
+        if (typeof spek.cd === 'number' && Number.isFinite(spek.cd)) {
+          if (jmlRit > 0) {
+            const rawBtg = spek.cd * jmlRit;
+            btg = Number.isFinite(rawBtg) ? parseFloat(rawBtg.toFixed(6)) : null;
+          } else {
+            btg = 0;
+          }
+        }
+      } catch {
+        btg = null;
+      }
+
+      return {
+        jenisBibit: spek.spekBBSulamBtg,
+        jmlRit: parseFloat(jmlRit.toFixed(6)),
+        cd: spek.cd,
+        btg,
+      };
+    });
 
     // 8. Filter Tabel List Sulam (Multi-Search Lokasi + Text Search + Wilayah + Sort via shared helper)
     const availableLocations = Array.from(
@@ -205,6 +287,11 @@ export async function GET(request: NextRequest) {
       wilayah,
       search,
       locations: locationsParam,
+      period,
+      umurMin,
+      umurMax,
+      spekBibit,
+      alasanSulam,
       sortBy,
       sortOrder,
     });
@@ -221,6 +308,7 @@ export async function GET(request: NextRequest) {
       umurForcingChart,
       overallDropVsSulam,
       sebaranBibitChart,
+      distribusiKebutuhanBibitChart,
       prosesList,
       availableLocations,
       rows: paginatedRows,

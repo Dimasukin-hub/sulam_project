@@ -156,14 +156,38 @@ export async function resolveSulamSpekRit(
 }
 
 /**
- * Look up the active bibit spec & standard CD capacity for a location from ListSulam.
+ * Look up the active bibit spec & standard CD capacity for a location or explicit drop/order reference.
  */
 export async function resolveLocationRealSpec(
-  lokasi: string
+  lokasi: string,
+  explicitSpek?: string | null,
+  orderId?: number | null
 ): Promise<{ bibitOrdered: string; stdRit: number }> {
   let bibitOrdered = '-';
   let stdRit = 2000;
-  const ls = await prisma.listSulam.findUnique({ where: { lokasi } });
+  if (explicitSpek && explicitSpek.trim() && explicitSpek.trim() !== '-') {
+    bibitOrdered = normalizeSpekBibitLabel(explicitSpek);
+    const { stdRitCD } = await resolveSulamSpekRit(bibitOrdered);
+    return { bibitOrdered, stdRit: stdRitCD };
+  }
+  if (orderId) {
+    const ord = await prisma.masterDataOrderSulam.findUnique({ where: { id: orderId } });
+    if (ord?.spekBibit) {
+      bibitOrdered = ord.spekBibit;
+      const { stdRitCD } = await resolveSulamSpekRit(bibitOrdered);
+      return { bibitOrdered, stdRit: stdRitCD };
+    }
+  }
+  const latestOrd = await prisma.masterDataOrderSulam.findFirst({
+    where: { lokasi: lokasi.trim().toUpperCase() },
+    orderBy: [{ tanggalOrder: 'desc' }, { id: 'desc' }],
+  });
+  if (latestOrd?.spekBibit) {
+    bibitOrdered = latestOrd.spekBibit;
+    const { stdRitCD } = await resolveSulamSpekRit(bibitOrdered);
+    return { bibitOrdered, stdRit: stdRitCD };
+  }
+  const ls = await prisma.listSulam.findUnique({ where: { lokasi: lokasi.trim().toUpperCase() } });
   if (ls?.spekBibit) {
     bibitOrdered = ls.spekBibit;
     const { stdRitCD } = await resolveSulamSpekRit(bibitOrdered);

@@ -16,11 +16,13 @@ import {
   X,
   FileText,
   Trash2,
+  Filter,
 } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
 import DeleteConfirmationModal from '@/components/DeleteConfirmationModal';
 
 const MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agt', 'Sep', 'Okt', 'Nov', 'Des'];
+const WILAYAH_LIST = ['AW01', 'AW02', 'AW03', 'AW04', 'AW05', 'AW06', 'AW07'];
 
 const formatToDDMMYYYY = (dt: Date | string | null | undefined): string => {
   if (!dt || dt === '-') return '-';
@@ -45,6 +47,8 @@ export default function MasterRealSulamView() {
   const pageSize = 50;
 
   const [search, setSearch] = useState('');
+  const [selectedWilayah, setSelectedWilayah] = useState<string[]>([]);
+  const [isWilayahOpen, setIsWilayahOpen] = useState<boolean>(false);
   const [realMonthRange, setRealMonthRange] = useState<{ startMonth: number; endMonth: number; year: number } | null>(null);
   const [isMonthPickerOpen, setIsMonthPickerOpen] = useState<boolean>(false);
   const [pickerYear, setPickerYear] = useState<number>(2026);
@@ -106,6 +110,11 @@ export default function MasterRealSulamView() {
         limit: pageSize.toString(),
       });
       if (search) params.set('search', search);
+      const wilParam =
+        selectedWilayah.length > 0 && selectedWilayah.length < WILAYAH_LIST.length
+          ? selectedWilayah.join(',')
+          : '';
+      if (wilParam) params.set('wilayah', wilParam);
       if (realMonthRange) {
         params.set('year', String(realMonthRange.year));
         params.set('startMonth', String(realMonthRange.startMonth));
@@ -127,7 +136,7 @@ export default function MasterRealSulamView() {
 
   useEffect(() => {
     fetchData();
-  }, [page, search, realMonthRange]);
+  }, [page, search, selectedWilayah, realMonthRange]);
 
   // Real-time synchronization
   useEffect(() => {
@@ -140,7 +149,32 @@ export default function MasterRealSulamView() {
       window.removeEventListener('sulam_updated', handleSync);
       window.removeEventListener('master_data_updated', handleSync);
     };
-  }, [page, search, realMonthRange]);
+  }, [page, search, selectedWilayah, realMonthRange]);
+
+  const handleToggleWilayah = (wil: string) => {
+    if (selectedWilayah.includes(wil)) {
+      setSelectedWilayah(selectedWilayah.filter((w) => w !== wil));
+    } else {
+      setSelectedWilayah([...selectedWilayah, wil]);
+    }
+    setPage(1);
+  };
+
+  const handleSelectAllWilayah = () => {
+    if (selectedWilayah.length === WILAYAH_LIST.length || selectedWilayah.length === 0) {
+      setSelectedWilayah([]);
+    } else {
+      setSelectedWilayah([...WILAYAH_LIST]);
+    }
+    setPage(1);
+  };
+
+  const getWilayahLabel = () => {
+    if (selectedWilayah.length === 0 || selectedWilayah.length === WILAYAH_LIST.length) {
+      return 'Semua Wilayah';
+    }
+    return `${selectedWilayah.length} Wilayah Dipilih`;
+  };
 
   const closeUploadModal = () => {
     if (isUploading) return;
@@ -238,6 +272,9 @@ export default function MasterRealSulamView() {
             href={(() => {
               const p = new URLSearchParams();
               if (search) p.set('search', search);
+              if (selectedWilayah.length > 0 && selectedWilayah.length < WILAYAH_LIST.length) {
+                p.set('wilayah', selectedWilayah.join(','));
+              }
               if (realMonthRange) {
                 p.set('year', String(realMonthRange.year));
                 p.set('startMonth', String(realMonthRange.startMonth));
@@ -294,8 +331,67 @@ export default function MasterRealSulamView() {
           )}
         </div>
 
-        {/* Filter Rentang Bulan Real Sulam */}
-        <div className="relative real-monthpicker-container">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          {/* Filter Wilayah Dropdown */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setIsWilayahOpen(!isWilayahOpen)}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors shadow-2xs cursor-pointer"
+            >
+              <Filter className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>{getWilayahLabel()}</span>
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isWilayahOpen ? 'rotate-180 text-emerald-600' : 'text-slate-400'}`} />
+            </button>
+
+            {isWilayahOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setIsWilayahOpen(false)} />
+                <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
+                  <button
+                    type="button"
+                    onClick={handleSelectAllWilayah}
+                    className="w-full flex items-center justify-between px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-700/50 rounded-lg transition-colors cursor-pointer"
+                  >
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">Semua Wilayah</span>
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full transition-all ${
+                        selectedWilayah.length === 0 || selectedWilayah.length === WILAYAH_LIST.length
+                          ? 'bg-emerald-500 ring-2 ring-emerald-200 dark:ring-emerald-900/50'
+                          : 'bg-slate-200 dark:bg-slate-600'
+                      }`}
+                    />
+                  </button>
+                  <div className="my-1 border-t border-slate-100 dark:border-slate-700" />
+                  <div className="max-h-56 overflow-y-auto space-y-0.5">
+                    {WILAYAH_LIST.map((wil) => {
+                      const isSelected = selectedWilayah.includes(wil);
+                      return (
+                        <button
+                          key={wil}
+                          type="button"
+                          onClick={() => handleToggleWilayah(wil)}
+                          className="w-full flex items-center justify-between px-3 py-1.5 text-left hover:bg-slate-50 dark:hover:bg-slate-700/50 rounded-lg transition-colors cursor-pointer"
+                        >
+                          <span className="text-xs text-slate-700 dark:text-slate-300 font-medium">{wil}</span>
+                          <span
+                            className={`w-2 h-2 rounded-full transition-all ${
+                              isSelected
+                                ? 'bg-emerald-500 ring-2 ring-emerald-200 dark:ring-emerald-900/50 scale-110'
+                                : 'bg-slate-200 dark:bg-slate-600'
+                            }`}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Filter Rentang Bulan Real Sulam */}
+          <div className="relative real-monthpicker-container">
           <button
             type="button"
             onClick={() => setIsMonthPickerOpen((prev) => !prev)}
@@ -394,7 +490,7 @@ export default function MasterRealSulamView() {
                   }}
                   className="text-rose-400 hover:text-rose-300 font-semibold cursor-pointer"
                 >
-                  Reset Filter
+                  Reset
                 </button>
                 <button
                   type="button"
@@ -409,6 +505,7 @@ export default function MasterRealSulamView() {
               </div>
             </div>
           )}
+          </div>
         </div>
       </div>
 

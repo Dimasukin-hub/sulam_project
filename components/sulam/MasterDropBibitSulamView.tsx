@@ -491,7 +491,7 @@ export default function MasterDropBibitSulamView() {
                     }}
                     className="text-rose-400 hover:text-rose-300 font-semibold cursor-pointer"
                   >
-                    Reset Filter
+                    Reset
                   </button>
                   <button
                     type="button"

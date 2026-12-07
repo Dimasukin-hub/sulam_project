@@ -6,9 +6,7 @@ import {
   Send,
   CheckCircle2,
   Clock,
-  Truck,
   CheckSquare,
-  Search,
   RefreshCw,
   AlertCircle,
   Sparkles,
@@ -17,55 +15,55 @@ import {
   Layers,
   Info,
   ChevronDown,
-  Check,
   Printer,
   X,
   XCircle,
   Pencil,
   Trash2,
+  Plus,
+  RotateCcw,
 } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
 import DeleteConfirmationModal from '@/components/DeleteConfirmationModal';
 import SulamSelectDropdown from '@/components/sulam/SulamSelectDropdown';
-
-const KELAS_BIBIT_OPTIONS = [
-  'No. 0+ Panjang',
-  'No. 0 Pangkas 60cm',
-  'No. 1 Panjang',
-  'No. 1 Pangkas Prod',
-  'No. 2 Panjang',
-  'No. 2 Pangkas Prod',
-  'No. 3 Pangkas Prod',
-  'No. 2 / 3 Crown',
-  'No. 4 Crown',
-];
-
-export const KETERANGAN_SULAM_OPTIONS = [
-  'Pangkas Produksi',
-  'Pangkas 60',
-  'Tanpa Pangkas (Panjang)',
-];
-
-interface GeneratedFormDoc {
-  lokasi: string;
-  wilayah: string;
-  usiaDisplay: string;
-  kelasBibit: string;
-  ritCD: number;
-  ritFuso: number;
-  keterangan: string;
-  dateStr: string;
-  kasbunApprovedByName?: string | null;
-  kaDivApprovedByName?: string | null;
-  kaBagPlantingApprovedByName?: string | null;
-  managerPmApprovedByName?: string | null;
-}
+import SulamPrintFormModal, { GeneratedFormDoc } from '@/components/sulam/SulamPrintFormModal';
+import { ALASAN_SULAM_OPTIONS, SPEK_BIBIT_STANDARD_OPTIONS } from '@/lib/sulamClassOptions';
 
 interface LokasiLookupOption {
   lokasi: string;
   wilayah: string | null;
   lastOrderDate?: string | null;
   lastOrderRit?: number | null;
+}
+
+interface OrderSlotState {
+  id: string;
+  lokasi: string;
+  lokasiSearch: string;
+  wilayah: string;
+  usiaDisplay: string;
+  usiaVal: number | null;
+  kelasBibit: string;
+  ritCD: number | '';
+  keterangan: string; // Alasan Sulam -> maps ke keteranganMati
+  lastOrderDate?: string | null;
+  lastOrderRit?: number | null;
+}
+
+function createEmptyOrderSlot(): OrderSlotState {
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    lokasi: '',
+    lokasiSearch: '',
+    wilayah: '',
+    usiaDisplay: '',
+    usiaVal: null,
+    kelasBibit: '',
+    ritCD: '',
+    keterangan: '',
+    lastOrderDate: null,
+    lastOrderRit: null,
+  };
 }
 
 function formatShortIndoDate(iso?: string | null) {
@@ -84,8 +82,6 @@ export default function FormOrderSulamView() {
     user,
     isAdmin,
     isUserPlanting,
-    isUserWilayah,
-    isKepalaWilayah,
     canEditMenuAccess,
     isMenuViewOnlyAccess,
     getPortalPermissions,
@@ -97,33 +93,22 @@ export default function FormOrderSulamView() {
   const canEditTicket = !isOrderViewOnly && canEditOrderForm && sulamPerms.canEditTransactions;
   const canDeleteTicket = !isOrderViewOnly && canEditOrderForm && sulamPerms.canDeleteTransactions;
 
-  // Form states
+  // Multi-lokasi form states (default 3 kotak sesuai Gorong-Gorong + Tambah Lokasi)
   const [lokasiList, setLokasiList] = useState<LokasiLookupOption[]>([]);
-  const [selectedLokasi, setSelectedLokasi] = useState('');
-  const [lokasiSearch, setLokasiSearch] = useState('');
-  const [isLokasiDropdownOpen, setIsLokasiDropdownOpen] = useState(false);
-
-  const [wilayah, setWilayah] = useState('');
-  const [usiaDisplay, setUsiaDisplay] = useState('');
-  const [usiaVal, setUsiaVal] = useState<number | null>(null);
-
-  const [kelasBibit, setKelasBibit] = useState('');
-  const [isKelasDropdownOpen, setIsKelasDropdownOpen] = useState(false);
-
-  const [ritCD, setRitCD] = useState<number | ''>('');
-  const [ritFuso, setRitFuso] = useState<number | ''>('');
-  const [keterangan, setKeterangan] = useState('');
-  const [isKeteranganDropdownOpen, setIsKeteranganDropdownOpen] = useState(false);
+  const [slots, setSlots] = useState<OrderSlotState[]>(() => [
+    createEmptyOrderSlot(),
+    createEmptyOrderSlot(),
+    createEmptyOrderSlot(),
+  ]);
+  const [openLokasiSlotId, setOpenLokasiSlotId] = useState<string | null>(null);
+  const [loadingSlotId, setLoadingSlotId] = useState<string | null>(null);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formMessage, setFormMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [isLookupLoading, setIsLookupLoading] = useState(false);
 
   // Tickets list & workflow states
   const [tickets, setTickets] = useState<any[]>([]);
-  const [ticketStats, setTicketStats] = useState<any>({});
   const [ticketLoading, setTicketLoading] = useState(true);
-  const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
 
   // Physical Form Order Generator Modal State
@@ -137,10 +122,9 @@ export default function FormOrderSulamView() {
     wilayah: '',
     usiaVal: null as number | null,
     usiaDisplay: '',
-    kelasBibit: 'No. 0+ Panjang',
+    kelasBibit: SPEK_BIBIT_STANDARD_OPTIONS[0],
     ritCD: 0 as number | '',
-    ritFuso: 0 as number | '',
-    keterangan: 'Pangkas Produksi',
+    keterangan: ALASAN_SULAM_OPTIONS[0],
   });
   const [isEditSaving, setIsEditSaving] = useState(false);
   const [deletingTicket, setDeletingTicket] = useState<any | null>(null);
@@ -149,32 +133,20 @@ export default function FormOrderSulamView() {
   const getIndonesianDateString = (dateObj = new Date()) => {
     const days = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-    const dayName = days[dateObj.getDay()];
-    const day = dateObj.getDate();
-    const monthName = months[dateObj.getMonth()];
-    const year = dateObj.getFullYear();
-    return `${dayName}, ${day} ${monthName} ${year}`;
+    return `${days[dateObj.getDay()]}, ${dateObj.getDate()} ${months[dateObj.getMonth()]} ${dateObj.getFullYear()}`;
   };
 
-  // Close dropdowns on click outside
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
       if (!target.closest('.lokasi-dropdown-container')) {
-        setIsLokasiDropdownOpen(false);
-      }
-      if (!target.closest('.kelasbibit-dropdown-container')) {
-        setIsKelasDropdownOpen(false);
-      }
-      if (!target.closest('.keterangan-dropdown-container')) {
-        setIsKeteranganDropdownOpen(false);
+        setOpenLokasiSlotId(null);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Fetch all locations for form dropdown
   useEffect(() => {
     async function loadLokasiOptions() {
       try {
@@ -201,19 +173,16 @@ export default function FormOrderSulamView() {
     };
   }, []);
 
-  // Fetch ticket history
   const fetchTickets = async () => {
     try {
       setTicketLoading(true);
       const params = new URLSearchParams();
-      if (search) params.set('search', search);
       if (statusFilter && statusFilter !== 'ALL') params.set('status', statusFilter);
 
       const res = await fetch(`/api/sulam/form-order?${params.toString()}`);
       const json = await res.json();
       if (json.success) {
         setTickets(json.data || []);
-        if (json.stats) setTicketStats(json.stats);
       }
     } catch (err) {
       console.error('Error fetching tickets:', err);
@@ -224,78 +193,113 @@ export default function FormOrderSulamView() {
 
   useEffect(() => {
     fetchTickets();
-  }, [search, statusFilter]);
+  }, [statusFilter]);
 
-  // Handle location selection -> Auto lookup usia, spek, ritase, keterangan
-  const handleLokasiChange = async (lok: string) => {
-    setSelectedLokasi(lok);
-    setLokasiSearch(lok);
+  const updateSlot = (slotId: string, patch: Partial<OrderSlotState>) => {
+    setSlots((prev) => prev.map((s) => (s.id === slotId ? { ...s, ...patch } : s)));
+  };
+
+  const handleLokasiChange = async (slotId: string, lok: string) => {
     if (!lok) {
-      setWilayah('');
-      setUsiaDisplay('');
-      setUsiaVal(null);
-      setKelasBibit('');
-      setRitCD('');
-      setRitFuso('');
-      setKeterangan('');
+      updateSlot(slotId, {
+        lokasi: '',
+        lokasiSearch: '',
+        wilayah: '',
+        usiaDisplay: '',
+        usiaVal: null,
+        kelasBibit: '',
+        ritCD: '',
+        keterangan: '',
+        lastOrderDate: null,
+        lastOrderRit: null,
+      });
       return;
     }
 
+    const meta = lokasiList.find((l) => l.lokasi.trim().toUpperCase() === lok.trim().toUpperCase());
+    updateSlot(slotId, {
+      lokasi: lok,
+      lokasiSearch: lok,
+      wilayah: meta?.wilayah || '',
+      lastOrderDate: meta?.lastOrderDate || null,
+      lastOrderRit: meta?.lastOrderRit ?? null,
+    });
+
     try {
-      setIsLookupLoading(true);
+      setLoadingSlotId(slotId);
       const res = await fetch(`/api/sulam/lookup-lokasi?lokasi=${encodeURIComponent(lok)}`);
       const json = await res.json();
       if (json.success && json.data) {
         const d = json.data;
-        setWilayah(d.wilayah || '');
-        setUsiaVal(d.usia !== undefined ? d.usia : null);
-        setUsiaDisplay(d.usia !== null && d.usia !== undefined ? `${d.usia} Bulan` : '');
-        setKelasBibit('');
-        setRitCD(d.ritCD || '');
-        setRitFuso(d.ritFuso || '');
-        setKeterangan('');
+        const usiaClean =
+          d.usia !== null && d.usia !== undefined ? String(Math.round(Number(d.usia))) : '';
+        updateSlot(slotId, {
+          wilayah: d.wilayah || meta?.wilayah || '',
+          usiaVal: d.usia !== undefined && d.usia !== null ? Math.round(Number(d.usia)) : null,
+          usiaDisplay: usiaClean,
+          lastOrderDate: d.lastOrderDate || meta?.lastOrderDate || null,
+          lastOrderRit: d.lastOrderRit ?? meta?.lastOrderRit ?? null,
+        });
       }
     } catch (err) {
       console.error('Lookup failed:', err);
     } finally {
-      setIsLookupLoading(false);
+      setLoadingSlotId((cur) => (cur === slotId ? null : cur));
     }
   };
 
-  // Submit new ticket
+  const getFilledSlots = () =>
+    slots.filter(
+      (s) =>
+        s.lokasi.trim() !== '' ||
+        s.kelasBibit.trim() !== '' ||
+        s.ritCD !== '' ||
+        s.keterangan.trim() !== ''
+    );
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isOrderViewOnly || !canEditOrderForm) {
       setFormMessage({ type: 'error', text: 'Mode View Only: Anda tidak memiliki izin mengajukan Form Order Sulam.' });
       return;
     }
-    if (!selectedLokasi) {
-      setFormMessage({ type: 'error', text: 'Pilih Lokasi terlebih dahulu!' });
+
+    const filled = getFilledSlots();
+    if (filled.length === 0) {
+      setFormMessage({ type: 'error', text: 'Isi minimal 1 lokasi order terlebih dahulu!' });
       return;
     }
-    if (!kelasBibit) {
-      setFormMessage({ type: 'error', text: 'Pilih Kelas Bibit terlebih dahulu!' });
-      return;
+
+    for (let i = 0; i < filled.length; i++) {
+      const s = filled[i];
+      if (!s.lokasi.trim()) {
+        setFormMessage({ type: 'error', text: `Kotak Lokasi #${i + 1}: Lokasi wajib dipilih!` });
+        return;
+      }
+      if (!s.kelasBibit.trim()) {
+        setFormMessage({ type: 'error', text: `Lokasi ${s.lokasi}: Kelas Bibit wajib dipilih!` });
+        return;
+      }
     }
 
     try {
       setIsSubmitting(true);
       setFormMessage(null);
 
-      const numRitFuso = Number(ritFuso) || 0;
-      const numRitCD = Number(ritCD) || 0;
+      const items = filled.map((s) => ({
+        lokasi: s.lokasi.trim().toUpperCase(),
+        wilayah: s.wilayah.trim().toUpperCase(),
+        usia: s.usiaVal,
+        kelasBibit: s.kelasBibit.trim(),
+        ritCD: Number(s.ritCD) || 0,
+        keterangan: s.keterangan.trim(),
+      }));
 
       const res = await fetch('/api/sulam/form-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          lokasi: selectedLokasi,
-          wilayah,
-          usia: usiaVal,
-          kelasBibit,
-          ritFuso: numRitFuso,
-          ritCD: numRitCD,
-          keterangan,
+          items,
           pemohonName: user?.name || user?.email || 'User Wilayah',
           pemohonRole: user?.role || 'user_wilayah',
         }),
@@ -304,30 +308,28 @@ export default function FormOrderSulamView() {
       const json = await res.json();
       if (json.success) {
         setFormMessage({ type: 'success', text: json.message || 'Formulir order sulam berhasil diajukan!' });
-        
-        // Simpan referensi form doc untuk langsung preview jika user ingin mencetak
         setActiveFormDoc({
-          lokasi: selectedLokasi,
-          wilayah: wilayah || '',
-          usiaDisplay: usiaDisplay || '',
-          kelasBibit,
-          ritCD: numRitCD,
-          ritFuso: numRitFuso,
-          keterangan,
+          items: filled.map((s) => ({
+            lokasi: s.lokasi,
+            wilayah: s.wilayah,
+            usiaDisplay: s.usiaDisplay,
+            kelasBibit: s.kelasBibit,
+            ritCD: Number(s.ritCD) || 0,
+            ritFuso: 0,
+            keterangan: s.keterangan,
+          })),
+          lokasi: filled[0].lokasi,
+          wilayah: filled[0].wilayah,
+          usiaDisplay: filled[0].usiaDisplay,
+          kelasBibit: filled[0].kelasBibit,
+          ritCD: Number(filled[0].ritCD) || 0,
+          ritFuso: 0,
+          keterangan: filled[0].keterangan,
           dateStr: getIndonesianDateString(new Date()),
+          pemohonName: user?.name || user?.email || 'User Wilayah',
         });
 
-        // Reset form inputs
-        setSelectedLokasi('');
-        setLokasiSearch('');
-        setWilayah('');
-        setUsiaDisplay('');
-        setUsiaVal(null);
-        setKelasBibit('');
-        setRitCD('');
-        setRitFuso('');
-        setKeterangan('');
-        
+        setSlots([createEmptyOrderSlot(), createEmptyOrderSlot(), createEmptyOrderSlot()]);
         fetchTickets();
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('sulam_updated'));
@@ -335,11 +337,30 @@ export default function FormOrderSulamView() {
       } else {
         setFormMessage({ type: 'error', text: json.message || 'Gagal mengajukan formulir.' });
       }
-    } catch (err) {
+    } catch {
       setFormMessage({ type: 'error', text: 'Terjadi kesalahan jaringan.' });
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const openTicketPreview = (t: any) => {
+    setActiveFormDoc({
+      lokasi: t.lokasi,
+      wilayah: t.wilayah || '',
+      usiaDisplay: t.usia !== null && t.usia !== undefined ? String(Math.round(Number(t.usia))) : '',
+      kelasBibit: t.kelasBibit || SPEK_BIBIT_STANDARD_OPTIONS[0],
+      ritCD: t.ritCD || 0,
+      ritFuso: t.ritFuso || 0,
+      keterangan: t.keterangan || '',
+      dateStr: getIndonesianDateString(new Date(t.createdAt)),
+      pemohonName: t.pemohonName || null,
+      kasbunApprovedByName: t.kasbunApprovedByName || null,
+      kaDivApprovedByName: t.kaDivApprovedByName || null,
+      kaBagPlantingApprovedByName: t.kaBagPlantingApprovedByName || null,
+      managerPmApprovedByName: t.managerPmApprovedByName || null,
+    });
+    setIsPreviewModalOpen(true);
   };
 
   const openEditModal = (t: any) => {
@@ -347,12 +368,11 @@ export default function FormOrderSulamView() {
     setEditForm({
       lokasi: t.lokasi || '',
       wilayah: t.wilayah || '',
-      usiaVal: t.usia !== null && t.usia !== undefined ? Number(t.usia) : null,
-      usiaDisplay: t.usia !== null && t.usia !== undefined ? `${t.usia} Bulan` : '',
-      kelasBibit: t.kelasBibit || 'No. 0+ Panjang',
+      usiaVal: t.usia !== null && t.usia !== undefined ? Math.round(Number(t.usia)) : null,
+      usiaDisplay: t.usia !== null && t.usia !== undefined ? String(Math.round(Number(t.usia))) : '',
+      kelasBibit: t.kelasBibit || SPEK_BIBIT_STANDARD_OPTIONS[0],
       ritCD: t.ritCD ?? 0,
-      ritFuso: t.ritFuso ?? 0,
-      keterangan: t.keterangan || 'Pangkas Produksi',
+      keterangan: t.keterangan || ALASAN_SULAM_OPTIONS[0],
     });
   };
 
@@ -365,17 +385,23 @@ export default function FormOrderSulamView() {
       const json = await res.json();
       if (json.success && json.data) {
         const d = json.data;
+        const usiaClean =
+          d.usia !== null && d.usia !== undefined ? String(Math.round(Number(d.usia))) : prevOrEmpty(editForm.usiaDisplay);
         setEditForm((prev) => ({
           ...prev,
           wilayah: d.wilayah || prev.wilayah,
-          usiaVal: d.usia !== undefined ? d.usia : prev.usiaVal,
-          usiaDisplay: d.usia !== null && d.usia !== undefined ? `${d.usia} Bulan` : prev.usiaDisplay,
+          usiaVal: d.usia !== undefined && d.usia !== null ? Math.round(Number(d.usia)) : prev.usiaVal,
+          usiaDisplay: usiaClean,
         }));
       }
     } catch {
-      // ignore lookup failure in edit modal
+      // ignore lookup error
     }
   };
+
+  function prevOrEmpty(v: string) {
+    return v || '';
+  }
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -392,16 +418,15 @@ export default function FormOrderSulamView() {
           usia: editForm.usiaVal,
           kelasBibit: editForm.kelasBibit,
           ritCD: Number(editForm.ritCD) || 0,
-          ritFuso: Number(editForm.ritFuso) || 0,
           keterangan: editForm.keterangan,
         }),
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        alert(json.message || 'Gagal menyimpan perubahan order sulam.');
+        alert(json.message || 'Gagal memperbarui tiket order sulam.');
         return;
       }
-      setFormMessage({ type: 'success', text: json.message || 'Order sulam berhasil diperbarui.' });
+      setFormMessage({ type: 'success', text: json.message || 'Tiket order sulam berhasil diperbarui.' });
       setEditingTicket(null);
       fetchTickets();
       if (typeof window !== 'undefined') {
@@ -409,7 +434,7 @@ export default function FormOrderSulamView() {
         window.dispatchEvent(new CustomEvent('master_data_updated'));
       }
     } catch {
-      alert('Terjadi kesalahan koneksi saat memperbarui order.');
+      alert('Terjadi kesalahan koneksi saat menyimpan perubahan tiket.');
     } finally {
       setIsEditSaving(false);
     }
@@ -441,7 +466,7 @@ export default function FormOrderSulamView() {
     }
   };
 
-  const formatKebutuhanRit = (cd: number | string, fuso: number | string) => {
+  const formatKebutuhanRit = (cd: number | string, fuso?: number | string) => {
     const numCD = Number(cd) || 0;
     const numFuso = Number(fuso) || 0;
     const parts: string[] = [];
@@ -450,7 +475,6 @@ export default function FormOrderSulamView() {
     return parts.length > 0 ? parts.join(', ') : '-';
   };
 
-  // Status Badge Helper
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'DIAJUKAN':
@@ -465,6 +489,18 @@ export default function FormOrderSulamView() {
             <Layers className="w-3 h-3" /> Proses Approved
           </span>
         );
+      case 'REVISI':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-100 dark:bg-orange-950/70 text-orange-700 dark:text-orange-300 font-bold text-[11px] border border-orange-300/60 dark:border-orange-700/50">
+            <RotateCcw className="w-3 h-3" /> Revisi
+          </span>
+        );
+      case 'DITOLAK':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 font-bold text-[11px] border border-rose-300/60 dark:border-rose-700/50">
+            <XCircle className="w-3 h-3" /> Ditolak
+          </span>
+        );
       case 'APPROVED':
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 font-bold text-[11px] border border-emerald-300/60 dark:border-emerald-700/50">
@@ -476,55 +512,16 @@ export default function FormOrderSulamView() {
     }
   };
 
-  const selectedLokasiMeta = lokasiList.find(
-    (item) => item.lokasi.trim().toUpperCase() === selectedLokasi.trim().toUpperCase()
-  );
-
-  const filteredLokasiList = lokasiList.filter(
-    (item) =>
-      item.lokasi.toLowerCase().includes(lokasiSearch.toLowerCase().trim()) ||
-      (item.wilayah && item.wilayah.toLowerCase().includes(lokasiSearch.toLowerCase().trim()))
-  );
-
   return (
-    <div className="space-y-6 animate-in fade-in duration-300">
-      {/* Print CSS styling injection */}
-      <style jsx global>{`
-        @media print {
-          body * {
-            visibility: hidden !important;
-          }
-          #printable-form-order,
-          #printable-form-order * {
-            visibility: visible !important;
-          }
-          #printable-form-order {
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 100% !important;
-            max-width: 100% !important;
-            margin: 0 !important;
-            padding: 10mm !important;
-            box-shadow: none !important;
-            border: none !important;
-            background: white !important;
-            color: black !important;
-          }
-          .no-print {
-            display: none !important;
-          }
-        }
-      `}</style>
-
+    <div className="space-y-5 animate-in fade-in duration-300">
       {/* Header Info */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
         <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0">
-            <FileText className="w-6 h-6" />
+          <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0">
+            <FileText className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
           <div>
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+            <h1 className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
               Formulir Order Sulam Bibit
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
@@ -533,63 +530,61 @@ export default function FormOrderSulamView() {
           </div>
         </div>
 
-        {/* Role badge */}
         <div className="flex items-center gap-2 self-start sm:self-auto px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
-          <User className="w-3.5 h-3.5" />
-          <span>Peran: {roleDisplayName || (isAdmin ? 'Administrator' : isUserPlanting ? 'User Planting (Approver)' : 'User Wilayah (Pemohon)')}</span>
+          <User className="w-3.5 h-3.5 shrink-0" />
+          <span>
+            Peran:{' '}
+            {roleDisplayName ||
+              (isAdmin ? 'Administrator' : isUserPlanting ? 'User Planting' : 'User Wilayah (Pemohon)')}
+          </span>
         </div>
       </div>
 
-      {/* Workflow Step Explanation */}
-      <div className="p-4 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-800/50">
+      {/* Workflow Step Explanation (3 Level Approval + Kasbun Monitor) */}
+      <div className="p-3.5 sm:p-4 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-800/50">
         <div className="flex items-center gap-2 mb-2 text-xs font-bold text-emerald-800 dark:text-emerald-300">
-          <Sparkles className="w-4 h-4 text-emerald-600" />
+          <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>Alur Pengajuan &amp; Approval Order Sulam:</span>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center text-[11px] font-semibold">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-[11px] font-semibold">
           <div className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
-            <span className="text-slate-400 block text-[9px] uppercase">Langkah 1</span>
+            <span className="text-slate-400 block text-[9px] uppercase">Diajukan</span>
             <span className="text-amber-600 dark:text-amber-400 font-bold">1. Submitted</span>
           </div>
           <div className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
-            <span className="text-slate-400 block text-[9px] uppercase">Langkah 2</span>
-            <span className="text-blue-600 dark:text-blue-400 font-bold">2. Kasbun Wil</span>
+            <span className="text-slate-400 block text-[9px] uppercase">Disetujui Lv 1</span>
+            <span className="text-blue-600 dark:text-blue-400 font-bold">2. Ka Wil</span>
           </div>
           <div className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
-            <span className="text-slate-400 block text-[9px] uppercase">Langkah 3</span>
-            <span className="text-blue-600 dark:text-blue-400 font-bold">3. Ka Div Wil</span>
+            <span className="text-slate-400 block text-[9px] uppercase">Disetujui Lv 2</span>
+            <span className="text-indigo-600 dark:text-indigo-400 font-bold">3. Ka Bag Planting PG</span>
           </div>
           <div className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
-            <span className="text-slate-400 block text-[9px] uppercase">Langkah 4</span>
-            <span className="text-indigo-600 dark:text-indigo-400 font-bold">4. Ka Bag Planting</span>
+            <span className="text-slate-400 block text-[9px] uppercase">Mengetahui Lv 3</span>
+            <span className="text-emerald-600 dark:text-emerald-400 font-bold">4. Manager FE</span>
           </div>
-          <div className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
-            <span className="text-slate-400 block text-[9px] uppercase">Langkah 5</span>
-            <span className="text-emerald-600 dark:text-emerald-400 font-bold">5. Manager PM</span>
-          </div>
-          <div className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
-            <span className="text-slate-400 block text-[9px] uppercase">Langkah 6</span>
-            <span className="text-teal-600 dark:text-teal-400 font-bold">6. Masuk Monitoring</span>
+          <div className="col-span-2 sm:col-span-1 p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
+            <span className="text-slate-400 block text-[9px] uppercase">Selesai</span>
+            <span className="text-teal-600 dark:text-teal-400 font-bold">5. Masuk Monitoring</span>
           </div>
         </div>
       </div>
 
-      {/* 1. BAGIAN FORM INPUT */}
-      {true && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 gap-2">
-            <div>
-              <h2 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-                <FileText className="w-5 h-5 text-emerald-600" />
-                <span>Input Form Order Sulam (User Wilayah)</span>
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Isi data pengajuan bibit sulam di bawah ini dan cetak formulir dokumen resmi F/NS/PLT/PL.06
-              </p>
-            </div>
+      {/* 1. BAGIAN FORM INPUT (Default 3 Lokasi + Tambah Lokasi) */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5 gap-2">
+          <div>
+            <h2 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+              <FileText className="w-5 h-5 text-emerald-600 shrink-0" />
+              <span>Input Form Order Sulam (User Wilayah)</span>
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Isi satu atau beberapa lokasi pengajuan bibit sulam, lalu ajukan atau cetak formulir F/NS/PLT/PL.06
+            </p>
+          </div>
 
-          {isLookupLoading && (
-            <span className="text-xs text-emerald-600 flex items-center gap-1.5 font-bold bg-emerald-50 dark:bg-emerald-950/50 px-3 py-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 w-fit">
+          {loadingSlotId && (
+            <span className="text-xs text-emerald-600 flex items-center gap-1.5 font-bold bg-emerald-50 dark:bg-emerald-950/50 px-3 py-1 rounded-xl border border-emerald-200 dark:border-emerald-800 w-fit">
               <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Menarik data otomatis...
             </span>
           )}
@@ -597,7 +592,7 @@ export default function FormOrderSulamView() {
 
         {formMessage && (
           <div
-            className={`p-3.5 rounded-xl text-xs flex items-start gap-2.5 ${
+            className={`p-3 rounded-xl text-xs flex items-start gap-2.5 ${
               formMessage.type === 'success'
                 ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
                 : 'bg-rose-50 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
@@ -630,320 +625,277 @@ export default function FormOrderSulamView() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-          {/* Baris 1: Lokasi & Wilayah */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* 1. Lokasi (Searchable dropdown with rotating Chevron) */}
-            <div className="relative lokasi-dropdown-container">
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                Lokasi <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <input
-                  type="text"
-                  value={isLokasiDropdownOpen ? lokasiSearch : (selectedLokasi || '')}
-                  onChange={(e) => {
-                    setLokasiSearch(e.target.value);
-                    if (!isLokasiDropdownOpen) setIsLokasiDropdownOpen(true);
-                  }}
-                  onFocus={() => {
-                    setLokasiSearch(selectedLokasi || '');
-                    setIsLokasiDropdownOpen(true);
-                  }}
-                  placeholder="Pilih Lokasi"
-                  className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() => setIsLokasiDropdownOpen(!isLokasiDropdownOpen)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 cursor-pointer"
-                  title="Pilih Lokasi"
-                >
-                  <ChevronDown
-                    className={`w-4 h-4 transition-transform duration-200 ${
-                      isLokasiDropdownOpen ? 'rotate-180 text-emerald-600' : ''
-                    }`}
-                  />
-                </button>
-              </div>
+        <form onSubmit={handleSubmit} className="space-y-3 text-xs">
+          {slots.map((slot, slotIdx) => {
+            const filteredLokasiList = lokasiList.filter(
+              (item) =>
+                item.lokasi.toLowerCase().includes(slot.lokasiSearch.toLowerCase().trim()) ||
+                (item.wilayah && item.wilayah.toLowerCase().includes(slot.lokasiSearch.toLowerCase().trim()))
+            );
+            const isLokOpen = openLokasiSlotId === slot.id;
 
-              {/* Dropdown Options List */}
-              {isLokasiDropdownOpen && (
-                <div className="absolute left-0 right-0 top-full mt-1.5 max-h-56 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl z-50 divide-y divide-slate-100 dark:divide-slate-800">
-                  {filteredLokasiList.length === 0 ? (
-                    <div className="p-3.5 text-center text-slate-400 text-xs">
-                      Lokasi tidak ditemukan dalam sistem
-                    </div>
-                  ) : (
-                    filteredLokasiList.map((item) => (
-                      <button
-                        key={item.lokasi}
-                        type="button"
-                        onClick={() => {
-                          handleLokasiChange(item.lokasi);
-                          setIsLokasiDropdownOpen(false);
-                          setLokasiSearch(item.lokasi);
-                        }}
-                        className={`w-full px-3.5 py-2.5 text-left text-xs hover:bg-emerald-50 dark:hover:bg-emerald-950/40 flex items-center justify-between cursor-pointer transition-colors ${
-                          selectedLokasi === item.lokasi
-                            ? 'bg-emerald-50 dark:bg-emerald-950/40 font-bold text-emerald-700 dark:text-emerald-400'
-                            : 'text-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        <span className="font-bold">{item.lokasi}</span>
-                        <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                          {(item.lastOrderDate || (item.lastOrderRit !== null && item.lastOrderRit !== undefined && item.lastOrderRit > 0)) && (
-                            <span className="text-[10px] px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-bold">
-                              Order: {formatShortIndoDate(item.lastOrderDate)} • {item.lastOrderRit ?? 0} Rit
-                            </span>
-                          )}
-                          {item.wilayah && (
-                            <span className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 font-semibold">
-                              {item.wilayah}
-                            </span>
-                          )}
-                        </div>
-                      </button>
-                    ))
+            return (
+              <div
+                key={slot.id}
+                className="p-3.5 sm:p-4 rounded-2xl bg-slate-50/70 dark:bg-slate-800/35 border border-slate-200/90 dark:border-slate-700/80 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/70 dark:border-slate-700/70">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                    Lokasi Order #{slotIdx + 1}
+                  </span>
+                  {slots.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setSlots((prev) => prev.filter((item) => item.id !== slot.id))}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer transition-colors"
+                      title="Hapus baris lokasi ini"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Hapus</span>
+                    </button>
                   )}
                 </div>
-              )}
 
-              {/* Badge info order terakhir di bawah kotak lokasi saat dipilih */}
-              {selectedLokasi && selectedLokasiMeta && (selectedLokasiMeta.lastOrderDate || (selectedLokasiMeta.lastOrderRit !== null && selectedLokasiMeta.lastOrderRit !== undefined && selectedLokasiMeta.lastOrderRit > 0)) && (
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300">
-                    <Clock className="w-3 h-3" />
-                    Order terakhir: {formatShortIndoDate(selectedLokasiMeta.lastOrderDate)} • {selectedLokasiMeta.lastOrderRit ?? 0} Rit
-                  </span>
-                </div>
-              )}
-            </div>
+                {/* Deret 1: Lokasi, Wilayah, Usia (Umur Forcing) */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                  {/* 1. Lokasi */}
+                  <div className="relative lokasi-dropdown-container">
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Lokasi <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={isLokOpen ? slot.lokasiSearch : slot.lokasi || ''}
+                        onChange={(e) => {
+                          const val = e.target.value.toUpperCase();
+                          updateSlot(slot.id, { lokasiSearch: val });
+                          setOpenLokasiSlotId(slot.id);
+                          const exactMatch = lokasiList.find(
+                            (l) => l.lokasi.trim().toUpperCase() === val.trim()
+                          );
+                          if (exactMatch) handleLokasiChange(slot.id, exactMatch.lokasi);
+                        }}
+                        onFocus={() => {
+                          updateSlot(slot.id, { lokasiSearch: slot.lokasi || '' });
+                          setOpenLokasiSlotId(slot.id);
+                        }}
+                        placeholder="Pilih Lokasi"
+                        className="w-full pl-3 pr-9 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setOpenLokasiSlotId(isLokOpen ? null : slot.id)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 cursor-pointer"
+                      >
+                        <ChevronDown
+                          className={`w-4 h-4 transition-transform duration-200 ${
+                            isLokOpen ? 'rotate-180 text-emerald-600' : ''
+                          }`}
+                        />
+                      </button>
+                    </div>
 
-            {/* 2. Wilayah (Default kosong, read only) */}
-            <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">Wilayah</label>
-              <input
-                type="text"
-                value={wilayah}
-                readOnly
-                placeholder=""
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-semibold cursor-not-allowed text-xs"
-              />
-            </div>
-          </div>
+                    {isLokOpen && (
+                      <div className="absolute left-0 right-0 top-full mt-1 max-h-52 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl z-50 divide-y divide-slate-100 dark:divide-slate-800">
+                        {filteredLokasiList.length === 0 ? (
+                          <div className="p-3 text-center text-slate-400 text-xs">
+                            Lokasi tidak ditemukan
+                          </div>
+                        ) : (
+                          filteredLokasiList.map((item) => (
+                            <button
+                              key={item.lokasi}
+                              type="button"
+                              onClick={() => {
+                                handleLokasiChange(slot.id, item.lokasi);
+                                setOpenLokasiSlotId(null);
+                              }}
+                              className={`w-full px-3 py-2 text-left text-xs hover:bg-emerald-50 dark:hover:bg-emerald-950/40 flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                                slot.lokasi === item.lokasi
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/40 font-bold text-emerald-700 dark:text-emerald-400'
+                                  : 'text-slate-700 dark:text-slate-300'
+                              }`}
+                            >
+                              <span className="font-bold">{item.lokasi}</span>
+                              <div className="flex items-center gap-1 flex-wrap justify-end">
+                                {(item.lastOrderDate || (item.lastOrderRit ?? 0) > 0) && (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-bold">
+                                    Order: {formatShortIndoDate(item.lastOrderDate)} • {item.lastOrderRit ?? 0} Rit
+                                  </span>
+                                )}
+                                {item.wilayah && (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 font-semibold">
+                                    {item.wilayah}
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
 
-          {/* Baris 2: Usia (Umur Forcing) & Kelas Bibit */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* 3. Usia (Umur Forcing) - Default kosong, read only */}
-            <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                Usia (Umur Forcing)
-              </label>
-              <input
-                type="text"
-                value={usiaDisplay}
-                readOnly
-                placeholder=""
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-semibold cursor-not-allowed text-xs"
-              />
-            </div>
+                    {slot.lokasi && (slot.lastOrderDate || (slot.lastOrderRit ?? 0) > 0) && (
+                      <div className="mt-1">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300">
+                          <Clock className="w-3 h-3 shrink-0" />
+                          Order terakhir: {formatShortIndoDate(slot.lastOrderDate)} • {slot.lastOrderRit ?? 0} Rit
+                        </span>
+                      </div>
+                    )}
+                  </div>
 
-            {/* 4. Kelas Bibit (Dropdown 9 Opsi dengan Chevron berputar yang sejajar) */}
-            <div className="relative kelasbibit-dropdown-container">
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                Kelas Bibit <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setIsKelasDropdownOpen(!isKelasDropdownOpen)}
-                  className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs text-left cursor-pointer flex items-center justify-between"
-                >
-                  <span className={kelasBibit ? 'text-slate-900 dark:text-slate-100 font-bold' : 'text-slate-400 inline-block min-h-[16px]'}>
-                    {kelasBibit}
-                  </span>
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
-                    <ChevronDown
-                      className={`w-4 h-4 transition-transform duration-200 ${
-                        isKelasDropdownOpen ? 'rotate-180 text-emerald-600' : ''
-                      }`}
+                  {/* 2. Wilayah */}
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Wilayah</label>
+                    <input
+                      type="text"
+                      value={slot.wilayah}
+                      readOnly
+                      className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-semibold cursor-not-allowed text-xs"
                     />
-                  </span>
-                </button>
+                  </div>
+
+                  {/* 3. Usia (Umur Forcing) - angka saja tanpa tulisan Bulan */}
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Usia (Umur Forcing)
+                    </label>
+                    <input
+                      type="text"
+                      value={slot.usiaDisplay}
+                      readOnly
+                      className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-semibold cursor-not-allowed text-xs"
+                    />
+                  </div>
+                </div>
+
+                {/* Deret 2: Kelas Bibit, Rit CD, Alasan Sulam */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                  {/* 4. Kelas Bibit */}
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Kelas Bibit <span className="text-rose-500">*</span>
+                    </label>
+                    <SulamSelectDropdown
+                      value={slot.kelasBibit}
+                      options={SPEK_BIBIT_STANDARD_OPTIONS}
+                      onChange={(val) => updateSlot(slot.id, { kelasBibit: val })}
+                      placeholder="Pilih Kelas Bibit"
+                      triggerClassName="py-2 bg-white dark:bg-slate-800 border"
+                    />
+                  </div>
+
+                  {/* 5. Rit CD */}
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Rit CD</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={slot.ritCD}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        updateSlot(slot.id, {
+                          ritCD: val === '' ? '' : Math.max(0, parseInt(val, 10) || 0),
+                        });
+                      }}
+                      placeholder="0"
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    />
+                  </div>
+
+                  {/* 6. Alasan Sulam (ke kolom database keteranganMati) */}
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Alasan Sulam</label>
+                    <SulamSelectDropdown
+                      value={slot.keterangan}
+                      options={ALASAN_SULAM_OPTIONS}
+                      onChange={(val) => updateSlot(slot.id, { keterangan: val })}
+                      placeholder="Pilih Alasan Sulam"
+                      triggerClassName="py-2 bg-white dark:bg-slate-800 border"
+                    />
+                  </div>
+                </div>
               </div>
+            );
+          })}
 
-              {/* Dropdown Options List */}
-              {isKelasDropdownOpen && (
-                <div className="absolute left-0 right-0 top-full mt-1.5 max-h-56 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl z-50 divide-y divide-slate-100 dark:divide-slate-800">
-                  {KELAS_BIBIT_OPTIONS.map((opt) => (
-                    <button
-                      key={opt}
-                      type="button"
-                      onClick={() => {
-                        setKelasBibit(opt);
-                        setIsKelasDropdownOpen(false);
-                      }}
-                      className={`w-full px-3.5 py-2.5 text-left text-xs hover:bg-emerald-50 dark:hover:bg-emerald-950/40 flex items-center justify-between cursor-pointer transition-colors ${
-                        kelasBibit === opt
-                          ? 'bg-emerald-50 dark:bg-emerald-950/40 font-bold text-emerald-700 dark:text-emerald-400'
-                          : 'text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      <span>{opt}</span>
-                      {kelasBibit === opt && <Check className="w-3.5 h-3.5 text-emerald-600" />}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Baris 3: Rit CD & Rit Fuso (Tanpa Spinner Panah Angka) */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                Rit CD
-              </label>
-              <input
-                type="number"
-                min="0"
-                value={ritCD}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setRitCD(val === '' ? '' : Math.max(0, parseInt(val, 10) || 0));
-                }}
-                placeholder="0"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-              />
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                Rit Fuso
-              </label>
-              <input
-                type="number"
-                min="0"
-                value={ritFuso}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setRitFuso(val === '' ? '' : Math.max(0, parseInt(val, 10) || 0));
-                }}
-                placeholder="0"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-              />
-            </div>
-          </div>
-
-          {/* Baris 4: Keterangan (Dropdown Interaktif dengan Chevron Berputar) */}
-          <div className="relative keterangan-dropdown-container">
-            <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              Keterangan
-            </label>
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setIsKeteranganDropdownOpen(!isKeteranganDropdownOpen)}
-                className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs text-left cursor-pointer flex items-center justify-between"
-              >
-                <span className={keterangan ? 'text-slate-900 dark:text-slate-100 font-bold' : 'text-slate-400 inline-block min-h-[16px]'}>
-                  {keterangan}
-                </span>
-                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
-                  <ChevronDown
-                    className={`w-4 h-4 transition-transform duration-200 ${
-                      isKeteranganDropdownOpen ? 'rotate-180 text-emerald-600' : ''
-                    }`}
-                  />
-                </span>
-              </button>
-            </div>
-
-            {/* Dropdown Options List */}
-            {isKeteranganDropdownOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-40 bg-transparent"
-                  onClick={() => setIsKeteranganDropdownOpen(false)}
-                />
-                <div className="absolute left-0 right-0 top-full mt-1.5 max-h-56 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl z-50 divide-y divide-slate-100 dark:divide-slate-800">
-                  {Array.from(new Set([...KETERANGAN_SULAM_OPTIONS, ...(keterangan ? [keterangan] : [])])).map((opt) => (
-                    <button
-                      key={opt}
-                      type="button"
-                      onClick={() => {
-                        setKeterangan(opt);
-                        setIsKeteranganDropdownOpen(false);
-                      }}
-                      className={`w-full px-3.5 py-2.5 text-left text-xs hover:bg-emerald-50 dark:hover:bg-emerald-950/40 flex items-center justify-between cursor-pointer transition-colors ${
-                        keterangan === opt
-                          ? 'bg-emerald-50 dark:bg-emerald-950/40 font-bold text-emerald-700 dark:text-emerald-400'
-                          : 'text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      <span>{opt}</span>
-                      {keterangan === opt && <Check className="w-3.5 h-3.5 text-emerald-600" />}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-
-          {/* Action Buttons: Preview Form Order & Submit */}
-          <div className="pt-2 flex flex-col sm:flex-row items-center justify-end gap-3">
-            {/* Tombol Generate & Preview Form Fisik */}
+          {/* Footer Buttons: Tambah Lokasi (Kiri) + Preview & Ajukan Order (Kanan) */}
+          <div className="pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <button
               type="button"
-              onClick={() => {
-                if (!selectedLokasi) {
-                  setFormMessage({ type: 'error', text: 'Silakan pilih Lokasi terlebih dahulu untuk melihat Form Order.' });
-                  return;
-                }
-                setActiveFormDoc({
-                  lokasi: selectedLokasi,
-                  wilayah: wilayah || '',
-                  usiaDisplay: usiaDisplay || '',
-                  kelasBibit: kelasBibit || '',
-                  ritCD: Number(ritCD) || 0,
-                  ritFuso: Number(ritFuso) || 0,
-                  keterangan: keterangan || '',
-                  dateStr: getIndonesianDateString(new Date()),
-                });
-                setIsPreviewModalOpen(true);
-              }}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 py-2.5 px-5 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 font-bold transition-all shadow-xs cursor-pointer text-xs"
+              onClick={() => setSlots((prev) => [...prev, createEmptyOrderSlot()])}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl border border-dashed border-emerald-400 dark:border-emerald-700 bg-emerald-50/60 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 font-bold transition-colors cursor-pointer text-xs"
             >
-              <Printer className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <span>Generate Form Fisik (Preview &amp; Cetak)</span>
+              <Plus className="w-3.5 h-3.5" />
+              <span>Tambah Lokasi</span>
             </button>
 
-            {/* Tombol Ajukan Order Sulam */}
-            <button
-              type="submit"
-              disabled={isOrderViewOnly || !canEditOrderForm || isSubmitting || !selectedLokasi}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 py-2.5 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold transition-all shadow-md shadow-emerald-600/20 cursor-pointer text-xs"
-            >
-              {isSubmitting ? (
-                <>
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Mengirim Formulir...</span>
-                </>
-              ) : (
-                <>
-                  <Send className="w-4 h-4" />
-                  <span>Ajukan Order Sulam</span>
-                </>
-              )}
-            </button>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  const filled = getFilledSlots().filter((s) => s.lokasi.trim());
+                  if (filled.length === 0) {
+                    setFormMessage({
+                      type: 'error',
+                      text: 'Silakan pilih minimal 1 Lokasi terlebih dahulu untuk melihat Form Order.',
+                    });
+                    return;
+                  }
+                  setActiveFormDoc({
+                    items: filled.map((s) => ({
+                      lokasi: s.lokasi,
+                      wilayah: s.wilayah,
+                      usiaDisplay: s.usiaDisplay,
+                      kelasBibit: s.kelasBibit,
+                      ritCD: Number(s.ritCD) || 0,
+                      ritFuso: 0,
+                      keterangan: s.keterangan,
+                    })),
+                    lokasi: filled[0].lokasi,
+                    wilayah: filled[0].wilayah,
+                    usiaDisplay: filled[0].usiaDisplay,
+                    kelasBibit: filled[0].kelasBibit,
+                    ritCD: Number(filled[0].ritCD) || 0,
+                    ritFuso: 0,
+                    keterangan: filled[0].keterangan,
+                    dateStr: getIndonesianDateString(new Date()),
+                    pemohonName: user?.name || user?.email || 'User Wilayah',
+                  });
+                  setIsPreviewModalOpen(true);
+                }}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 font-bold transition-all shadow-xs cursor-pointer text-xs"
+              >
+                <Printer className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>Generate Form Fisik (Preview &amp; Cetak)</span>
+              </button>
+
+              <button
+                type="submit"
+                disabled={isOrderViewOnly || !canEditOrderForm || isSubmitting || getFilledSlots().length === 0}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold transition-all shadow-md shadow-emerald-600/20 cursor-pointer text-xs"
+              >
+                {isSubmitting ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>Mengirim Formulir...</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-4 h-4" />
+                    <span>Ajukan Order Sulam</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </form>
       </div>
-      )}
 
-      {/* 2. BAGIAN DAFTAR PENGAJUAN TIKET (Approval terpisah di menu Approval Order) */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+      {/* 2. BAGIAN DAFTAR PENGAJUAN TIKET */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-6 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 gap-3">
           <div>
             <h2 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
@@ -955,12 +907,13 @@ export default function FormOrderSulamView() {
             </p>
           </div>
 
-          {/* Filter Status Quick Pills */}
           <div className="flex items-center gap-1.5 overflow-x-auto text-[11px] font-bold py-1">
             {[
               { id: 'ALL', label: 'Semua' },
               { id: 'DIAJUKAN', label: 'Submitted' },
               { id: 'PROSES_APPROVAL', label: 'Proses Approved' },
+              { id: 'REVISI', label: 'Revisi' },
+              { id: 'DITOLAK', label: 'Ditolak' },
               { id: 'APPROVED', label: 'Approved' },
             ].map((st) => (
               <button
@@ -979,15 +932,14 @@ export default function FormOrderSulamView() {
           </div>
         </div>
 
-        {/* Ticket Items List */}
         <div className="space-y-3">
           {ticketLoading ? (
-            <div className="py-20 text-center text-slate-400 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-200/60 dark:border-slate-800">
+            <div className="py-16 text-center text-slate-400 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-200/60 dark:border-slate-800">
               <RefreshCw className="w-6 h-6 animate-spin mx-auto text-emerald-500 mb-2" />
               <p className="text-xs font-semibold">Memuat riwayat tiket...</p>
             </div>
           ) : tickets.length === 0 ? (
-            <div className="py-16 text-center text-slate-400 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-200/60 dark:border-slate-800">
+            <div className="py-14 text-center text-slate-400 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-200/60 dark:border-slate-800">
               <Info className="w-8 h-8 mx-auto opacity-30 mb-2" />
               <p className="text-xs font-semibold">Belum ada pengajuan tiket order sulam.</p>
             </div>
@@ -998,14 +950,14 @@ export default function FormOrderSulamView() {
                 className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:shadow-xs transition-shadow space-y-3"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs font-mono font-black text-slate-800 dark:text-slate-200">
                       {t.nomorTiket}
                     </span>
                     {getStatusBadge(t.status)}
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-[11px] font-semibold text-slate-400">
                       {new Date(t.createdAt).toLocaleDateString('id-ID', {
                         day: '2-digit',
@@ -1016,28 +968,10 @@ export default function FormOrderSulamView() {
                       })}
                     </span>
 
-                    {/* Tombol Cetak Form Fisik F/NS/PLT/PL.06 dari tiket */}
                     <button
                       type="button"
-                      onClick={() => {
-                        setActiveFormDoc({
-                          lokasi: t.lokasi,
-                          wilayah: t.wilayah || '',
-                          usiaDisplay: t.usia !== null && t.usia !== undefined ? `${t.usia} Bulan` : '',
-                          kelasBibit: t.kelasBibit || 'No. 0+ Panjang',
-                          ritCD: t.ritCD || 0,
-                          ritFuso: t.ritFuso || 0,
-                          keterangan: t.keterangan || '',
-                          dateStr: getIndonesianDateString(new Date(t.createdAt)),
-                          kasbunApprovedByName: t.kasbunApprovedByName || null,
-                          kaDivApprovedByName: t.kaDivApprovedByName || null,
-                          kaBagPlantingApprovedByName: t.kaBagPlantingApprovedByName || null,
-                          managerPmApprovedByName: t.managerPmApprovedByName || null,
-                        });
-                        setIsPreviewModalOpen(true);
-                      }}
+                      onClick={() => openTicketPreview(t)}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-[11px] transition-colors cursor-pointer"
-                      title="Lihat & Cetak Dokumen Form F/NS/PLT/PL.06"
                     >
                       <Printer className="w-3.5 h-3.5 text-emerald-600" />
                       <span>Form Cetak</span>
@@ -1048,7 +982,6 @@ export default function FormOrderSulamView() {
                         type="button"
                         onClick={() => openEditModal(t)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 font-bold text-[11px] transition-colors cursor-pointer"
-                        title="Edit Order Sulam"
                       >
                         <Pencil className="w-3 h-3" />
                         <span>Edit</span>
@@ -1059,7 +992,6 @@ export default function FormOrderSulamView() {
                         type="button"
                         onClick={() => setDeletingTicket(t)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 font-bold text-[11px] transition-colors cursor-pointer"
-                        title="Hapus Order Sulam"
                       >
                         <Trash2 className="w-3 h-3" />
                         <span>Hapus</span>
@@ -1079,7 +1011,7 @@ export default function FormOrderSulamView() {
                   <div>
                     <span className="text-[10px] uppercase font-bold text-slate-400 block">Usia Tanaman</span>
                     <span className="font-bold text-teal-600 dark:text-teal-400">
-                      {t.usia !== null && t.usia !== undefined ? `${t.usia} Bulan` : '-'}
+                      {t.usia !== null && t.usia !== undefined ? String(Math.round(Number(t.usia))) : '-'}
                     </span>
                   </div>
 
@@ -1100,35 +1032,118 @@ export default function FormOrderSulamView() {
 
                 {t.keterangan && (
                   <p className="text-[11px] text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-xl">
-                    <span className="font-bold text-slate-700 dark:text-slate-300">Keterangan:</span> {t.keterangan}
+                    <span className="font-bold text-slate-700 dark:text-slate-300">Alasan Sulam:</span> {t.keterangan}
                   </p>
                 )}
 
-                {/* Ringkasan Progress Approval 4 Level */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[10.5px]">
-                  {[
-                    { label: '1. Kasbun Wil', name: t.kasbunApprovedByName, at: t.kasbunApprovedAt },
-                    { label: '2. Ka Div Wil', name: t.kaDivApprovedByName, at: t.kaDivApprovedAt },
-                    { label: '3. Ka Bag Planting', name: t.kaBagPlantingApprovedByName, at: t.kaBagPlantingApprovedAt },
-                    { label: '4. Manager PM', name: t.managerPmApprovedByName, at: t.managerPmApprovedAt },
-                  ].map((step) => (
+                {t.status === 'REVISI' && t.revisionNote && (
+                  <p className="text-[11px] text-orange-800 dark:text-orange-300 bg-orange-50 dark:bg-orange-950/40 border border-orange-200 dark:border-orange-800/60 p-2.5 rounded-xl font-semibold">
+                    Catatan Revisi ({t.revisionByName || 'Approver'}): {t.revisionNote}
+                  </p>
+                )}
+
+                {t.status === 'DITOLAK' && t.rejectReason && (
+                  <p className="text-[11px] text-rose-800 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 p-2.5 rounded-xl font-semibold">
+                    Ditolak ({t.rejectedByName || 'Approver'}): {t.rejectReason}
+                  </p>
+                )}
+
+                {/* Ringkasan Progress Approval: Diajukan | Disetujui (tengah Ka Wil & Ka Bag) | Mengetahui (Manager FE) */}
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1">
+                  <div className="hidden sm:grid sm:grid-cols-4 gap-2 text-[10px] font-bold text-slate-500 dark:text-slate-400 text-center">
+                    <div className="col-span-1">Diajukan,</div>
+                    <div className="col-span-2">Disetujui,</div>
+                    <div className="col-span-1">Mengetahui,</div>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10.5px]">
+                    {/* Kasbun Wil (Diajukan) */}
+                    <div className="px-2.5 py-1.5 rounded-xl border bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300">
+                      <span className="sm:hidden text-[9px] font-bold uppercase text-emerald-600 block">Diajukan,</span>
+                      <div className="font-bold flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                        <span className="truncate">Kasbun Wil</span>
+                      </div>
+                      <div className="text-[10px] truncate mt-0.5">
+                        {t.kasbunApprovedByName || t.pemohonName || 'Diajukan'}
+                      </div>
+                    </div>
+
+                    {/* Level 1: Ka Wil */}
                     <div
-                      key={step.label}
                       className={`px-2.5 py-1.5 rounded-xl border ${
-                        step.at
+                        t.kaDivApprovedAt
                           ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
                           : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-800 text-slate-500'
                       }`}
                     >
+                      <span className="sm:hidden text-[9px] font-bold uppercase text-slate-400 block">Disetujui,</span>
                       <div className="font-bold flex items-center gap-1">
-                        {step.at ? <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" /> : <Clock className="w-3 h-3 shrink-0" />}
-                        <span className="truncate">{step.label}</span>
+                        {t.kaDivApprovedAt ? (
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                        ) : (
+                          <Clock className="w-3 h-3 shrink-0" />
+                        )}
+                        <span className="truncate">1. Ka Wil</span>
                       </div>
                       <div className="text-[10px] truncate mt-0.5">
-                        {step.at ? step.name || 'Approved' : 'Menunggu'}
+                        {t.kaDivApprovedAt ? t.kaDivApprovedByName || 'Approved' : 'Menunggu'}
                       </div>
                     </div>
-                  ))}
+
+                    {/* Level 2: Ka Bag Planting PG */}
+                    <div
+                      className={`px-2.5 py-1.5 rounded-xl border ${
+                        t.kaBagPlantingApprovedAt
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                          : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-800 text-slate-500'
+                      }`}
+                    >
+                      <span className="sm:hidden text-[9px] font-bold uppercase text-slate-400 block">Disetujui,</span>
+                      <div className="font-bold flex items-center gap-1">
+                        {t.kaBagPlantingApprovedAt ? (
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                        ) : (
+                          <Clock className="w-3 h-3 shrink-0" />
+                        )}
+                        <span className="truncate">2. Ka Bag Planting PG</span>
+                      </div>
+                      <div className="text-[10px] truncate mt-0.5">
+                        {t.kaBagPlantingApprovedAt ? t.kaBagPlantingApprovedByName || 'Approved' : 'Menunggu'}
+                      </div>
+                    </div>
+
+                    {/* Level 3: Manager FE + link Form Cetak */}
+                    <div
+                      className={`px-2.5 py-1.5 rounded-xl border ${
+                        t.managerPmApprovedAt
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                          : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-800 text-slate-500'
+                      }`}
+                    >
+                      <span className="sm:hidden text-[9px] font-bold uppercase text-slate-400 block">Mengetahui,</span>
+                      <div className="font-bold flex items-center gap-1">
+                        {t.managerPmApprovedAt ? (
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                        ) : (
+                          <Clock className="w-3 h-3 shrink-0" />
+                        )}
+                        <span className="truncate">3. Manager FE</span>
+                      </div>
+                      <div className="text-[10px] flex items-center justify-between gap-1 mt-0.5">
+                        <span className="truncate">
+                          {t.managerPmApprovedAt ? t.managerPmApprovedByName || 'Approved' : 'Menunggu'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => openTicketPreview(t)}
+                          className="inline-flex items-center gap-0.5 text-emerald-700 dark:text-emerald-300 underline font-bold shrink-0 cursor-pointer hover:text-emerald-900"
+                          title="Buka Form Cetak untuk Mengetahui"
+                        >
+                          <Printer className="w-2.5 h-2.5" /> Form
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             ))
@@ -1136,229 +1151,14 @@ export default function FormOrderSulamView() {
         </div>
       </div>
 
-      {/* 3. MODAL PREVIEW & CETAK DOKUMEN FISIK FORM ORDER BIBIT UNTUK SULAM (F/NS/PLT/PL.06) */}
-      {isPreviewModalOpen && activeFormDoc && (
-        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full my-auto overflow-hidden border border-slate-200">
-            {/* Modal Top Actions (No Print) */}
-            <div className="no-print flex items-center justify-between px-6 py-4 bg-slate-100 border-b border-slate-200">
-              <div className="flex items-center gap-2">
-                <Printer className="w-5 h-5 text-emerald-600" />
-                <h3 className="text-sm font-bold text-slate-800">
-                  Pratinjau Dokumen Cetak Form Order Bibit Sulam (F/NS/PLT/PL.06)
-                </h3>
-              </div>
+      {/* 3. SHARED PRINT MODAL F/NS/PLT/PL.06 */}
+      <SulamPrintFormModal
+        isOpen={isPreviewModalOpen}
+        onClose={() => setIsPreviewModalOpen(false)}
+        doc={activeFormDoc}
+      />
 
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs shadow-xs transition-colors cursor-pointer"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span>Cetak / Simpan PDF</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsPreviewModalOpen(false)}
-                  className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
-                  title="Tutup Pratinjau"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Document Sheet (Printable Target) */}
-            <div className="p-6 sm:p-10 bg-white text-black overflow-x-auto">
-              <div id="printable-form-order" className="min-w-[760px] mx-auto bg-white text-black font-sans leading-tight">
-                {/* Header Bagian Atas: Logo & Perusahaan (Kiri), Judul (Tengah), No. Dokumen (Kanan) */}
-                <div className="border-2 border-black grid grid-cols-12 items-center">
-                  {/* Kiri: Logo GGP & Perusahaan */}
-                  <div className="col-span-4 p-2.5 flex items-center gap-2.5 border-r-2 border-black h-full">
-                    <img
-                      src="/assets/Logo GGP.png"
-                      alt="Logo Great Giant Pineapple"
-                      className="w-12 h-12 object-contain shrink-0"
-                    />
-                    <div>
-                      <div className="text-[12px] font-black uppercase tracking-tight leading-tight">
-                        PT. GREAT GIANT PINEAPPLE
-                      </div>
-                      <div className="text-[10px] font-semibold text-slate-800 leading-tight">
-                        Plantation Group Dept
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Tengah: Judul Dokumen */}
-                  <div className="col-span-5 p-2.5 text-center border-r-2 border-black h-full flex items-center justify-center">
-                    <h2 className="text-[13px] sm:text-[14px] font-black tracking-wider uppercase text-black">
-                      FORM ORDER BIBIT UNTUK SULAM
-                    </h2>
-                  </div>
-
-                  {/* Kanan: Kotak Dokumen Info */}
-                  <div className="col-span-3 text-[9.5px] h-full flex flex-col justify-center divide-y divide-black">
-                    <div className="flex px-2 py-0.5">
-                      <span className="w-20 font-bold">No. Dokumen</span>
-                      <span className="font-mono font-bold">: F/NS/PLT/PL.06</span>
-                    </div>
-                    <div className="flex px-2 py-0.5">
-                      <span className="w-20 font-bold">Rev</span>
-                      <span className="font-mono">: 0</span>
-                    </div>
-                    <div className="flex px-2 py-0.5">
-                      <span className="w-20 font-bold">Page</span>
-                      <span className="font-mono">: 1 of 1</span>
-                    </div>
-                    <div className="flex px-2 py-0.5">
-                      <span className="w-20 font-bold">Date Issue</span>
-                      <span className="font-mono">: </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Tabel 9 Kolom dengan 10 Baris Sesuai Form Fisik */}
-                <table className="w-full border-collapse border-2 border-black border-t-0 text-[11px] text-black">
-                  <thead>
-                    <tr className="bg-slate-100 text-center font-bold border-b-2 border-black">
-                      <th className="border border-black px-1.5 py-2 w-9">No</th>
-                      <th className="border border-black px-2 py-2 w-14">Wilayah</th>
-                      <th className="border border-black px-2 py-2 w-16">Lokasi</th>
-                      <th className="border border-black px-2 py-2 w-16">Plot</th>
-                      <th className="border border-black px-2 py-2 w-20">Luas Sulam</th>
-                      <th className="border border-black px-2 py-2 w-32">Kelas Bibit</th>
-                      <th className="border border-black px-2 py-2 w-36">Kebutuhan Bibit (rit)</th>
-                      <th className="border border-black px-2 py-2 w-28">Umur Tanaman</th>
-                      <th className="border border-black px-3 py-2">Keterangan</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {Array.from({ length: 10 }).map((_, idx) => {
-                      const rowNo = idx + 1;
-                      const isFilled = idx === 0;
-
-                      return (
-                        <tr key={`form-row-${rowNo}`} className="h-8 border-b border-black">
-                          {/* 1. No */}
-                          <td className="border border-black text-center font-bold px-1">{rowNo}</td>
-
-                          {/* 2. Wilayah */}
-                          <td className="border border-black text-center font-semibold px-1">
-                            {isFilled ? activeFormDoc.wilayah || '' : ''}
-                          </td>
-
-                          {/* 3. Lokasi */}
-                          <td className="border border-black text-center font-black px-1">
-                            {isFilled ? activeFormDoc.lokasi || '' : ''}
-                          </td>
-
-                          {/* 4. Plot (Dikosongkan sesuai permintaan) */}
-                          <td className="border border-black text-center px-1"></td>
-
-                          {/* 5. Luas Sulam (Dikosongkan sesuai permintaan) */}
-                          <td className="border border-black text-center px-1"></td>
-
-                          {/* 6. Kelas Bibit */}
-                          <td className="border border-black text-center font-medium px-1">
-                            {isFilled ? activeFormDoc.kelasBibit || '' : ''}
-                          </td>
-
-                          {/* 7. Kebutuhan Bibit (rit) */}
-                          <td className="border border-black text-center font-bold px-1">
-                            {isFilled
-                              ? formatKebutuhanRit(activeFormDoc.ritCD, activeFormDoc.ritFuso)
-                              : ''}
-                          </td>
-
-                          {/* 8. Umur Tanaman (dari Usia Umur Forcing) */}
-                          <td className="border border-black text-center px-1">
-                            {isFilled ? activeFormDoc.usiaDisplay || '' : ''}
-                          </td>
-
-                          {/* 9. Keterangan */}
-                          <td className="border border-black text-center px-2 text-[10.5px]">
-                            {isFilled ? activeFormDoc.keterangan || '' : ''}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-
-                {/* Tanggal & Tempat Pembuatan */}
-                <div className="mt-5 text-right text-[11px] font-medium pr-4">
-                  <span>Terbanggi Besar, {activeFormDoc.dateStr}</span>
-                </div>
-
-                {/* 4 Kolom Tanda Tangan */}
-                <div className="grid grid-cols-4 gap-6 mt-6 text-center text-[11px]">
-                  {/* Kolom 1: Kasbun Wil */}
-                  <div className="flex flex-col items-center">
-                    <span className="font-medium text-slate-800">Diajukan,</span>
-                    <div className="h-16 w-full flex flex-col items-center justify-center">
-                      {activeFormDoc.kasbunApprovedByName && (
-                        <span className="text-[10px] font-bold text-emerald-700 border border-emerald-600 px-2 py-0.5 rounded">
-                          {activeFormDoc.kasbunApprovedByName}
-                        </span>
-                      )}
-                    </div>
-                    <div className="border-b border-black w-32 sm:w-36 mb-1"></div>
-                    <span className="font-bold text-slate-900">Kasbun Wil</span>
-                  </div>
-
-                  {/* Kolom 2: Ka Div Wil */}
-                  <div className="flex flex-col items-center">
-                    <span className="font-medium text-slate-800">Disetujui,</span>
-                    <div className="h-16 w-full flex flex-col items-center justify-center">
-                      {activeFormDoc.kaDivApprovedByName && (
-                        <span className="text-[10px] font-bold text-emerald-700 border border-emerald-600 px-2 py-0.5 rounded">
-                          {activeFormDoc.kaDivApprovedByName}
-                        </span>
-                      )}
-                    </div>
-                    <div className="border-b border-black w-32 sm:w-36 mb-1"></div>
-                    <span className="font-bold text-slate-900">Ka Div Wil</span>
-                  </div>
-
-                  {/* Kolom 3: Ka Bag Planting PG */}
-                  <div className="flex flex-col items-center">
-                    <span className="font-medium text-slate-800">Disetujui,</span>
-                    <div className="h-16 w-full flex flex-col items-center justify-center">
-                      {activeFormDoc.kaBagPlantingApprovedByName && (
-                        <span className="text-[10px] font-bold text-emerald-700 border border-emerald-600 px-2 py-0.5 rounded">
-                          {activeFormDoc.kaBagPlantingApprovedByName}
-                        </span>
-                      )}
-                    </div>
-                    <div className="border-b border-black w-32 sm:w-36 mb-1"></div>
-                    <span className="font-bold text-slate-900">Ka Bag Planting PG</span>
-                  </div>
-
-                  {/* Kolom 4: Manager PM */}
-                  <div className="flex flex-col items-center">
-                    <span className="font-medium text-slate-800">Diketahui,</span>
-                    <div className="h-16 w-full flex flex-col items-center justify-center">
-                      {activeFormDoc.managerPmApprovedByName && (
-                        <span className="text-[10px] font-bold text-emerald-700 border border-emerald-600 px-2 py-0.5 rounded">
-                          {activeFormDoc.managerPmApprovedByName}
-                        </span>
-                      )}
-                    </div>
-                    <div className="border-b border-black w-32 sm:w-36 mb-1"></div>
-                    <span className="font-bold text-slate-900">Manager PM</span>
-                  </div>
-                </div>
-
-                {/* CATATAN KAKI (FOOTNOTE) TELAH DIHAPUS / DITIADAKAN SESUAI PERMINTAAN USER */}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 4. MODAL EDIT ORDER SULAM */}
+      {/* 4. MODAL EDIT ORDER SULAM (Tanpa Rit Fuso, Alasan Sulam) */}
       {editingTicket && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in"
@@ -1369,12 +1169,10 @@ export default function FormOrderSulamView() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-              <div>
-                <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
-                  <Pencil className="w-4 h-4 text-amber-600" />
-                  <span>Edit Form Order Sulam ({editingTicket.nomorTiket})</span>
-                </h3>
-              </div>
+              <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <Pencil className="w-4 h-4 text-amber-600" />
+                <span>Edit Form Order Sulam ({editingTicket.nomorTiket})</span>
+              </h3>
               <button
                 type="button"
                 disabled={isEditSaving}
@@ -1386,7 +1184,7 @@ export default function FormOrderSulamView() {
             </div>
 
             <form onSubmit={handleSaveEdit} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Lokasi *</label>
                   <SulamSelectDropdown
@@ -1412,9 +1210,6 @@ export default function FormOrderSulamView() {
                     className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 font-semibold text-slate-600 dark:text-slate-300 cursor-not-allowed"
                   />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Usia</label>
                   <input
@@ -1424,20 +1219,20 @@ export default function FormOrderSulamView() {
                     className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 font-semibold text-slate-600 dark:text-slate-300 cursor-not-allowed"
                   />
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Kelas Bibit *</label>
                   <SulamSelectDropdown
                     value={editForm.kelasBibit}
                     options={Array.from(
-                      new Set([...KELAS_BIBIT_OPTIONS, ...(editForm.kelasBibit ? [editForm.kelasBibit] : [])])
+                      new Set([...SPEK_BIBIT_STANDARD_OPTIONS, ...(editForm.kelasBibit ? [editForm.kelasBibit] : [])])
                     )}
                     onChange={(val) => setEditForm((prev) => ({ ...prev, kelasBibit: val }))}
                     placeholder="Pilih Kelas Bibit"
                   />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Rit CD</label>
                   <input
@@ -1454,32 +1249,16 @@ export default function FormOrderSulamView() {
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Rit Fuso</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={editForm.ritFuso}
-                    onChange={(e) =>
-                      setEditForm((prev) => ({
-                        ...prev,
-                        ritFuso: e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0),
-                      }))
-                    }
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-900 dark:text-slate-100 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Alasan Sulam</label>
+                  <SulamSelectDropdown
+                    value={editForm.keterangan}
+                    options={Array.from(
+                      new Set([...ALASAN_SULAM_OPTIONS, ...(editForm.keterangan ? [editForm.keterangan] : [])])
+                    )}
+                    onChange={(val) => setEditForm((prev) => ({ ...prev, keterangan: val }))}
+                    placeholder="Pilih Alasan Sulam"
                   />
                 </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Keterangan</label>
-                <SulamSelectDropdown
-                  value={editForm.keterangan}
-                  options={Array.from(
-                    new Set([...KETERANGAN_SULAM_OPTIONS, ...(editForm.keterangan ? [editForm.keterangan] : [])])
-                  )}
-                  onChange={(val) => setEditForm((prev) => ({ ...prev, keterangan: val }))}
-                  placeholder="Pilih Keterangan"
-                />
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
