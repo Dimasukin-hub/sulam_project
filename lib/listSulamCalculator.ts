@@ -693,7 +693,11 @@ export function filterAndSortListSulamRows(
 
   const sortBy = params.sortBy?.trim() || '';
   const sortOrder: 'asc' | 'desc' = params.sortOrder === 'desc' ? 'desc' : 'asc';
-  if (sortBy) {
+  if (sortBy === 'no') {
+    if (sortOrder === 'desc') {
+      result = [...result].reverse();
+    }
+  } else if (sortBy) {
     result = [...result].sort((a, b) => {
       let cmp = 0;
       switch (sortBy) {

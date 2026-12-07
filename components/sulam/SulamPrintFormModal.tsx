@@ -48,11 +48,15 @@ function formatKebutuhanRit(cd?: number | string, fuso?: number | string) {
 function renderStamp(label: string, name?: string | null) {
   if (!name) return null;
   return (
-    <div className="flex flex-col items-center justify-center gap-0.5">
-      <span className="inline-block text-[9.5px] font-black uppercase tracking-widest text-emerald-700 border-2 border-emerald-700 px-2 py-0.5 rounded-md -rotate-3 bg-emerald-50/70">
-        {label}
-      </span>
-      <span className="text-[9.5px] font-bold text-slate-800 max-w-[130px] truncate">{name}</span>
+    <div className="flex flex-col items-center justify-center gap-1">
+      <div className="w-[68px] h-[68px] rounded-full border-[2.5px] border-emerald-700 bg-emerald-50/75 flex items-center justify-center p-1 -rotate-12 shadow-2xs">
+        <div className="w-full h-full rounded-full border border-dashed border-emerald-600/80 flex items-center justify-center">
+          <span className="text-[10.5px] font-black uppercase tracking-widest text-emerald-700 select-none">
+            {label}
+          </span>
+        </div>
+      </div>
+      <span className="text-[9.5px] font-bold text-slate-800 max-w-[140px] truncate">{name}</span>
     </div>
   );
 }
@@ -244,7 +248,7 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
             {/* 4 Kolom Tanda Tangan + Stempel Approve */}
             <div className="grid grid-cols-4 gap-6 mt-1 text-center text-[11px]">
               <div className="flex flex-col items-center">
-                <div className="h-16 w-full flex flex-col items-center justify-center">
+                <div className="h-24 w-full flex flex-col items-center justify-center">
                   {doc.kasbunApprovedByName ? (
                     renderStamp('Approve', doc.kasbunApprovedByName)
                   ) : doc.pemohonName ? (
@@ -258,7 +262,7 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
               </div>
 
               <div className="flex flex-col items-center">
-                <div className="h-16 w-full flex flex-col items-center justify-center">
+                <div className="h-24 w-full flex flex-col items-center justify-center">
                   {renderStamp('Approve', doc.kaDivApprovedByName)}
                 </div>
                 <div className="border-b border-black w-32 sm:w-36 mb-1"></div>
@@ -266,7 +270,7 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
               </div>
 
               <div className="flex flex-col items-center">
-                <div className="h-16 w-full flex flex-col items-center justify-center">
+                <div className="h-24 w-full flex flex-col items-center justify-center">
                   {renderStamp('Approve', doc.kaBagPlantingApprovedByName)}
                 </div>
                 <div className="border-b border-black w-32 sm:w-36 mb-1"></div>
@@ -274,7 +278,7 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
               </div>
 
               <div className="flex flex-col items-center">
-                <div className="h-16 w-full flex flex-col items-center justify-center">
+                <div className="h-24 w-full flex flex-col items-center justify-center">
                   {renderStamp('Approve', doc.managerPmApprovedByName)}
                 </div>
                 <div className="border-b border-black w-32 sm:w-36 mb-1"></div>

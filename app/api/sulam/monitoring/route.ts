@@ -213,19 +213,13 @@ export async function GET(request: NextRequest) {
       },
     ];
 
-    // 7. Grafik Donat Sebaran Kebutuhan Bibit / Kelas (Proporsi Ritase Order Per Kelas dari ListSulam)
+    // 7. Grafik Donat Sebaran Kebutuhan Bibit / Kelas (Proporsi Sisa Kebutuhan / Deviasi Per Kelas dari ListSulam)
     const bibitMap = new Map<string, number>();
     for (const r of filteredSummaryRows) {
-      if ((r.permintaanRit || 0) > 0) {
+      const sisa = Number(r.dropDev || 0);
+      if (sisa > 0) {
         const key = formatSulamClassLabel(r.jenisBibit, r.spekBibit, r.kelasBibit);
-        bibitMap.set(key, (bibitMap.get(key) || 0) + r.permintaanRit);
-      }
-    }
-    // Jika tidak ada data order rit, gunakan count per kelas bibit
-    if (bibitMap.size === 0) {
-      for (const r of filteredSummaryRows) {
-        const key = formatSulamClassLabel(r.jenisBibit, r.spekBibit, r.kelasBibit);
-        bibitMap.set(key, (bibitMap.get(key) || 0) + 1);
+        bibitMap.set(key, (bibitMap.get(key) || 0) + sisa);
       }
     }
 
@@ -237,7 +231,7 @@ export async function GET(request: NextRequest) {
     const sebaranBibitChart = Array.from(bibitMap.entries())
       .map(([name, value], idx) => ({
         name,
-        value: parseFloat(value.toFixed(1)),
+        value: parseFloat(value.toFixed(2)),
         pct: sebaranTotal > 0 ? parseFloat(((value / sebaranTotal) * 100).toFixed(1)) : 0,
         color: DONUT_COLORS[idx % DONUT_COLORS.length],
       }))
