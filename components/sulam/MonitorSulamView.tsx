@@ -1301,7 +1301,7 @@ export default function MonitorSulamView() {
                 <th
                   rowSpan={2}
                   onClick={() => handleSort('lokasi')}
-                  className="sticky left-[92px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[68px] min-w-[68px] max-w-[68px] cursor-pointer select-none"
+                  className="sticky left-[92px] z-40 py-2 px-1 text-center border-r-2 lg:border-r border-b border-slate-300 lg:border-slate-200 dark:border-slate-600 lg:dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[68px] min-w-[68px] max-w-[68px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.18)] lg:shadow-none cursor-pointer select-none"
                 >
                   <div className="inline-flex items-center justify-center gap-0.5">
                     <span>Lokasi</span>
@@ -1311,7 +1311,7 @@ export default function MonitorSulamView() {
                 <th
                   rowSpan={2}
                   onClick={() => handleSort('stsSaatIni')}
-                  className="sticky left-[160px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[86px] min-w-[86px] max-w-[86px] cursor-pointer select-none"
+                  className="sticky top-0 left-auto lg:left-[160px] z-30 lg:z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[86px] min-w-[86px] max-w-[86px] cursor-pointer select-none"
                 >
                   <div className="inline-flex items-center justify-center gap-0.5">
                     <span>Sts Saat Ini</span>
@@ -1321,7 +1321,7 @@ export default function MonitorSulamView() {
                 <th
                   rowSpan={2}
                   onClick={() => handleSort('jenisBibit')}
-                  className="sticky left-[246px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[62px] min-w-[62px] max-w-[62px] cursor-pointer select-none"
+                  className="sticky top-0 left-auto lg:left-[246px] z-30 lg:z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[62px] min-w-[62px] max-w-[62px] cursor-pointer select-none"
                 >
                   <div className="inline-flex items-center justify-center gap-0.5">
                     <span>Jenis Bibit</span>
@@ -1331,7 +1331,7 @@ export default function MonitorSulamView() {
                 <th
                   rowSpan={2}
                   onClick={() => handleSort('kelasBibit')}
-                  className="sticky left-[308px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[62px] min-w-[62px] max-w-[62px] cursor-pointer select-none"
+                  className="sticky top-0 left-auto lg:left-[308px] z-30 lg:z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[62px] min-w-[62px] max-w-[62px] cursor-pointer select-none"
                 >
                   <div className="inline-flex items-center justify-center gap-0.5">
                     <span>Kelas Bibit</span>
@@ -1341,7 +1341,7 @@ export default function MonitorSulamView() {
                 <th
                   rowSpan={2}
                   onClick={() => handleSort('tglRawat')}
-                  className="sticky left-[370px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[88px] min-w-[88px] max-w-[88px] cursor-pointer select-none"
+                  className="sticky top-0 left-auto lg:left-[370px] z-30 lg:z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[88px] min-w-[88px] max-w-[88px] cursor-pointer select-none"
                 >
                   <div className="inline-flex items-center justify-center gap-0.5">
                     <span>Tgl Rawat</span>
@@ -1351,7 +1351,7 @@ export default function MonitorSulamView() {
                 <th
                   rowSpan={2}
                   onClick={() => handleSort('tglFMax')}
-                  className="sticky left-[458px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[88px] min-w-[88px] max-w-[88px] cursor-pointer select-none"
+                  className="sticky top-0 left-auto lg:left-[458px] z-30 lg:z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[88px] min-w-[88px] max-w-[88px] cursor-pointer select-none"
                 >
                   <div className="inline-flex items-center justify-center gap-0.5">
                     <span>Tgl F Max</span>
@@ -1361,7 +1361,7 @@ export default function MonitorSulamView() {
                 <th
                   rowSpan={2}
                   onClick={() => handleSort('tglOrder')}
-                  className="sticky left-[546px] z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[88px] min-w-[88px] max-w-[88px] cursor-pointer select-none"
+                  className="sticky top-0 left-auto lg:left-[546px] z-30 lg:z-40 py-2 px-1 text-center border-r border-b border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 w-[88px] min-w-[88px] max-w-[88px] cursor-pointer select-none"
                 >
                   <div className="inline-flex items-center justify-center gap-0.5">
                     <span>Tgl Order</span>
@@ -1371,7 +1371,7 @@ export default function MonitorSulamView() {
                 <th
                   rowSpan={2}
                   onClick={() => handleSort('umurForcing')}
-                  className="sticky left-[634px] z-40 py-2 px-1 text-center border-r-2 border-b border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 w-[76px] min-w-[76px] max-w-[76px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.18)] cursor-pointer select-none"
+                  className="sticky top-0 left-auto lg:left-[634px] z-30 lg:z-40 py-2 px-1 text-center border-r lg:border-r-2 border-b border-slate-200 lg:border-slate-300 dark:border-slate-700 lg:dark:border-slate-600 bg-slate-100 dark:bg-slate-800 w-[76px] min-w-[76px] max-w-[76px] lg:shadow-[4px_0_8px_-4px_rgba(15,23,42,0.18)] cursor-pointer select-none"
                 >
                   <div className="inline-flex items-center justify-center gap-0.5">
                     <span>Umur Forcing</span>
@@ -1558,43 +1558,43 @@ export default function MonitorSulamView() {
                     </td>
 
                     {/* 2. Lokasi */}
-                    <td className="sticky left-[92px] z-20 py-2 px-1 text-center font-black text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[68px] min-w-[68px] max-w-[68px]">
+                    <td className="sticky left-[92px] z-20 py-2 px-1 text-center font-black text-slate-900 dark:text-white border-r-2 lg:border-r border-slate-300 lg:border-slate-200 dark:border-slate-600 lg:dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[68px] min-w-[68px] max-w-[68px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.18)] lg:shadow-none">
                       {row.lokasi}
                     </td>
 
                     {/* 3. Sts Saat Ini */}
-                    <td className="sticky left-[160px] z-20 py-2 px-1 text-center font-semibold text-emerald-700 dark:text-emerald-300 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[86px] min-w-[86px] max-w-[86px] truncate">
+                    <td className="relative lg:sticky lg:left-[160px] z-10 lg:z-20 py-2 px-1 text-center font-semibold text-emerald-700 dark:text-emerald-300 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[86px] min-w-[86px] max-w-[86px] truncate">
                       {row.stsSaatIni}
                     </td>
 
                     {/* 4. Jenis Bibit */}
-                    <td className="sticky left-[246px] z-20 py-2 px-1 text-center text-slate-700 dark:text-slate-300 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[62px] min-w-[62px] max-w-[62px]">
+                    <td className="relative lg:sticky lg:left-[246px] z-10 lg:z-20 py-2 px-1 text-center text-slate-700 dark:text-slate-300 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[62px] min-w-[62px] max-w-[62px]">
                       {row.jenisBibit}
                     </td>
 
                     {/* 5. Kelas Bibit */}
-                    <td className="sticky left-[308px] z-20 py-2 px-1 text-center text-slate-700 dark:text-slate-300 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[62px] min-w-[62px] max-w-[62px]">
+                    <td className="relative lg:sticky lg:left-[308px] z-10 lg:z-20 py-2 px-1 text-center text-slate-700 dark:text-slate-300 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[62px] min-w-[62px] max-w-[62px]">
                       {row.kelasBibit}
                     </td>
 
                     {/* 6. Tanggal Rawat */}
-                    <td className="sticky left-[370px] z-20 py-2 px-1 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[88px] min-w-[88px] max-w-[88px]">
+                    <td className="relative lg:sticky lg:left-[370px] z-10 lg:z-20 py-2 px-1 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[88px] min-w-[88px] max-w-[88px]">
                       {formatUiDateDDMMYYYY(row.tglRawat)}
                     </td>
 
                     {/* 7. Tanggal F Max */}
-                    <td className="sticky left-[458px] z-20 py-2 px-1 text-center text-slate-700 dark:text-slate-300 font-semibold border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[88px] min-w-[88px] max-w-[88px]">
+                    <td className="relative lg:sticky lg:left-[458px] z-10 lg:z-20 py-2 px-1 text-center text-slate-700 dark:text-slate-300 font-semibold border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[88px] min-w-[88px] max-w-[88px]">
                       {formatUiDateDDMMYYYY(row.tglFMax)}
                     </td>
 
                     {/* 8. Tanggal Order */}
-                    <td className="sticky left-[546px] z-20 py-2 px-1 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[88px] min-w-[88px] max-w-[88px]">
+                    <td className="relative lg:sticky lg:left-[546px] z-10 lg:z-20 py-2 px-1 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[88px] min-w-[88px] max-w-[88px]">
                       {formatUiDateDDMMYYYY(row.tglOrder)}
                     </td>
 
                     {/* 9. Umur Forcing */}
                     <td
-                      className="sticky left-[634px] z-20 py-2 px-1 text-center font-bold text-teal-700 dark:text-teal-400 border-r-2 border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[76px] min-w-[76px] max-w-[76px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.18)]"
+                      className="relative lg:sticky lg:left-[634px] z-10 lg:z-20 py-2 px-1 text-center font-bold text-teal-700 dark:text-teal-400 border-r lg:border-r-2 border-slate-200 lg:border-slate-300 dark:border-slate-800 lg:dark:border-slate-600 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[76px] min-w-[76px] max-w-[76px] lg:shadow-[4px_0_8px_-4px_rgba(15,23,42,0.18)]"
                       title={row.umurForcingNum !== null && row.umurForcingNum !== undefined ? `${Number(row.umurForcingNum).toFixed(4)} bulan` : undefined}
                     >
                       {row.umurForcing !== '' && row.umurForcing !== '-' ? `${row.umurForcing} bln` : ''}
