@@ -27,7 +27,10 @@ import { useAuth } from '@/components/AuthProvider';
 import DeleteConfirmationModal from '@/components/DeleteConfirmationModal';
 import SulamSelectDropdown from '@/components/sulam/SulamSelectDropdown';
 import SulamPrintFormModal, { GeneratedFormDoc } from '@/components/sulam/SulamPrintFormModal';
+import SulamTicketItemsDisplay, { buildSulamPrintDocFromTicket } from '@/components/sulam/SulamTicketItemsDisplay';
+import SulamEditTicketModal from '@/components/sulam/SulamEditTicketModal';
 import { ALASAN_SULAM_OPTIONS, SPEK_BIBIT_STANDARD_OPTIONS } from '@/lib/sulamClassOptions';
+import { MAX_SULAM_TICKET_ITEMS, parseSulamTicketItems } from '@/lib/sulamTicketItems';
 
 interface LokasiLookupOption {
   lokasi: string;
@@ -117,16 +120,6 @@ export default function FormOrderSulamView() {
 
   // Edit & Delete ticket modal states
   const [editingTicket, setEditingTicket] = useState<any | null>(null);
-  const [editForm, setEditForm] = useState({
-    lokasi: '',
-    wilayah: '',
-    usiaVal: null as number | null,
-    usiaDisplay: '',
-    kelasBibit: SPEK_BIBIT_STANDARD_OPTIONS[0],
-    ritCD: 0 as number | '',
-    keterangan: ALASAN_SULAM_OPTIONS[0],
-  });
-  const [isEditSaving, setIsEditSaving] = useState(false);
   const [deletingTicket, setDeletingTicket] = useState<any | null>(null);
   const [isDeletingTicket, setIsDeletingTicket] = useState(false);
 
@@ -345,99 +338,12 @@ export default function FormOrderSulamView() {
   };
 
   const openTicketPreview = (t: any) => {
-    setActiveFormDoc({
-      lokasi: t.lokasi,
-      wilayah: t.wilayah || '',
-      usiaDisplay: t.usia !== null && t.usia !== undefined ? String(Math.round(Number(t.usia))) : '',
-      kelasBibit: t.kelasBibit || SPEK_BIBIT_STANDARD_OPTIONS[0],
-      ritCD: t.ritCD || 0,
-      ritFuso: t.ritFuso || 0,
-      keterangan: t.keterangan || '',
-      dateStr: getIndonesianDateString(new Date(t.createdAt)),
-      pemohonName: t.pemohonName || null,
-      kasbunApprovedByName: t.kasbunApprovedByName || null,
-      kaDivApprovedByName: t.kaDivApprovedByName || null,
-      kaBagPlantingApprovedByName: t.kaBagPlantingApprovedByName || null,
-      managerPmApprovedByName: t.managerPmApprovedByName || null,
-    });
+    setActiveFormDoc(buildSulamPrintDocFromTicket(t, getIndonesianDateString(new Date(t.createdAt))));
     setIsPreviewModalOpen(true);
   };
 
   const openEditModal = (t: any) => {
     setEditingTicket(t);
-    setEditForm({
-      lokasi: t.lokasi || '',
-      wilayah: t.wilayah || '',
-      usiaVal: t.usia !== null && t.usia !== undefined ? Math.round(Number(t.usia)) : null,
-      usiaDisplay: t.usia !== null && t.usia !== undefined ? String(Math.round(Number(t.usia))) : '',
-      kelasBibit: t.kelasBibit || SPEK_BIBIT_STANDARD_OPTIONS[0],
-      ritCD: t.ritCD ?? 0,
-      keterangan: t.keterangan || ALASAN_SULAM_OPTIONS[0],
-    });
-  };
-
-  const handleEditLokasiChange = async (lok: string) => {
-    const clean = lok.trim().toUpperCase();
-    setEditForm((prev) => ({ ...prev, lokasi: clean }));
-    if (!clean) return;
-    try {
-      const res = await fetch(`/api/sulam/lookup-lokasi?lokasi=${encodeURIComponent(clean)}`);
-      const json = await res.json();
-      if (json.success && json.data) {
-        const d = json.data;
-        const usiaClean =
-          d.usia !== null && d.usia !== undefined ? String(Math.round(Number(d.usia))) : prevOrEmpty(editForm.usiaDisplay);
-        setEditForm((prev) => ({
-          ...prev,
-          wilayah: d.wilayah || prev.wilayah,
-          usiaVal: d.usia !== undefined && d.usia !== null ? Math.round(Number(d.usia)) : prev.usiaVal,
-          usiaDisplay: usiaClean,
-        }));
-      }
-    } catch {
-      // ignore lookup error
-    }
-  };
-
-  function prevOrEmpty(v: string) {
-    return v || '';
-  }
-
-  const handleSaveEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingTicket || !editForm.lokasi.trim()) return;
-    try {
-      setIsEditSaving(true);
-      const res = await fetch('/api/sulam/form-order', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: editingTicket.id,
-          lokasi: editForm.lokasi,
-          wilayah: editForm.wilayah,
-          usia: editForm.usiaVal,
-          kelasBibit: editForm.kelasBibit,
-          ritCD: Number(editForm.ritCD) || 0,
-          keterangan: editForm.keterangan,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        alert(json.message || 'Gagal memperbarui tiket order sulam.');
-        return;
-      }
-      setFormMessage({ type: 'success', text: json.message || 'Tiket order sulam berhasil diperbarui.' });
-      setEditingTicket(null);
-      fetchTickets();
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('sulam_updated'));
-        window.dispatchEvent(new CustomEvent('master_data_updated'));
-      }
-    } catch {
-      alert('Terjadi kesalahan koneksi saat menyimpan perubahan tiket.');
-    } finally {
-      setIsEditSaving(false);
-    }
   };
 
   const handleConfirmDelete = async () => {
@@ -781,7 +687,7 @@ export default function FormOrderSulamView() {
                         (l) => l.lokasi.trim().toUpperCase() === slot.lokasi.trim().toUpperCase() && Boolean(l.wilayah)
                       )}
                       onChange={(e) => updateSlot(slot.id, { wilayah: e.target.value.toUpperCase() })}
-                      placeholder="Contoh: AW01"
+                      placeholder=""
                       className={`w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold text-xs ${
                         lokasiList.some(
                           (l) => l.lokasi.trim().toUpperCase() === slot.lokasi.trim().toUpperCase() && Boolean(l.wilayah)
@@ -847,7 +753,7 @@ export default function FormOrderSulamView() {
                       value={slot.keterangan}
                       options={ALASAN_SULAM_OPTIONS}
                       onChange={(val) => updateSlot(slot.id, { keterangan: val })}
-                      placeholder="Pilih Alasan Sulam"
+                      placeholder=""
                       triggerClassName="py-2 bg-white dark:bg-slate-800 border"
                     />
                   </div>
@@ -860,11 +766,16 @@ export default function FormOrderSulamView() {
           <div className="pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <button
               type="button"
-              onClick={() => setSlots((prev) => [...prev, createEmptyOrderSlot()])}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl border border-dashed border-emerald-400 dark:border-emerald-700 bg-emerald-50/60 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 font-bold transition-colors cursor-pointer text-xs"
+              disabled={slots.length >= MAX_SULAM_TICKET_ITEMS}
+              onClick={() =>
+                setSlots((prev) =>
+                  prev.length >= MAX_SULAM_TICKET_ITEMS ? prev : [...prev, createEmptyOrderSlot()]
+                )
+              }
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl border border-dashed border-emerald-400 dark:border-emerald-700 bg-emerald-50/60 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 disabled:opacity-45 disabled:cursor-not-allowed text-emerald-700 dark:text-emerald-300 font-bold transition-colors cursor-pointer text-xs"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Tambah Lokasi</span>
+              <span>Tambah Lokasi ({slots.length}/{MAX_SULAM_TICKET_ITEMS})</span>
             </button>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
@@ -979,7 +890,9 @@ export default function FormOrderSulamView() {
               <p className="text-xs font-semibold">Belum ada pengajuan tiket order sulam.</p>
             </div>
           ) : (
-            tickets.map((t) => (
+            tickets.map((t) => {
+              const ticketItems = parseSulamTicketItems(t);
+              return (
               <div
                 key={t.id}
                 className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:shadow-xs transition-shadow space-y-3"
@@ -990,6 +903,11 @@ export default function FormOrderSulamView() {
                       {t.nomorTiket}
                     </span>
                     {getStatusBadge(t.status)}
+                    {ticketItems.length > 1 && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                        {ticketItems.length} Lokasi Order
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2 flex-wrap">
@@ -1035,41 +953,7 @@ export default function FormOrderSulamView() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                  <div>
-                    <span className="text-[10px] uppercase font-bold text-slate-400 block">Petak &amp; Wilayah</span>
-                    <span className="font-black text-slate-900 dark:text-white">
-                      {t.lokasi} <span className="font-semibold text-slate-500">({t.wilayah || '-'})</span>
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className="text-[10px] uppercase font-bold text-slate-400 block">Usia Tanaman</span>
-                    <span className="font-bold text-teal-600 dark:text-teal-400">
-                      {t.usia !== null && t.usia !== undefined ? String(Math.round(Number(t.usia))) : '-'}
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className="text-[10px] uppercase font-bold text-slate-400 block">Kelas Bibit</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 truncate block">
-                      {t.kelasBibit}
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className="text-[10px] uppercase font-bold text-slate-400 block">Kebutuhan Bibit</span>
-                    <span className="font-bold text-slate-700 dark:text-slate-300">
-                      {formatKebutuhanRit(t.ritCD, t.ritFuso)}
-                    </span>
-                  </div>
-                </div>
-
-                {t.keterangan && (
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-xl">
-                    <span className="font-bold text-slate-700 dark:text-slate-300">Alasan Sulam:</span> {t.keterangan}
-                  </p>
-                )}
+                <SulamTicketItemsDisplay ticket={t} />
 
                 {t.status === 'REVISI' && t.revisionNote && (
                   <p className="text-[11px] text-orange-800 dark:text-orange-300 bg-orange-50 dark:bg-orange-950/40 border border-orange-200 dark:border-orange-800/60 p-2.5 rounded-xl font-semibold">
@@ -1181,7 +1065,8 @@ export default function FormOrderSulamView() {
                   </div>
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>
@@ -1193,131 +1078,21 @@ export default function FormOrderSulamView() {
         doc={activeFormDoc}
       />
 
-      {/* 4. MODAL EDIT ORDER SULAM (Tanpa Rit Fuso, Alasan Sulam) */}
-      {editingTicket && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in"
-          onClick={() => !isEditSaving && setEditingTicket(null)}
-        >
-          <div
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-lg w-full p-5 space-y-4 animate-in zoom-in-95 duration-150"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-              <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
-                <Pencil className="w-4 h-4 text-amber-600" />
-                <span>Edit Form Order Sulam ({editingTicket.nomorTiket})</span>
-              </h3>
-              <button
-                type="button"
-                disabled={isEditSaving}
-                onClick={() => setEditingTicket(null)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveEdit} className="space-y-3 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Lokasi *</label>
-                  <SulamSelectDropdown
-                    value={editForm.lokasi}
-                    options={Array.from(
-                      new Set([
-                        ...(editForm.lokasi ? [editForm.lokasi] : []),
-                        ...lokasiList.map((l) => l.lokasi),
-                      ])
-                    )}
-                    onChange={handleEditLokasiChange}
-                    placeholder="Pilih Lokasi"
-                    searchable
-                    searchPlaceholder="Cari lokasi..."
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Wilayah</label>
-                  <input
-                    type="text"
-                    value={editForm.wilayah}
-                    readOnly
-                    className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 font-semibold text-slate-600 dark:text-slate-300 cursor-not-allowed"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Usia</label>
-                  <input
-                    type="text"
-                    value={editForm.usiaDisplay}
-                    readOnly
-                    className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 font-semibold text-slate-600 dark:text-slate-300 cursor-not-allowed"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Kelas Bibit *</label>
-                  <SulamSelectDropdown
-                    value={editForm.kelasBibit}
-                    options={Array.from(
-                      new Set([...SPEK_BIBIT_STANDARD_OPTIONS, ...(editForm.kelasBibit ? [editForm.kelasBibit] : [])])
-                    )}
-                    onChange={(val) => setEditForm((prev) => ({ ...prev, kelasBibit: val }))}
-                    placeholder="Pilih Kelas Bibit"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Rit CD</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={editForm.ritCD}
-                    onChange={(e) =>
-                      setEditForm((prev) => ({
-                        ...prev,
-                        ritCD: e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0),
-                      }))
-                    }
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-900 dark:text-slate-100 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Alasan Sulam</label>
-                  <SulamSelectDropdown
-                    value={editForm.keterangan}
-                    options={Array.from(
-                      new Set([...ALASAN_SULAM_OPTIONS, ...(editForm.keterangan ? [editForm.keterangan] : [])])
-                    )}
-                    onChange={(val) => setEditForm((prev) => ({ ...prev, keterangan: val }))}
-                    placeholder="Pilih Alasan Sulam"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  disabled={isEditSaving}
-                  onClick={() => setEditingTicket(null)}
-                  className="px-3.5 py-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={isEditSaving}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold cursor-pointer"
-                >
-                  {isEditSaving && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                  <span>{isEditSaving ? 'Menyimpan...' : 'Simpan Perubahan'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* 4. MODAL EDIT ORDER SULAM (Mendukung multi-lokasi dalam 1 tiket) */}
+      <SulamEditTicketModal
+        ticket={editingTicket}
+        lokasiOptions={lokasiList.map((l) => l.lokasi)}
+        onClose={() => setEditingTicket(null)}
+        onSaved={(message) => {
+          setFormMessage({ type: 'success', text: message });
+          setEditingTicket(null);
+          fetchTickets();
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('sulam_updated'));
+            window.dispatchEvent(new CustomEvent('master_data_updated'));
+          }
+        }}
+      />
 
       {/* 5. MODAL KONFIRMASI HAPUS ORDER SULAM */}
       <DeleteConfirmationModal

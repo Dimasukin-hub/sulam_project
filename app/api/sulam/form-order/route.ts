@@ -9,6 +9,15 @@ import {
 } from '@/lib/sulamFormSync';
 import { canEditMenu } from '@/lib/menuAccess';
 import { parseSulamPeriodParams } from '@/lib/sulamClassOptions';
+import {
+  extractTicketWilayahList,
+  MAX_SULAM_TICKET_ITEMS,
+  normalizeSulamTicketItem,
+  parseMasterOrderIdList,
+  parseSulamTicketItems,
+  SulamTicketItem,
+  summarizeSulamTicketItems,
+} from '@/lib/sulamTicketItems';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,36 +42,41 @@ async function generateNomorTiketSequence(count = 1): Promise<string[]> {
   return Array.from({ length: count }, (_, idx) => `${prefix}${String(nextNum + idx).padStart(4, '0')}`);
 }
 
-async function removeTicketFromMasterOrderAndSync(existing: {
-  lokasi: string;
-  kelasBibit: string;
-  ritCD: number | null;
-  ritFuso: number | null;
-  syncedToMasterOrder: boolean;
-}) {
-  if (!existing.syncedToMasterOrder) return;
-  const oldSpec = await resolveSulamSpekRit(existing.kelasBibit);
-  const oldRit = (existing.ritCD || 0) + (existing.ritFuso || 0);
-  const oldBtg = (existing.ritCD || 0) * oldSpec.stdRitCD + (existing.ritFuso || 0) * oldSpec.stdRitFuso;
+async function removeTicketFromMasterOrderAndSync(existing: any) {
+  if (!existing?.syncedToMasterOrder) return;
 
   try {
-    let masterRow = await prisma.masterDataOrderSulam.findFirst({
-      where: {
-        lokasi: existing.lokasi,
-        rit: oldRit,
-        jumlah: oldBtg,
-        spekBibit: existing.kelasBibit,
-      },
-      orderBy: { id: 'desc' },
-    });
-    if (!masterRow) {
-      masterRow = await prisma.masterDataOrderSulam.findFirst({
-        where: { lokasi: existing.lokasi, rit: oldRit, jumlah: oldBtg },
-        orderBy: { id: 'desc' },
+    const linkedMasterIds = parseMasterOrderIdList(existing.masterOrderIdsJson);
+    if (linkedMasterIds.length > 0) {
+      await prisma.masterDataOrderSulam.deleteMany({
+        where: { id: { in: linkedMasterIds } },
       });
-    }
-    if (masterRow) {
-      await prisma.masterDataOrderSulam.delete({ where: { id: masterRow.id } });
+    } else {
+      const items = parseSulamTicketItems(existing);
+      for (const item of items) {
+        const oldSpec = await resolveSulamSpekRit(item.kelasBibit);
+        const oldRit = (item.ritCD || 0) + (item.ritFuso || 0);
+        const oldBtg = (item.ritCD || 0) * oldSpec.stdRitCD + (item.ritFuso || 0) * oldSpec.stdRitFuso;
+
+        let masterRow = await prisma.masterDataOrderSulam.findFirst({
+          where: {
+            lokasi: item.lokasi,
+            rit: oldRit,
+            jumlah: oldBtg,
+            spekBibit: item.kelasBibit,
+          },
+          orderBy: { id: 'desc' },
+        });
+        if (!masterRow) {
+          masterRow = await prisma.masterDataOrderSulam.findFirst({
+            where: { lokasi: item.lokasi, rit: oldRit, jumlah: oldBtg },
+            orderBy: { id: 'desc' },
+          });
+        }
+        if (masterRow) {
+          await prisma.masterDataOrderSulam.delete({ where: { id: masterRow.id } });
+        }
+      }
     }
   } catch (e) {
     console.warn('Remove from MasterDataOrderSulam error:', e);
@@ -75,49 +89,51 @@ async function removeTicketFromMasterOrderAndSync(existing: {
   }
 }
 
-async function insertTicketIntoMasterOrderAndSync(ticket: {
-  id: number;
-  lokasi: string;
-  wilayah: string | null;
-  createdAt: Date;
-  kelasBibit: string;
-  ritCD: number | null;
-  ritFuso: number | null;
-  keterangan: string | null;
-}) {
-  const cleanLok = ticket.lokasi.trim().toUpperCase();
-  let resolvedWil = ticket.wilayah ? ticket.wilayah.trim().toUpperCase() : null;
-  if (!resolvedWil) {
-    const masterLok = await prisma.masterStatusLokasi.findUnique({
-      where: { lokasi: cleanLok },
-      select: { strucPlant: true },
+async function insertTicketIntoMasterOrderAndSync(ticket: any) {
+  const items = parseSulamTicketItems(ticket);
+  const createdMasterIds: number[] = [];
+  const updatedItems: SulamTicketItem[] = [];
+
+  for (const item of items) {
+    const cleanLok = item.lokasi.trim().toUpperCase();
+    let resolvedWil = item.wilayah ? item.wilayah.trim().toUpperCase() : null;
+    if (!resolvedWil) {
+      const masterLok = await prisma.masterStatusLokasi.findUnique({
+        where: { lokasi: cleanLok },
+        select: { strucPlant: true },
+      });
+      resolvedWil = masterLok?.strucPlant ? masterLok.strucPlant.trim().toUpperCase() : null;
+    }
+
+    const { stdRitCD, stdRitFuso } = await resolveSulamSpekRit(item.kelasBibit);
+    const totalRit = (item.ritCD || 0) + (item.ritFuso || 0);
+    const totalBatang = (item.ritCD || 0) * stdRitCD + (item.ritFuso || 0) * stdRitFuso;
+
+    const createdMaster = await prisma.masterDataOrderSulam.create({
+      data: {
+        lokasi: cleanLok,
+        wilayah: resolvedWil,
+        tanggalOrder: ticket.createdAt,
+        spekBibit: item.kelasBibit.trim(),
+        jumlah: totalBatang,
+        rit: totalRit,
+        keteranganProses: 'Proses',
+        keteranganMati: item.keterangan ? item.keterangan.trim() : null,
+      },
     });
-    resolvedWil = masterLok?.strucPlant ? masterLok.strucPlant.trim().toUpperCase() : null;
+    createdMasterIds.push(createdMaster.id);
+    updatedItems.push({ ...item, lokasi: cleanLok, wilayah: resolvedWil });
   }
 
-  const { stdRitCD, stdRitFuso } = await resolveSulamSpekRit(ticket.kelasBibit);
-  const totalRit = (ticket.ritCD || 0) + (ticket.ritFuso || 0);
-  const totalBatang = (ticket.ritCD || 0) * stdRitCD + (ticket.ritFuso || 0) * stdRitFuso;
-
-  await prisma.masterDataOrderSulam.create({
-    data: {
-      lokasi: cleanLok,
-      wilayah: resolvedWil,
-      tanggalOrder: ticket.createdAt,
-      spekBibit: ticket.kelasBibit.trim(),
-      jumlah: totalBatang,
-      rit: totalRit,
-      keteranganProses: 'Proses',
-      keteranganMati: ticket.keterangan ? ticket.keterangan.trim() : null,
-    },
-  });
-
+  const summary = summarizeSulamTicketItems(updatedItems);
   await prisma.formTiketOrderSulam.update({
     where: { id: ticket.id },
     data: {
       syncedToMasterOrder: true,
-      wilayah: resolvedWil || ticket.wilayah,
-    },
+      masterOrderIdsJson: JSON.stringify(createdMasterIds),
+      itemsJson: JSON.stringify(updatedItems),
+      wilayah: summary.wilayah || ticket.wilayah,
+    } as any,
   });
 
   await syncListSulamTable();
@@ -165,6 +181,7 @@ export async function GET(request: NextRequest) {
         OR: [
           { nomorTiket: { contains: search, mode: 'insensitive' } },
           { lokasi: { contains: search, mode: 'insensitive' } },
+          { wilayah: { contains: search, mode: 'insensitive' } },
           { pemohonName: { contains: search, mode: 'insensitive' } },
           { kelasBibit: { contains: search, mode: 'insensitive' } },
           { keterangan: { contains: search, mode: 'insensitive' } },
@@ -175,13 +192,15 @@ export async function GET(request: NextRequest) {
       whereConditions.push({ status });
     }
     if (wilayah && wilayah !== 'ALL') {
-      whereConditions.push({ wilayah });
+      whereConditions.push({ wilayah: { contains: wilayah, mode: 'insensitive' } });
     }
     if (picRole && unapprovedOnly) {
       if (picRole === 'kepala_wilayah') {
         whereConditions.push({ status: { notIn: ['DITOLAK', 'APPROVED', 'CLOSE'] } });
         whereConditions.push({ kaDivApprovedAt: null });
-        if (picWilayah && picWilayah !== 'ALL') whereConditions.push({ wilayah: picWilayah });
+        if (picWilayah && picWilayah !== 'ALL') {
+          whereConditions.push({ wilayah: { contains: picWilayah, mode: 'insensitive' } });
+        }
       } else if (picRole === 'ka_bag_planting_pg') {
         whereConditions.push({ status: { notIn: ['DITOLAK', 'APPROVED', 'CLOSE'] } });
         whereConditions.push({ kaBagPlantingApprovedAt: null });
@@ -231,9 +250,14 @@ export async function GET(request: NextRequest) {
       revisi: allStatuses.find((s) => s.status === 'REVISI')?._count.id || 0,
     };
 
+    const enrichedData = data.map((row) => ({
+      ...row,
+      items: parseSulamTicketItems(row),
+    }));
+
     return NextResponse.json({
       success: true,
-      data,
+      data: enrichedData,
       stats,
       picUsers: picUsers.map((u) => ({
         id: u.id,
@@ -286,12 +310,19 @@ export async function POST(request: NextRequest) {
     if (rawItems.length === 0) {
       return NextResponse.json({ success: false, message: 'Minimal 1 lokasi order wajib diisi!' }, { status: 400 });
     }
+    if (rawItems.length > MAX_SULAM_TICKET_ITEMS) {
+      return NextResponse.json(
+        { success: false, message: `Maksimal ${MAX_SULAM_TICKET_ITEMS} lokasi order dalam 1 form pengajuan.` },
+        { status: 400 }
+      );
+    }
 
+    const normalizedItems: SulamTicketItem[] = [];
     for (let i = 0; i < rawItems.length; i++) {
       const it = rawItems[i];
       if (!it?.lokasi || !String(it.lokasi).trim()) {
         return NextResponse.json(
-          { success: false, message: `Baris ${i + 1}: Lokasi petak wajib dipilih!` },
+          { success: false, message: `Baris ${i + 1}: Lokasi wajib dipilih!` },
           { status: 400 }
         );
       }
@@ -301,35 +332,49 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
+      const norm = normalizeSulamTicketItem(it);
+      if (!norm) continue;
+      if (!norm.wilayah) {
+        const masterLok = await prisma.masterStatusLokasi.findUnique({
+          where: { lokasi: norm.lokasi },
+          select: { strucPlant: true },
+        });
+        if (masterLok?.strucPlant) {
+          norm.wilayah = masterLok.strucPlant.trim().toUpperCase();
+        }
+      }
+      normalizedItems.push(norm);
     }
 
-    const ticketNumbers = await generateNomorTiketSequence(rawItems.length);
-    const createdList = await prisma.$transaction(
-      rawItems.map((it, idx) =>
-        prisma.formTiketOrderSulam.create({
-          data: {
-            nomorTiket: ticketNumbers[idx],
-            lokasi: String(it.lokasi).trim().toUpperCase(),
-            wilayah: it.wilayah ? String(it.wilayah).trim().toUpperCase() : null,
-            usia: it.usia !== null && it.usia !== undefined && it.usia !== '' ? Math.round(Number(it.usia)) : null,
-            kelasBibit: String(it.kelasBibit).trim(),
-            ritFuso: 0,
-            ritCD: Math.max(0, Number(it.ritCD) || 0),
-            keterangan: it.keterangan ? String(it.keterangan).trim() : null,
-            status: 'DIAJUKAN',
-            syncedToMasterOrder: false,
-            pemohonName: sharedPemohonName,
-            pemohonRole: sharedPemohonRole,
-          },
-        })
-      )
-    );
+    if (normalizedItems.length === 0) {
+      return NextResponse.json({ success: false, message: 'Minimal 1 lokasi order wajib diisi!' }, { status: 400 });
+    }
 
-    const summaryTickets = createdList.map((c) => c.nomorTiket).join(', ');
+    const [ticketNumber] = await generateNomorTiketSequence(1);
+    const summary = summarizeSulamTicketItems(normalizedItems);
+
+    const created = await prisma.formTiketOrderSulam.create({
+      data: {
+        nomorTiket: ticketNumber,
+        lokasi: summary.lokasi,
+        wilayah: summary.wilayah,
+        usia: summary.usia,
+        kelasBibit: summary.kelasBibit,
+        ritFuso: summary.ritFuso,
+        ritCD: summary.ritCD,
+        keterangan: summary.keterangan,
+        itemsJson: JSON.stringify(normalizedItems),
+        status: 'DIAJUKAN',
+        syncedToMasterOrder: false,
+        pemohonName: sharedPemohonName,
+        pemohonRole: sharedPemohonRole,
+      } as any,
+    });
+
     return NextResponse.json({
       success: true,
-      message: `${createdList.length} Form Order Sulam (${summaryTickets}) berhasil diajukan dan menunggu Approval Ka Wil → Ka Bag Planting PG (lalu Mengetahui Manager FE).`,
-      data: createdList.length === 1 ? createdList[0] : createdList,
+      message: `Form Order Sulam ${created.nomorTiket} (${normalizedItems.length} lokasi) berhasil diajukan dalam 1 transaksi dan menunggu Approval Ka Wil → Ka Bag Planting PG (lalu Mengetahui Manager FE).`,
+      data: { ...created, items: normalizedItems },
     });
   } catch (error: any) {
     console.error('Error in POST /api/sulam/form-order:', error);
@@ -432,14 +477,14 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    // Validasi wilayah tugas untuk Ka Wil
+    // Validasi wilayah tugas untuk Ka Wil (mendukung multi-wilayah dalam 1 tiket)
     if (!isSuperOrAdmin && nextLevel === 1 && actor.wilayah) {
-      const ticketWil = (existing.wilayah || '').trim().toUpperCase();
-      if (ticketWil && ticketWil !== actor.wilayah) {
+      const ticketWilList = extractTicketWilayahList(existing);
+      if (ticketWilList.length > 0 && !ticketWilList.includes(actor.wilayah)) {
         return NextResponse.json(
           {
             success: false,
-            message: `Akses wilayah ditolak. Akun Ka Wil Anda bertugas di ${actor.wilayah}, sedangkan order ini untuk ${ticketWil}.`,
+            message: `Akses wilayah ditolak. Akun Ka Wil Anda bertugas di ${actor.wilayah}, sedangkan order ini untuk ${ticketWilList.join(', ')}.`,
           },
           { status: 403 }
         );
@@ -465,16 +510,17 @@ export async function PATCH(request: NextRequest) {
         data: {
           status: 'DITOLAK',
           syncedToMasterOrder: false,
+          masterOrderIdsJson: null,
           rejectedByName: actor.displayName,
           rejectedByRole: actor.role,
           rejectedAt: now,
           rejectReason: cleanReason || 'Ditolak saat proses approval',
-        },
+        } as any,
       });
       return NextResponse.json({
         success: true,
         message: `Tiket ${updated.nomorTiket} telah ditolak oleh ${APPROVAL_LEVEL_LABEL[nextLevel]}.`,
-        data: updated,
+        data: { ...updated, items: parseSulamTicketItems(updated) },
       });
     }
 
@@ -485,6 +531,7 @@ export async function PATCH(request: NextRequest) {
       const revisiData: any = {
         status: 'REVISI',
         syncedToMasterOrder: false,
+        masterOrderIdsJson: null,
         revisionNote: cleanReason || 'Diminta revisi oleh approver',
         revisionByName: actor.displayName,
         revisionByRole: actor.role,
@@ -597,11 +644,12 @@ export async function PUT(request: NextRequest) {
     }
 
     const actor = await resolveSulamSessionActor(request);
+    const existingWilList = extractTicketWilayahList(existing);
     const isRevisionTargetActor =
       actor &&
       existing.status === 'REVISI' &&
       existing.revisionTargetRole === actor.role &&
-      (actor.role !== 'kepala_wilayah' || !actor.wilayah || !existing.wilayah || actor.wilayah === existing.wilayah.trim().toUpperCase());
+      (actor.role !== 'kepala_wilayah' || !actor.wilayah || existingWilList.length === 0 || existingWilList.includes(actor.wilayah));
 
     const { allowed } = await isAuthorizedForSulamForm(
       request,
@@ -617,100 +665,68 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    if (!lokasi || !String(lokasi).trim()) {
-      return NextResponse.json({ success: false, message: 'Lokasi wajib dipilih!' }, { status: 400 });
+    const rawEditItems: any[] =
+      Array.isArray(body?.items) && body.items.length > 0
+        ? body.items
+        : [{ lokasi, wilayah, usia, kelasBibit, ritCD, keterangan }];
+
+    if (rawEditItems.length > MAX_SULAM_TICKET_ITEMS) {
+      return NextResponse.json(
+        { success: false, message: `Maksimal ${MAX_SULAM_TICKET_ITEMS} lokasi order dalam 1 tiket.` },
+        { status: 400 }
+      );
     }
-    if (!kelasBibit || !String(kelasBibit).trim()) {
-      return NextResponse.json({ success: false, message: 'Kelas bibit wajib diisi!' }, { status: 400 });
+
+    const normalizedEditItems: SulamTicketItem[] = [];
+    for (let i = 0; i < rawEditItems.length; i++) {
+      const it = rawEditItems[i];
+      if (!it?.lokasi || !String(it.lokasi).trim()) {
+        return NextResponse.json({ success: false, message: `Baris ${i + 1}: Lokasi wajib dipilih!` }, { status: 400 });
+      }
+      if (!it?.kelasBibit || !String(it.kelasBibit).trim()) {
+        return NextResponse.json({ success: false, message: `Baris ${i + 1}: Kelas bibit wajib diisi!` }, { status: 400 });
+      }
+      const norm = normalizeSulamTicketItem(it);
+      if (!norm) continue;
+      if (!norm.wilayah) {
+        const masterLok = await prisma.masterStatusLokasi.findUnique({
+          where: { lokasi: norm.lokasi },
+          select: { strucPlant: true },
+        });
+        if (masterLok?.strucPlant) {
+          norm.wilayah = masterLok.strucPlant.trim().toUpperCase();
+        }
+      }
+      normalizedEditItems.push(norm);
     }
 
-    const cleanLokasi = String(lokasi).trim().toUpperCase();
-    const cleanWilayah = wilayah ? String(wilayah).trim().toUpperCase() : null;
-    const cleanKelas = String(kelasBibit).trim();
-    const cleanKet = keterangan ? String(keterangan).trim() : null;
-    const nRitCD = Math.max(0, Number(ritCD) || 0);
-    const nRitFuso = 0;
+    const summary = summarizeSulamTicketItems(normalizedEditItems);
 
-    const oldSpec = await resolveSulamSpekRit(existing.kelasBibit);
-    const oldRit = (existing.ritCD || 0) + (existing.ritFuso || 0);
-    const oldBtg = (existing.ritCD || 0) * oldSpec.stdRitCD + (existing.ritFuso || 0) * oldSpec.stdRitFuso;
-
-    const newSpec = await resolveSulamSpekRit(cleanKelas);
-    const newRit = nRitCD;
-    const newBtg = nRitCD * newSpec.stdRitCD;
-
-    const updated = await prisma.formTiketOrderSulam.update({
+    let updated = await prisma.formTiketOrderSulam.update({
       where: { id: existing.id },
       data: {
-        lokasi: cleanLokasi,
-        wilayah: cleanWilayah,
-        usia: usia !== null && usia !== undefined && usia !== '' ? Math.round(Number(usia)) : null,
-        kelasBibit: cleanKelas,
-        ritCD: nRitCD,
-        ritFuso: nRitFuso,
-        keterangan: cleanKet,
-      },
+        lokasi: summary.lokasi,
+        wilayah: summary.wilayah,
+        usia: summary.usia,
+        kelasBibit: summary.kelasBibit,
+        ritCD: summary.ritCD,
+        ritFuso: summary.ritFuso,
+        keterangan: summary.keterangan,
+        itemsJson: JSON.stringify(normalizedEditItems),
+      } as any,
     });
 
     if (existing.syncedToMasterOrder) {
-      try {
-        let masterRow = await prisma.masterDataOrderSulam.findFirst({
-          where: {
-            lokasi: existing.lokasi,
-            rit: oldRit,
-            jumlah: oldBtg,
-            spekBibit: existing.kelasBibit,
-          },
-          orderBy: { id: 'desc' },
-        });
-        if (!masterRow) {
-          masterRow = await prisma.masterDataOrderSulam.findFirst({
-            where: { lokasi: existing.lokasi, rit: oldRit, jumlah: oldBtg },
-            orderBy: { id: 'desc' },
-          });
-        }
-        if (masterRow) {
-          await prisma.masterDataOrderSulam.update({
-            where: { id: masterRow.id },
-            data: {
-              lokasi: cleanLokasi,
-              wilayah: cleanWilayah,
-              spekBibit: cleanKelas,
-              rit: newRit,
-              jumlah: newBtg,
-              keteranganProses: masterRow.keteranganProses || 'Proses',
-              keteranganMati: cleanKet,
-            },
-          });
-        } else {
-          await prisma.masterDataOrderSulam.create({
-            data: {
-              lokasi: cleanLokasi,
-              wilayah: cleanWilayah,
-              tanggalOrder: existing.createdAt,
-              spekBibit: cleanKelas,
-              jumlah: newBtg,
-              rit: newRit,
-              keteranganProses: 'Proses',
-              keteranganMati: cleanKet,
-            },
-          });
-        }
-      } catch (e) {
-        console.warn('Sync edit to MasterDataOrderSulam error:', e);
-      }
-
-      try {
-        await syncListSulamTable();
-      } catch (e) {
-        console.warn('Sync edit to ListSulam error:', e);
-      }
+      await removeTicketFromMasterOrderAndSync(existing);
+      await insertTicketIntoMasterOrderAndSync({ ...updated, items: normalizedEditItems });
+      const refreshed = await prisma.formTiketOrderSulam.findUnique({ where: { id: updated.id } });
+      if (refreshed) updated = refreshed;
     }
 
     return NextResponse.json({
       success: true,
       message: `Tiket ${updated.nomorTiket} berhasil diperbarui.`,
-      data: updated,
+      data: { ...updated, items: parseSulamTicketItems(updated) },
     });
   } catch (error: any) {
     console.error('Error in PUT /api/sulam/form-order:', error);
@@ -747,10 +763,6 @@ export async function DELETE(request: NextRequest) {
     if (!existing) {
       return NextResponse.json({ success: false, message: 'Tiket order sulam tidak ditemukan.' }, { status: 404 });
     }
-
-    const oldSpec = await resolveSulamSpekRit(existing.kelasBibit);
-    const oldRit = (existing.ritCD || 0) + (existing.ritFuso || 0);
-    const oldBtg = (existing.ritCD || 0) * oldSpec.stdRitCD + (existing.ritFuso || 0) * oldSpec.stdRitFuso;
 
     await prisma.formTiketOrderSulam.delete({ where: { id } });
 

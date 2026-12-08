@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { formatSulamClassLabel, normalizeSpekBibitLabel } from '@/lib/sulamClassOptions';
 import { computeListSulamRows } from '@/lib/listSulamCalculator';
+import { parseSulamTicketItems } from '@/lib/sulamTicketItems';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,7 +38,14 @@ export async function GET(request: NextRequest) {
         }),
         prisma.formTiketOrderSulam.findMany({
           where: { status: { not: 'DITOLAK' } },
-          select: { lokasi: true, ritCD: true, ritFuso: true, kelasBibit: true, createdAt: true },
+          select: {
+            lokasi: true,
+            ritCD: true,
+            ritFuso: true,
+            kelasBibit: true,
+            itemsJson: true,
+            createdAt: true,
+          } as any,
           orderBy: [{ id: 'desc' }],
         }),
       ]);
@@ -69,16 +77,19 @@ export async function GET(request: NextRequest) {
           });
         }
       }
-      for (const tkt of allTikets) {
-        const k = tkt.lokasi.trim().toUpperCase();
+      for (const tkt of allTikets as any[]) {
         const tktDate = tkt.createdAt ?? null;
-        const prev = orderSummaryMap.get(k);
-        if (!prev || (tktDate && (!prev.date || tktDate.getTime() > prev.date.getTime()))) {
-          orderSummaryMap.set(k, {
-            date: tktDate,
-            rit: (tkt.ritCD || 0) + (tkt.ritFuso || 0),
-            spek: tkt.kelasBibit || prev?.spek || null,
-          });
+        for (const item of parseSulamTicketItems(tkt)) {
+          const k = item.lokasi.trim().toUpperCase();
+          if (!k) continue;
+          const prev = orderSummaryMap.get(k);
+          if (!prev || (tktDate && (!prev.date || tktDate.getTime() > prev.date.getTime()))) {
+            orderSummaryMap.set(k, {
+              date: tktDate,
+              rit: (item.ritCD || 0) + (item.ritFuso || 0),
+              spek: item.kelasBibit || prev?.spek || null,
+            });
+          }
         }
       }
 
@@ -175,7 +186,7 @@ export async function GET(request: NextRequest) {
 
     const cleanLokasi = lokasiParam.trim().toUpperCase();
 
-    const [statusLokasi, listSulam, orders, latestTicket, allSpek, dropRows, realRows, calcRes] = await Promise.all([
+    const [statusLokasi, listSulam, orders, candidateTickets, allSpek, dropRows, realRows, calcRes] = await Promise.all([
       prisma.masterStatusLokasi.findFirst({
         where: { lokasi: cleanLokasi },
       }),
@@ -187,9 +198,13 @@ export async function GET(request: NextRequest) {
         where: { lokasi: cleanLokasi },
         orderBy: [{ tanggalOrder: 'desc' }, { id: 'desc' }],
       }),
-      prisma.formTiketOrderSulam.findFirst({
-        where: { lokasi: cleanLokasi, status: { not: 'DITOLAK' } },
+      prisma.formTiketOrderSulam.findMany({
+        where: {
+          status: { not: 'DITOLAK' },
+          OR: [{ lokasi: cleanLokasi }, { lokasi: { contains: cleanLokasi } }],
+        },
         orderBy: [{ id: 'desc' }],
+        take: 25,
       }),
       prisma.masterSpekBibitSulam.findMany({}),
       prisma.masterDataDropBibitSulam.findMany({
@@ -376,14 +391,21 @@ export async function GET(request: NextRequest) {
     );
     const saldoBibitBtg = Math.max(0, dropBtgTotal - realBtgTotal);
 
+    const matchedTicketRow = candidateTickets.find((tkt) =>
+      parseSulamTicketItems(tkt).some((it) => it.lokasi === cleanLokasi)
+    );
+    const matchedTicketItem = matchedTicketRow
+      ? parseSulamTicketItems(matchedTicketRow).find((it) => it.lokasi === cleanLokasi) || null
+      : null;
+
     const masterOrderDate = latestOrder?.tanggalOrder ?? null;
-    const ticketDate = latestTicket?.createdAt ?? null;
+    const ticketDate = matchedTicketRow?.createdAt ?? null;
     const useTicketAsLatest = Boolean(
       ticketDate && (!masterOrderDate || ticketDate.getTime() > masterOrderDate.getTime())
     );
     const lastOrderDate = useTicketAsLatest ? ticketDate : masterOrderDate;
     const lastOrderRit = useTicketAsLatest
-      ? (latestTicket?.ritCD || 0) + (latestTicket?.ritFuso || 0)
+      ? (matchedTicketItem?.ritCD || 0) + (matchedTicketItem?.ritFuso || 0)
       : latestOrder
       ? latestOrder.rit || 0
       : null;

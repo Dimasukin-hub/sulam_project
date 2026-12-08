@@ -78,7 +78,7 @@ model ListSulam {
   orderId            Int?      // Tautan ID MasterDataOrderSulam per baris order
   wilayah            String?   // 1. Wilayah
   lokasi             String    // 2. Lokasi (bisa >1 baris jika ada >1 order di lokasi sama)
-  stsSaatIni         String?   // 3. Sts Saat Ini (dari StsSap.statusLokasi)
+  stsSaatIni         String?   // 3. Sts Saat Ini (dari MasterStatusLokasi.statusLengkap)
   jenisBibit         String?   // 4. Jenis Bibit
   kelasBibit         String?   // 5. Kelas Bibit
   tglRawat           DateTime? // 6. Tanggal Rawat
@@ -210,6 +210,8 @@ model FormTiketOrderSulam {
   revisionTargetRole            String?
   revisionAt                    DateTime?
   syncedToMasterOrder           Boolean   @default(false)
+  itemsJson                     String?   @db.Text // Daftar seluruh lokasi order dalam 1 tiket (JSON array)
+  masterOrderIdsJson            String?   @db.Text // ID baris MasterDataOrderSulam hasil sinkronisasi tiket
   catatan                       String?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
@@ -255,104 +257,6 @@ model FormRealisasiSulam {
   @@index([wilayah])
   @@index([tanggal])
   @@index([orderId])
-}
-
-model StsSap {
-  id                        Int       @id @default(autoincrement())
-  grpLvl03                  String?   // 1. Grp.Lvl 03
-  plantationCode            String?   // 2. Plantation code
-  lokasi                    String    // 3. Lokasi
-  statusLokasi              String?   // 4. Status lokasi
-  deskripsi                 String?   // 5. Deskripsi
-  tanggalPerubahanStatus    DateTime? // 6. Tanggal perubahan status
-  kodeZona                  String?   // 7. Kode Zona
-  costCenter                String?   // 8. Cost Center
-  jenisTanaman              String?   // 9. Jenis tanaman
-  status                    String?   // 10. Status
-  orderR                    String?   // 11. Order (R)
-  grpLvl00                  String?   // 12. Grp.Lvl 00
-  descLvl00                 String?   // 13. Desc.Lvl 00
-  grpLvl01                  String?   // 14. Grp.Lvl 01
-  descLvl01                 String?   // 15. Desc.Lvl 01
-  grpLvl02                  String?   // 16. Grp.Lvl 02
-  descLvl02                 String?   // 17. Desc.Lvl 02
-  descLvl03                 String?   // 18. Desc.Lvl 03
-  iconName                  String?   // 19. Icon name
-  baseUnit                  String?   // 20. Base Unit
-  sbtNextStatus2            String?   // 21. SBT next status 2
-  indicator                 String?   // 22. Indicator
-  createdOn                 DateTime? // 23. Created On
-  createdBy                 String?   // 24. Created By
-  asset                     String?   // 25. Asset
-  subNumber                 String?   // 26. Sub-number
-  functionalLocation        String?   // 27. Functional Location
-  kodePlot                  String?   // 28. Kode plot
-  poolHasilPanen            String?   // 29. Pool Hasil Panen
-  objectNumberOrder         String?   // 30. Object Number Order
-  wbsElement                String?   // 31. WBS Element
-  objectNumberWbsElem       String?   // 32. Object Number WBS Elem
-  transactionCurrencyBudget String?   // 33. Transaction Currency Budget
-  capexBudget               Float?    // 34. Capex Budget
-  availableBudget           Float?    // 35. Available Budget
-  populasiStandard          Float?    // 36. Populasi standard
-  populasiAwal              Float?    // 37. Populasi awal
-  populasiAkhir             Float?    // 38. Populasi akhir
-  populasiStandardNext1     Float?    // 39. Populasi Standard Next 1
-  populasiAwalNext1         Float?    // 40. Populasi Awal Next 1
-  populasiAkhirNext1        Float?    // 41. Populasi Akhir Next 1
-  populasiAwalNext2         Float?    // 42. Populasi Awal Next 2
-  populasiAkhirNext2        Float?    // 43. Populasi Akhir Next 2
-  tanggalPersiapanSc        DateTime? // 44. Tanggal Persiapan SC
-  tanggalPersiapanSr        DateTime? // 45. Tanggal Persiapan SR
-  typeLokasi                String?   // 46. Type Lokasi
-  grpLvl04                  String?   // 47. Grp.Lvl 04
-  descLvl04                 String?   // 48. Desc.Lvl 04
-  grpLvl05                  String?   // 49. Grp.Lvl 05
-  descLvl05                 String?   // 50. Desc.Lvl 05
-  grpLvl06                  String?   // 51. Grp.Lvl 06
-  descLvl06                 String?   // 52. Desc.Lvl 06
-  grpLvl07                  String?   // 53. Grp.Lvl 07
-  descLvl07                 String?   // 54. Desc.Lvl 07
-  tanggalMulaiTanam         DateTime? // 55. Tanggal mulai tanam
-  tanggalMulaiPerawatan     DateTime? // 56. Tanggal mulai perawatan
-  kodeBibitLokasi           String?   // 57. Kode bibit lokasi
-  sbtDescription            String?   // 58. SBT Description
-  luasAktifTanaman          Float?    // 59. Luas aktif tanaman
-  luasBruto                 Float?    // 60. Luas bruto
-  luasNetto                 Float?    // 61. Luas netto
-  standardBudidayaTanaman   String?   // 62. Standard budidaya tanaman
-  tanggalForcingStandard    DateTime? // 63. Tanggal forcing standard
-  tanggalForcingRencana     DateTime? // 64. Tanggal forcing rencana
-  tanggalForcingRealisasi   DateTime? // 65. Tanggal forcing realisasi
-  tanggalPanenStandard      DateTime? // 66. Tanggal panen standard
-  tanggalPanenRencana       DateTime? // 67. Tanggal panen rencana
-  tanggalPanenRealisasi     DateTime? // 68. Tanggal panen realisasi
-  hasilPanenStandard        Float?    // 69. Hasil panen standard
-  hasilPanenRencana         Float?    // 70. Hasil panen rencana
-  hasilPanenRealisasi       Float?    // 71. Hasil panen realisasi
-  statusSebelumnya          String?   // 72. status sebelumnya
-  nextStatus1               String?   // 73. Next status 1
-  tglNextStatus1            DateTime? // 74. Tgl next status 1
-  sbtNextStatus1            String?   // 75. SBT next status 1
-  nextStatus2               String?   // 76. Next status 2
-  tglNextStatus2            DateTime? // 77. Tgl next status 2
-  umurBulan                 Float?    // 78. Umur (Bulan)
-  umurHari                  Float?    // 79. Umur (Hari)
-  orderN                    String?   // 80. Order (N)
-  orderC                    String?   // 81. Order (C)
-  orderS                    String?   // 82. Order (S)
-  orderT                    String?   // 83. Order (T)
-  orderCode                 String?   // 84. Order
-  personnelSubarea          String?   // 85. Personnel subarea
-  kodeWilayah               String?   // 86. Kode Wilayah
-  plantationGroup           String?   // 87. Plantation Group
-  commodityArea             String?   // 88. Commodity Area
-  createdAt                 DateTime  @default(now())
-  updatedAt                 DateTime  @updatedAt
-
-  @@index([lokasi])
-  @@index([plantationCode])
-  @@index([statusLokasi])
 }
 
 // ==========================================
