@@ -54,6 +54,22 @@ export function splitJenisSpekPrefix(value?: string | null): { jenis: string; sp
 }
 
 /**
+ * Resolve pasangan (jenis, spek, pairKey) sehingga "CR - No. 0 Pangkas 60cm" dibedakan dari "SC - No. 0 Pangkas 60cm".
+ */
+export function resolveJenisSpekPair(
+  rawSpekOrKelas?: string | null,
+  fallbackJenis?: string | null
+): { jenis: string; spek: string; pairKey: string } {
+  const { jenis: prefixJenis, spek: rawSpek } = splitJenisSpekPrefix(rawSpekOrKelas);
+  const cleanSpek = normalizeSpekBibitLabel(rawSpek);
+  const effectiveJenis = prefixJenis || (fallbackJenis || '').trim().toUpperCase();
+  const cleanJenis = effectiveJenis && effectiveJenis !== '-' ? effectiveJenis : '';
+  const spekKey = cleanSpek && cleanSpek !== '-' ? cleanSpek.toLowerCase() : '';
+  const pairKey = spekKey ? `${cleanJenis.toLowerCase()}||${spekKey}` : '';
+  return { jenis: cleanJenis, spek: cleanSpek, pairKey };
+}
+
+/**
  * Normalize raw Spek BB strings (merging "Crown No 3" / "Crown 3" into "No. 2 / 3 Crown").
  */
 export function normalizeSpekBibitLabel(spek?: string | null): string {

@@ -30,6 +30,7 @@ import {
   isSulamClassMismatch,
   normalizeSpekBibitLabel,
   SPEK_BIBIT_STANDARD_OPTIONS,
+  splitJenisSpekPrefix,
 } from '@/lib/sulamClassOptions';
 
 interface MasterLokasiItem {
@@ -291,9 +292,14 @@ export default function FormDropSulamView() {
 
     try {
       const items = filled.map((s) => {
-        const matchedSpecKey = Object.keys(s.spekSummaries).find(
-          (k) => k.toLowerCase() === s.jenisBibitOrder.trim().toLowerCase()
-        );
+        const dropJenis = splitJenisSpekPrefix(s.kelasBibit).jenis;
+        const locJenis = (s.locationJenisBibit || '').trim().toUpperCase();
+        const isSameJenis = !dropJenis || !locJenis || dropJenis === locJenis;
+        const matchedSpecKey = isSameJenis
+          ? Object.keys(s.spekSummaries).find(
+              (k) => k.toLowerCase() === s.jenisBibitOrder.trim().toLowerCase()
+            )
+          : undefined;
         return {
           lokasi: s.lokasi.trim().toUpperCase(),
           wilayah: s.wilayah.trim().toUpperCase(),

@@ -2,8 +2,9 @@ import { prisma } from '@/lib/prisma';
 import {
   buildSpekCapMap,
   findSpekCapacity,
-  normalizeSpekBibitLabel,
   normalizeSulamWilayah,
+  resolveJenisSpekPair,
+  splitJenisSpekPrefix,
   SulamSpekCap,
 } from '@/lib/sulamClassOptions';
 import { compareUtcCalendarDates } from '@/lib/sulamUploadHelper';
@@ -206,7 +207,7 @@ export function deriveMasterRealFields(
  * MasterDataRealSulam from authoritative Order + Spek tables, then rebuild ListSulam.
  */
 export async function syncAllSulamData(): Promise<{ syncedCount: number }> {
-  const [orders, speks, drops, reals] = await Promise.all([
+  const [orders, speks, drops, reals, masterLocations, formDrops] = await Promise.all([
     prisma.masterDataOrderSulam.findMany({
       orderBy: [{ tanggalOrder: 'desc' }, { id: 'desc' }],
     }),
@@ -215,11 +216,31 @@ export async function syncAllSulamData(): Promise<{ syncedCount: number }> {
     }),
     prisma.masterDataDropBibitSulam.findMany(),
     prisma.masterDataRealSulam.findMany(),
+    prisma.masterStatusLokasi.findMany({
+      select: { lokasi: true, jenis: true },
+    }),
+    prisma.formDropSulam.findMany({
+      select: { lokasi: true, tanggal: true, cd: true, fuso: true, kelasBibit: true, jenisBibitOrder: true },
+      orderBy: [{ id: 'desc' }],
+    }),
   ]);
 
   const spekCapMap = buildSpekCapMap(speks);
   const orderMap = buildLatestOrderLookupMap(orders);
   const orderByIdMap = new Map(orders.map((o) => [o.id, o]));
+  const lokJenisMap = new Map<string, string>();
+  for (const ml of masterLocations) {
+    const lok = ml.lokasi.trim().toUpperCase();
+    const j = (ml.jenis || '').trim().toUpperCase();
+    if (lok && j && !lokJenisMap.has(lok)) lokJenisMap.set(lok, j);
+  }
+  const formDropsByLokMap = new Map<string, typeof formDrops>();
+  for (const fd of formDrops) {
+    const lok = fd.lokasi.trim().toUpperCase();
+    if (!lok) continue;
+    if (!formDropsByLokMap.has(lok)) formDropsByLokMap.set(lok, []);
+    formDropsByLokMap.get(lok)!.push(fd);
+  }
   const ordersByLokMap = new Map<string, (typeof orders)[number][]>();
   for (const ord of orders) {
     const lok = ord.lokasi.trim().toUpperCase();
@@ -247,32 +268,75 @@ export async function syncAllSulamData(): Promise<{ syncedCount: number }> {
     }
   }
 
-  const dropUpdates: Array<{ id: number; data: DerivedDropFields }> = [];
+  const dropUpdates: Array<{ id: number; data: DerivedDropFields & { orderId: number | null } }> = [];
   for (const d of drops) {
     const lok = d.lokasi.trim().toUpperCase();
+    const locJenis = lokJenisMap.get(lok) || '';
+
+    // Pulihkan informasi prefix CR/SC dari FormDropSulam jika drop lama tersimpan tanpa prefix jenis
+    let effectiveStoredBibit = d.bibitOrdered;
+    if (isValidSulamSpekName(effectiveStoredBibit) && !splitJenisSpekPrefix(effectiveStoredBibit).jenis) {
+      const lokFds = formDropsByLokMap.get(lok) || [];
+      const matchingFd = lokFds.find((fd) => {
+        const fdJenis = splitJenisSpekPrefix(fd.kelasBibit).jenis;
+        if (!fdJenis || fdJenis === locJenis) return false;
+        const fdSpek = (fd.jenisBibitOrder || splitJenisSpekPrefix(fd.kelasBibit).spek || '').trim().toLowerCase();
+        const storedLower = effectiveStoredBibit!.trim().toLowerCase();
+        const sameDate = !d.tanggal || !fd.tanggal || compareUtcCalendarDates(d.tanggal, fd.tanggal) === 0;
+        return sameDate && (fdSpek === storedLower || !fdSpek);
+      });
+      if (matchingFd) {
+        const fdPrefix = splitJenisSpekPrefix(matchingFd.kelasBibit).jenis;
+        const fdSpek = (matchingFd.jenisBibitOrder || splitJenisSpekPrefix(matchingFd.kelasBibit).spek || '').trim();
+        if (fdPrefix && fdSpek && fdSpek !== '-') {
+          effectiveStoredBibit = `${fdPrefix} - ${fdSpek}`;
+        }
+      }
+    }
+
     const explicitOrder = d.orderId ? orderByIdMap.get(d.orderId) : undefined;
+    const storedPair = isValidSulamSpekName(effectiveStoredBibit)
+      ? resolveJenisSpekPair(effectiveStoredBibit, locJenis)
+      : null;
+
     let matchedOrder: OrderLookupInfo | undefined;
+    let nextOrderId: number | null = d.orderId ?? null;
+
     if (explicitOrder) {
-      matchedOrder = toOrderLookupInfo(explicitOrder);
-    } else if (isValidSulamSpekName(d.bibitOrdered)) {
-      const targetNorm = normalizeSpekBibitLabel(d.bibitOrdered).toLowerCase();
+      const explicitPair = resolveJenisSpekPair(explicitOrder.spekBibit, locJenis);
+      if (!storedPair || !storedPair.pairKey || explicitPair.pairKey === storedPair.pairKey) {
+        matchedOrder = toOrderLookupInfo(explicitOrder);
+      } else {
+        // Explicit orderId menunjuk ke jenis/spek berbeda (mis. Order SC untuk Drop CR); lepaskan tautan salah
+        nextOrderId = null;
+      }
+    }
+
+    if (!matchedOrder && storedPair && storedPair.pairKey) {
       const lokOrds = ordersByLokMap.get(lok) || [];
-      const specOrd = lokOrds.find(
-        (o) => normalizeSpekBibitLabel(o.spekBibit).toLowerCase() === targetNorm
+      const pairOrd = lokOrds.find(
+        (o) => resolveJenisSpekPair(o.spekBibit, locJenis).pairKey === storedPair.pairKey
       );
-      matchedOrder = specOrd ? toOrderLookupInfo(specOrd) : undefined;
-    } else {
+      if (pairOrd) {
+        matchedOrder = toOrderLookupInfo(pairOrd);
+        nextOrderId = pairOrd.id;
+      } else {
+        matchedOrder = undefined;
+        nextOrderId = null;
+      }
+    } else if (!matchedOrder && !storedPair) {
       matchedOrder = orderMap.get(lok);
     }
+
     const derived = deriveMasterDropFields(
       {
         hasilHa: d.hasilHa,
         hasilBtg: d.hasilBtg,
         tanggal: d.tanggal,
-        bibitOrdered: d.bibitOrdered,
+        bibitOrdered: effectiveStoredBibit,
         stdRit: d.stdRit,
         jumlahRit: d.jumlahRit,
-        tanggalOrder: d.tanggalOrder,
+        tanggalOrder: nextOrderId === null ? null : d.tanggalOrder,
         statusDrop: d.statusDrop,
       },
       matchedOrder,
@@ -286,9 +350,10 @@ export async function syncAllSulamData(): Promise<{ syncedCount: number }> {
       derived.stdRit !== d.stdRit ||
       derived.jumlahRit !== d.jumlahRit ||
       prevOrdTime !== nextOrdTime ||
-      derived.statusDrop !== d.statusDrop
+      derived.statusDrop !== d.statusDrop ||
+      nextOrderId !== d.orderId
     ) {
-      dropUpdates.push({ id: d.id, data: derived });
+      dropUpdates.push({ id: d.id, data: { ...derived, orderId: nextOrderId } });
     }
   }
 

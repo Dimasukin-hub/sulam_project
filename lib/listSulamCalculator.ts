@@ -3,6 +3,7 @@ import {
   isDateInSulamPeriod,
   normalizeSpekBibitLabel,
   normalizeSulamWilayah,
+  resolveJenisSpekPair,
   SulamPeriodRange,
 } from '@/lib/sulamClassOptions';
 import { compareUtcCalendarDates } from '@/lib/sulamUploadHelper';
@@ -216,7 +217,8 @@ async function computeListSulamInternal(): Promise<{
     T extends { id: number; orderId?: number | null; bibitOrdered?: string | null; tanggal?: Date | null }
   >(
     lokOrders: Array<(typeof allOrders)[number] | null>,
-    records: T[]
+    records: T[],
+    fallbackJenis = ''
   ): T[][] => {
     const buckets: T[][] = lokOrders.map(() => []);
     if (lokOrders.length <= 1 || records.length === 0) {
@@ -242,11 +244,10 @@ async function computeListSulamInternal(): Promise<{
       .map((x) => x.idx);
 
     for (const idx of ascOrderIndices) {
-      const norm = normalizeSpekBibitLabel(lokOrders[idx]?.spekBibit);
-      if (norm !== '-') {
-        const key = norm.toLowerCase();
-        if (!orderSpekIndices.has(key)) orderSpekIndices.set(key, []);
-        orderSpekIndices.get(key)!.push(idx);
+      const pair = resolveJenisSpekPair(lokOrders[idx]?.spekBibit, fallbackJenis);
+      if (pair.pairKey) {
+        if (!orderSpekIndices.has(pair.pairKey)) orderSpekIndices.set(pair.pairKey, []);
+        orderSpekIndices.get(pair.pairKey)!.push(idx);
       }
     }
 
@@ -258,8 +259,7 @@ async function computeListSulamInternal(): Promise<{
 
     const distinctMatchedSpeks = new Set<string>();
     for (const rec of ascRecords) {
-      const norm = normalizeSpekBibitLabel(rec.bibitOrdered);
-      const key = norm !== '-' ? norm.toLowerCase() : '';
+      const key = resolveJenisSpekPair(rec.bibitOrdered, fallbackJenis).pairKey;
       if (key && orderSpekIndices.has(key)) distinctMatchedSpeks.add(key);
     }
 
@@ -293,8 +293,7 @@ async function computeListSulamInternal(): Promise<{
         continue;
       }
 
-      const norm = normalizeSpekBibitLabel(rec.bibitOrdered);
-      const key = norm !== '-' ? norm.toLowerCase() : '';
+      const key = resolveJenisSpekPair(rec.bibitOrdered, fallbackJenis).pairKey;
       const candidates = key ? orderSpekIndices.get(key) : undefined;
 
       if (candidates && candidates.length > 0) {
@@ -399,64 +398,80 @@ async function computeListSulamInternal(): Promise<{
         : null;
     const umurForcingStr = umurForcingNum !== null ? String(Math.round(umurForcingNum)) : '';
 
-    // Pisahkan Drop milik Order yang ada vs Drop kelas bibit berbeda (dari Form Drop / kelas baru di lokasi sama)
-    const orderIdSet = new Set<number>(lokOrders.map((o) => o.id));
-    const orderSpekSet = new Set<string>(
-      lokOrders
-        .map((o) => normalizeSpekBibitLabel(o.spekBibit).toLowerCase())
-        .filter((s) => s !== '' && s !== '-')
-    );
+    // Pisahkan Drop milik Order yang ada vs Drop kelas bibit berbeda (membedakan jenis CR vs SC maupun spek)
+    const orderByLokIdMap = new Map<number, (typeof lokOrders)[number]>();
+    const orderPairSet = new Set<string>();
+    for (const ord of lokOrders) {
+      orderByLokIdMap.set(ord.id, ord);
+      const ordPair = resolveJenisSpekPair(ord.spekBibit, jenisBibit);
+      if (ordPair.pairKey) orderPairSet.add(ordPair.pairKey);
+    }
 
     const orderMatchedDrops: typeof allDrops = [];
     const unmatchedSpecDrops: typeof allDrops = [];
     for (const drp of lokDrops) {
-      if (drp.orderId && orderIdSet.has(drp.orderId)) {
-        orderMatchedDrops.push(drp);
-        continue;
-      }
       const validSpek = isValidDropSpekText(drp.bibitOrdered);
-      const normSpek = validSpek ? normalizeSpekBibitLabel(drp.bibitOrdered).toLowerCase() : '-';
+      const drpPair = validSpek ? resolveJenisSpekPair(drp.bibitOrdered, jenisBibit) : null;
+
+      if (drp.orderId && orderByLokIdMap.has(drp.orderId)) {
+        const linkedOrd = orderByLokIdMap.get(drp.orderId)!;
+        const linkedPair = resolveJenisSpekPair(linkedOrd.spekBibit, jenisBibit);
+        if (!drpPair || !drpPair.pairKey || !linkedPair.pairKey || drpPair.pairKey === linkedPair.pairKey) {
+          orderMatchedDrops.push(drp);
+          continue;
+        }
+      }
+
       if (lokOrders.length === 0) {
         unmatchedSpecDrops.push(drp);
-      } else if (normSpek !== '-' && !orderSpekSet.has(normSpek)) {
+      } else if (drpPair && drpPair.pairKey && !orderPairSet.has(drpPair.pairKey)) {
         unmatchedSpecDrops.push(drp);
       } else {
         orderMatchedDrops.push(drp);
       }
     }
 
-    // Kelompokkan unmatchedSpecDrops per kelas/spek bibit agar masing-masing tampil sebagai baris ListSulam
+    // Kelompokkan unmatchedSpecDrops per pasangan (jenis, spek) agar masing-masing tampil sebagai baris ListSulam
     const extraDropGroupMap = new Map<
       string,
-      { normKey: string; spekLabel: string; drops: typeof allDrops; reals: typeof allReals }
+      { pairKey: string; jenisLabel: string; spekLabel: string; drops: typeof allDrops; reals: typeof allReals }
     >();
     for (const drp of unmatchedSpecDrops) {
       const validSpek = isValidDropSpekText(drp.bibitOrdered);
-      const normSpek = validSpek ? normalizeSpekBibitLabel(drp.bibitOrdered).toLowerCase() : '__none__';
-      const displaySpek = validSpek ? drp.bibitOrdered!.trim() : '-';
-      if (!extraDropGroupMap.has(normSpek)) {
-        extraDropGroupMap.set(normSpek, {
-          normKey: normSpek,
+      const drpPair = validSpek ? resolveJenisSpekPair(drp.bibitOrdered, jenisBibit) : null;
+      const groupKey = drpPair?.pairKey || '__none__';
+      const displayJenis = drpPair?.jenis || jenisBibit;
+      const displaySpek =
+        drpPair && drpPair.spek !== '-'
+          ? drpPair.spek
+          : validSpek
+            ? drp.bibitOrdered!.trim()
+            : '-';
+
+      if (!extraDropGroupMap.has(groupKey)) {
+        extraDropGroupMap.set(groupKey, {
+          pairKey: groupKey,
+          jenisLabel: displayJenis,
           spekLabel: displaySpek,
           drops: [],
           reals: [],
         });
       }
-      extraDropGroupMap.get(normSpek)!.drops.push(drp);
+      extraDropGroupMap.get(groupKey)!.drops.push(drp);
     }
 
-    // Alokasikan Real Sulam yang speknya cocok ke extraDropGroups bila tidak terikat ke orderId di lokOrders
+    // Alokasikan Real Sulam yang (jenis, spek)-nya cocok ke extraDropGroups bila tidak terikat ke orderId di lokOrders
     const orderMatchedReals: typeof allReals = [];
     for (const rel of lokReals) {
-      if (rel.orderId && orderIdSet.has(rel.orderId)) {
+      if (rel.orderId && orderByLokIdMap.has(rel.orderId)) {
         orderMatchedReals.push(rel);
         continue;
       }
-      const relSpekNorm = isValidDropSpekText(rel.bibitOrdered)
-        ? normalizeSpekBibitLabel(rel.bibitOrdered).toLowerCase()
+      const relPairKey = isValidDropSpekText(rel.bibitOrdered)
+        ? resolveJenisSpekPair(rel.bibitOrdered, jenisBibit).pairKey
         : '';
-      if (relSpekNorm && extraDropGroupMap.has(relSpekNorm) && !orderSpekSet.has(relSpekNorm)) {
-        extraDropGroupMap.get(relSpekNorm)!.reals.push(rel);
+      if (relPairKey && extraDropGroupMap.has(relPairKey) && !orderPairSet.has(relPairKey)) {
+        extraDropGroupMap.get(relPairKey)!.reals.push(rel);
       } else if (lokOrders.length === 0 && extraDropGroupMap.size > 0) {
         const firstGrp = extraDropGroupMap.values().next().value;
         firstGrp?.reals.push(rel);
@@ -466,8 +481,8 @@ async function computeListSulamInternal(): Promise<{
     }
 
     // Partisi Drop & Real per baris Order agar order baru di lokasi lama (mis. 001A) tidak bercampur
-    const dropBuckets = partitionRecordsByOrder(lokOrders, orderMatchedDrops);
-    const realBuckets = partitionRecordsByOrder(lokOrders, orderMatchedReals);
+    const dropBuckets = partitionRecordsByOrder(lokOrders, orderMatchedDrops, jenisBibit);
+    const realBuckets = partitionRecordsByOrder(lokOrders, orderMatchedReals, jenisBibit);
 
     for (let ordIdx = 0; ordIdx < lokOrders.length; ordIdx++) {
       const ord = lokOrders[ordIdx];
@@ -504,12 +519,16 @@ async function computeListSulamInternal(): Promise<{
       const rawKp = ord?.keteranganProses?.trim();
       const canonicalKp = rawKp ? prosesMap.get(rawKp.toLowerCase()) || rawKp : '-';
 
+      const ordPair = resolveJenisSpekPair(ord?.spekBibit, jenisBibit);
+      const ordJenisBibit = ordPair.jenis || jenisBibit;
+      const ordSpekDisplay = ordPair.spek !== '-' ? ordPair.spek : (ord?.spekBibit || '-');
+
       allCalculatedRows.push({
         orderId: ord?.id ?? null,
         wilayah: rowWil,
         lokasi: displayLokasi,
         stsSaatIni,
-        jenisBibit,
+        jenisBibit: ordJenisBibit,
         kelasBibit,
         tglRawat: tglRawatStr,
         tglFMax: tglFMaxStr,
@@ -529,7 +548,7 @@ async function computeListSulamInternal(): Promise<{
         sulamPct,
         sulamPctNum,
         sulamLastDate: sulamLastDateStr,
-        spekBibit: ord?.spekBibit || '-',
+        spekBibit: ordSpekDisplay,
         keteranganProses: canonicalKp,
         keteranganMati: ord?.keteranganMati || '-',
         keteranganRitase: ord?.keteranganRitase || '-',
@@ -541,7 +560,7 @@ async function computeListSulamInternal(): Promise<{
         wilayah: cleanOptionalText(rowWil || wil),
         lokasi: cleanLok,
         stsSaatIni: cleanOptionalText(stsSaatIni),
-        jenisBibit: cleanOptionalText(jenisBibit),
+        jenisBibit: cleanOptionalText(ordJenisBibit),
         kelasBibit: cleanOptionalText(kelasBibit),
         tglRawat: matchedMaster?.tglRawat ?? null,
         tglFMax: tglFMaxDate,
@@ -556,7 +575,7 @@ async function computeListSulamInternal(): Promise<{
         sulamSaldo,
         sulamPct: sulamPct === '-' ? null : sulamPctNum,
         sulamLastDate: rowLastDate,
-        spekBibit: cleanOptionalText(ord?.spekBibit),
+        spekBibit: cleanOptionalText(ordSpekDisplay),
         keteranganProses: cleanOptionalText(canonicalKp),
         keteranganMati: cleanOptionalText(ord?.keteranganMati),
         keteranganRitase: cleanOptionalText(ord?.keteranganRitase),
@@ -582,7 +601,7 @@ async function computeListSulamInternal(): Promise<{
         wilayah: wil,
         lokasi: displayLokasi,
         stsSaatIni,
-        jenisBibit,
+        jenisBibit: grp.jenisLabel,
         kelasBibit,
         tglRawat: tglRawatStr,
         tglFMax: tglFMaxStr,
@@ -613,7 +632,7 @@ async function computeListSulamInternal(): Promise<{
         wilayah: cleanOptionalText(wil),
         lokasi: cleanLok,
         stsSaatIni: cleanOptionalText(stsSaatIni),
-        jenisBibit: cleanOptionalText(jenisBibit),
+        jenisBibit: cleanOptionalText(grp.jenisLabel),
         kelasBibit: cleanOptionalText(kelasBibit),
         tglRawat: matchedMaster?.tglRawat ?? null,
         tglFMax: tglFMaxDate,

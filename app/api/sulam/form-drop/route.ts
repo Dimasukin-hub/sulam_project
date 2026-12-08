@@ -6,23 +6,48 @@ import {
   resolveSulamSpekRit,
   syncListSulamTable,
 } from '@/lib/sulamFormSync';
-import { computeConvertedDropRit, normalizeSpekBibitLabel } from '@/lib/sulamClassOptions';
+import {
+  computeConvertedDropRit,
+  resolveJenisSpekPair,
+  splitJenisSpekPrefix,
+} from '@/lib/sulamClassOptions';
 
 export const dynamic = 'force-dynamic';
 
+function buildEffectiveDropClass(
+  cleanJenisOrder: string | null,
+  cleanKelas: string | null,
+  locationJenis?: string | null
+): { matchLabel: string | null; bibitOrderedToStore: string | null } {
+  const dropPrefix = splitJenisSpekPrefix(cleanKelas).jenis;
+  const fallbackJenis = (locationJenis || '').trim().toUpperCase();
+  const effectiveJenis = dropPrefix || fallbackJenis;
+  const effectiveSpek = cleanJenisOrder || (cleanKelas ? splitJenisSpekPrefix(cleanKelas).spek : '');
+  const matchLabel =
+    effectiveJenis && effectiveSpek && effectiveSpek !== '-'
+      ? `${effectiveJenis} - ${effectiveSpek}`
+      : cleanJenisOrder || cleanKelas || null;
+
+  const isDifferentJenis = Boolean(dropPrefix && (!fallbackJenis || dropPrefix !== fallbackJenis));
+  const bibitOrderedToStore = isDifferentJenis
+    ? `${dropPrefix} - ${effectiveSpek && effectiveSpek !== '-' ? effectiveSpek : splitJenisSpekPrefix(cleanKelas).spek}`
+    : cleanJenisOrder || cleanKelas || null;
+
+  return { matchLabel, bibitOrderedToStore };
+}
+
 async function resolveMatchingOrderForDrop(
   cleanLokasi: string,
-  jenisBibitOrder: string | null,
-  explicitOrderId?: number | null
+  targetBibitLabel: string | null,
+  explicitOrderId?: number | null,
+  locationJenis?: string | null
 ) {
+  const targetPair = resolveJenisSpekPair(targetBibitLabel, locationJenis);
   if (explicitOrderId && !isNaN(Number(explicitOrderId))) {
     const ord = await prisma.masterDataOrderSulam.findUnique({ where: { id: Number(explicitOrderId) } });
     if (ord && ord.lokasi.trim().toUpperCase() === cleanLokasi) {
-      if (
-        !jenisBibitOrder ||
-        normalizeSpekBibitLabel(ord.spekBibit).toLowerCase() ===
-          normalizeSpekBibitLabel(jenisBibitOrder).toLowerCase()
-      ) {
+      const ordPair = resolveJenisSpekPair(ord.spekBibit, locationJenis);
+      if (!targetPair.pairKey || ordPair.pairKey === targetPair.pairKey) {
         return ord;
       }
     }
@@ -32,12 +57,11 @@ async function resolveMatchingOrderForDrop(
     orderBy: [{ tanggalOrder: 'desc' }, { id: 'desc' }],
   });
   if (orders.length === 0) return null;
-  if (jenisBibitOrder) {
-    const normTarget = normalizeSpekBibitLabel(jenisBibitOrder).toLowerCase();
-    const specMatch = orders.find(
-      (o) => normalizeSpekBibitLabel(o.spekBibit).toLowerCase() === normTarget
+  if (targetPair.pairKey) {
+    const pairMatch = orders.find(
+      (o) => resolveJenisSpekPair(o.spekBibit, locationJenis).pairKey === targetPair.pairKey
     );
-    return specMatch || null;
+    return pairMatch || null;
   }
   return orders[0];
 }
@@ -148,10 +172,20 @@ export async function POST(request: NextRequest) {
       const cleanKelas = it.kelasBibit ? String(it.kelasBibit).trim() : null;
       const cleanJenisOrder = it.jenisBibitOrder ? String(it.jenisBibitOrder).trim() : null;
 
+      const statusLok = await prisma.masterStatusLokasi.findFirst({
+        where: { lokasi: cleanLokasi },
+        select: { jenis: true },
+      });
+      const { matchLabel, bibitOrderedToStore } = buildEffectiveDropClass(
+        cleanJenisOrder,
+        cleanKelas,
+        statusLok?.jenis
+      );
       const matchedOrder = await resolveMatchingOrderForDrop(
         cleanLokasi,
-        cleanJenisOrder || cleanKelas,
-        it.orderId ? Number(it.orderId) : null
+        matchLabel,
+        it.orderId ? Number(it.orderId) : null,
+        statusLok?.jenis
       );
       const resolvedOrderId = matchedOrder?.id ?? null;
 
@@ -182,7 +216,7 @@ export async function POST(request: NextRequest) {
             lokasi: cleanLokasi,
             orderId: resolvedOrderId,
             tanggal: dropDate,
-            bibitOrdered: cleanJenisOrder || cleanKelas || null,
+            bibitOrdered: bibitOrderedToStore,
             stdRit,
             jumlahRit: convertedTotalRit,
             hasilBtg: btgTotal,
@@ -270,10 +304,20 @@ export async function PUT(request: NextRequest) {
     const oldJenisUnit =
       existing.cd > 0 && existing.fuso > 0 ? 'CD + FUSO' : existing.fuso > 0 ? 'FUSO' : 'CD';
 
+    const statusLok = await prisma.masterStatusLokasi.findFirst({
+      where: { lokasi: cleanLokasi },
+      select: { jenis: true },
+    });
+    const { matchLabel, bibitOrderedToStore } = buildEffectiveDropClass(
+      cleanJenisOrder,
+      cleanKelas,
+      statusLok?.jenis
+    );
     const matchedOrder = await resolveMatchingOrderForDrop(
       cleanLokasi,
-      cleanJenisOrder || cleanKelas,
-      orderId ? Number(orderId) : existing.orderId
+      matchLabel,
+      orderId ? Number(orderId) : existing.orderId,
+      statusLok?.jenis
     );
     const resolvedOrderId = matchedOrder?.id ?? null;
 
@@ -323,7 +367,7 @@ export async function PUT(request: NextRequest) {
             lokasi: cleanLokasi,
             orderId: resolvedOrderId,
             tanggal: newDropDate,
-            bibitOrdered: cleanJenisOrder || cleanKelas,
+            bibitOrdered: bibitOrderedToStore,
             stdRit: newStdRit,
             jumlahRit: newConvertedRit,
             hasilBtg: newBtgTotal,
@@ -338,7 +382,7 @@ export async function PUT(request: NextRequest) {
             lokasi: cleanLokasi,
             orderId: resolvedOrderId,
             tanggal: newDropDate,
-            bibitOrdered: cleanJenisOrder || cleanKelas,
+            bibitOrdered: bibitOrderedToStore,
             stdRit: newStdRit,
             jumlahRit: newConvertedRit,
             hasilBtg: newBtgTotal,
