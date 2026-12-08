@@ -669,12 +669,21 @@ export default function FormOrderSulamView() {
                         value={isLokOpen ? slot.lokasiSearch : slot.lokasi || ''}
                         onChange={(e) => {
                           const val = e.target.value.toUpperCase();
-                          updateSlot(slot.id, { lokasiSearch: val });
-                          setOpenLokasiSlotId(slot.id);
+                          const trimmed = val.trim();
                           const exactMatch = lokasiList.find(
-                            (l) => l.lokasi.trim().toUpperCase() === val.trim()
+                            (l) => l.lokasi.trim().toUpperCase() === trimmed
                           );
-                          if (exactMatch) handleLokasiChange(slot.id, exactMatch.lokasi);
+                          if (exactMatch) {
+                            handleLokasiChange(slot.id, exactMatch.lokasi);
+                          } else {
+                            updateSlot(slot.id, {
+                              lokasi: trimmed,
+                              lokasiSearch: val,
+                              lastOrderDate: null,
+                              lastOrderRit: null,
+                            });
+                          }
+                          setOpenLokasiSlotId(slot.id);
                         }}
                         onFocus={() => {
                           updateSlot(slot.id, { lokasiSearch: slot.lokasi || '' });
@@ -698,9 +707,25 @@ export default function FormOrderSulamView() {
 
                     {isLokOpen && (
                       <div className="absolute left-0 right-0 top-full mt-1 max-h-52 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl z-50 divide-y divide-slate-100 dark:divide-slate-800">
+                        {slot.lokasiSearch.trim() &&
+                          !lokasiList.some(
+                            (l) => l.lokasi.trim().toUpperCase() === slot.lokasiSearch.trim().toUpperCase()
+                          ) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleLokasiChange(slot.id, slot.lokasiSearch.trim().toUpperCase());
+                                setOpenLokasiSlotId(null);
+                              }}
+                              className="w-full px-3 py-2 text-left text-xs bg-emerald-50/70 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                            >
+                              <span>+ Gunakan lokasi baru: {slot.lokasiSearch.trim().toUpperCase()}</span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white">Baru</span>
+                            </button>
+                          )}
                         {filteredLokasiList.length === 0 ? (
                           <div className="p-3 text-center text-slate-400 text-xs">
-                            Lokasi tidak ditemukan
+                            Lokasi tidak ditemukan di master — gunakan opsi lokasi baru di atas
                           </div>
                         ) : (
                           filteredLokasiList.map((item) => (
@@ -752,8 +777,18 @@ export default function FormOrderSulamView() {
                     <input
                       type="text"
                       value={slot.wilayah}
-                      readOnly
-                      className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-semibold cursor-not-allowed text-xs"
+                      readOnly={lokasiList.some(
+                        (l) => l.lokasi.trim().toUpperCase() === slot.lokasi.trim().toUpperCase() && Boolean(l.wilayah)
+                      )}
+                      onChange={(e) => updateSlot(slot.id, { wilayah: e.target.value.toUpperCase() })}
+                      placeholder="Contoh: AW01"
+                      className={`w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold text-xs ${
+                        lokasiList.some(
+                          (l) => l.lokasi.trim().toUpperCase() === slot.lokasi.trim().toUpperCase() && Boolean(l.wilayah)
+                        )
+                          ? 'bg-slate-100 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 cursor-not-allowed'
+                          : 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 uppercase'
+                      }`}
                     />
                   </div>
 
@@ -1131,7 +1166,7 @@ export default function FormOrderSulamView() {
                       </div>
                       <div className="text-[10px] flex items-center justify-between gap-1 mt-0.5">
                         <span className="truncate">
-                          {t.managerPmApprovedAt ? t.managerPmApprovedByName || 'Approved' : 'Menunggu'}
+                          {t.managerPmApprovedAt ? t.managerPmApprovedByName || 'Diketahui' : 'Menunggu'}
                         </span>
                         <button
                           type="button"

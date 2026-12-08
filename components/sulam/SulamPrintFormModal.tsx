@@ -45,17 +45,88 @@ function formatKebutuhanRit(cd?: number | string, fuso?: number | string) {
   return parts.length > 0 ? parts.join(', ') : '-';
 }
 
-function renderStamp(label: string, name?: string | null) {
+function renderStamp(label: string, name?: string | null, stampKey = 'stamp') {
   if (!name) return null;
+  const uid = stampKey.replace(/[^a-zA-Z0-9_-]/g, '');
+  const dotPatternId = `stampDots-${uid}`;
+  const topArcId = `stampTopArc-${uid}`;
+  const bottomArcId = `stampBottomArc-${uid}`;
+  const centerText = label.toUpperCase() === 'APPROVE' ? 'APPROVED' : label.toUpperCase();
+
   return (
-    <div className="flex flex-col items-center justify-center gap-1">
-      <div className="w-[68px] h-[68px] rounded-full border-[2.5px] border-emerald-700 bg-emerald-50/75 flex items-center justify-center p-1 -rotate-12 shadow-2xs">
-        <div className="w-full h-full rounded-full border border-dashed border-emerald-600/80 flex items-center justify-center">
-          <span className="text-[10.5px] font-black uppercase tracking-widest text-emerald-700 select-none">
-            {label}
-          </span>
-        </div>
-      </div>
+    <div className="flex flex-col items-center justify-center gap-0.5">
+      <svg
+        viewBox="0 0 120 120"
+        className="w-[78px] h-[78px] -rotate-12 select-none overflow-visible"
+        aria-label={centerText}
+      >
+        <defs>
+          <pattern id={dotPatternId} width="4" height="4" patternUnits="userSpaceOnUse">
+            <circle cx="1.6" cy="1.6" r="0.85" fill="#059669" fillOpacity="0.28" />
+          </pattern>
+          {/* Lingkaran teks melengkung atas (searah jarum jam) */}
+          <path id={topArcId} d="M 24,60 A 36,36 0 1,1 96,60" />
+          {/* Lingkaran teks melengkung bawah (kiri ke kanan, menghadap tegak) */}
+          <path id={bottomArcId} d="M 19,63 A 41,41 0 0,0 101,63" />
+        </defs>
+
+        {/* Isi tekstur titik bagian dalam */}
+        <circle cx="60" cy="60" r="30" fill={`url(#${dotPatternId})`} />
+
+        {/* Ring luar ganda & ring dalam sesuai desain cap */}
+        <circle cx="60" cy="60" r="50" fill="none" stroke="#059669" strokeWidth="3.2" />
+        <circle cx="60" cy="60" r="45.5" fill="none" stroke="#059669" strokeWidth="1.2" />
+        <circle cx="60" cy="60" r="31.5" fill="none" stroke="#059669" strokeWidth="1.3" />
+
+        {/* Teks atas & bawah */}
+        <text
+          fill="#047857"
+          fontSize="8.8"
+          fontWeight="800"
+          letterSpacing="1.2"
+          fontFamily="Arial, Helvetica, sans-serif"
+        >
+          <textPath href={`#${topArcId}`} startOffset="50%" textAnchor="middle">
+            ESTATE PG1
+          </textPath>
+        </text>
+        <text
+          fill="#047857"
+          fontSize="7.5"
+          fontWeight="800"
+          letterSpacing="0.8"
+          fontFamily="Arial, Helvetica, sans-serif"
+        >
+          <textPath href={`#${bottomArcId}`} startOffset="50%" textAnchor="middle">
+            GREAT GIANT FOODS
+          </textPath>
+        </text>
+
+        {/* Pita tengah APPROVED dengan latar putih & garis atas-bawah */}
+        <rect
+          x="3"
+          y="46"
+          width="114"
+          height="28"
+          rx="2.5"
+          fill="#ffffff"
+          fillOpacity="0.96"
+        />
+        <line x1="4" y1="47.5" x2="116" y2="47.5" stroke="#059669" strokeWidth="2.4" />
+        <line x1="4" y1="72.5" x2="116" y2="72.5" stroke="#059669" strokeWidth="2.4" />
+        <text
+          x="60"
+          y="64.5"
+          textAnchor="middle"
+          fill="#047857"
+          fontSize={centerText.length > 8 ? '12.5' : '15.5'}
+          fontWeight="900"
+          letterSpacing="1.1"
+          fontFamily="Arial, Helvetica, sans-serif"
+        >
+          {centerText}
+        </text>
+      </svg>
       <span className="text-[9.5px] font-bold text-slate-800 max-w-[140px] truncate">{name}</span>
     </div>
   );
@@ -250,7 +321,7 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
               <div className="flex flex-col items-center">
                 <div className="h-24 w-full flex flex-col items-center justify-center">
                   {doc.kasbunApprovedByName ? (
-                    renderStamp('Approve', doc.kasbunApprovedByName)
+                    renderStamp('APPROVED', doc.kasbunApprovedByName, 'kasbun')
                   ) : doc.pemohonName ? (
                     <span className="text-[10px] font-bold text-slate-700 px-2 py-0.5">
                       {doc.pemohonName}
@@ -263,7 +334,7 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
 
               <div className="flex flex-col items-center">
                 <div className="h-24 w-full flex flex-col items-center justify-center">
-                  {renderStamp('Approve', doc.kaDivApprovedByName)}
+                  {renderStamp('APPROVED', doc.kaDivApprovedByName, 'kawil')}
                 </div>
                 <div className="border-b border-black w-32 sm:w-36 mb-1"></div>
                 <span className="font-bold text-slate-900">Ka Wil</span>
@@ -271,7 +342,7 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
 
               <div className="flex flex-col items-center">
                 <div className="h-24 w-full flex flex-col items-center justify-center">
-                  {renderStamp('Approve', doc.kaBagPlantingApprovedByName)}
+                  {renderStamp('APPROVED', doc.kaBagPlantingApprovedByName, 'kabag')}
                 </div>
                 <div className="border-b border-black w-32 sm:w-36 mb-1"></div>
                 <span className="font-bold text-slate-900">Ka Bag Planting PG</span>
@@ -279,7 +350,7 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
 
               <div className="flex flex-col items-center">
                 <div className="h-24 w-full flex flex-col items-center justify-center">
-                  {renderStamp('Approve', doc.managerPmApprovedByName)}
+                  {renderStamp('MENGETAHUI', doc.managerPmApprovedByName, 'manager')}
                 </div>
                 <div className="border-b border-black w-32 sm:w-36 mb-1"></div>
                 <span className="font-bold text-slate-900">Manager FE</span>

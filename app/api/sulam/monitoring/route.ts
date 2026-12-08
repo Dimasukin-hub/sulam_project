@@ -13,6 +13,7 @@ import {
 } from '@/lib/listSulamCalculator';
 import { syncAllSulamData } from '@/lib/sulamMasterSync';
 import { isAuthorizedForSulamForm } from '@/lib/sulamFormSync';
+import { loadSulamPrioritySettings } from '@/lib/sulamPriorityConfigServer';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,7 +43,7 @@ export async function GET(request: NextRequest) {
     const limit = Math.max(1, Math.min(500, parseInt(searchParams.get('limit') || '50', 10)));
 
     // Kalkulasi baris tabel Monitoring & sinkronisasi ListSulam DB per baris Order
-    const [{ allCalculatedRows, prosesList }, initialDbListRows, masterSpekRows] = await Promise.all([
+    const [{ allCalculatedRows, prosesList }, initialDbListRows, masterSpekRows, prioritySettings] = await Promise.all([
       computeListSulamRows(),
       prisma.listSulam.findMany({
         select: { orderId: true, spekBibit: true, keteranganProses: true, dropDev: true },
@@ -51,6 +52,7 @@ export async function GET(request: NextRequest) {
         orderBy: { id: 'asc' },
         select: { spekBBSulamBtg: true, cd: true },
       }),
+      loadSulamPrioritySettings(),
     ]);
 
     let dbListRows = initialDbListRows;
@@ -290,6 +292,7 @@ export async function GET(request: NextRequest) {
       alasanSulam,
       sortBy,
       sortOrder,
+      prioritySettings,
     });
 
     const totalCount = filteredListRows.length;
@@ -307,6 +310,7 @@ export async function GET(request: NextRequest) {
       distribusiKebutuhanBibitChart,
       prosesList,
       availableLocations,
+      priorityConfig: prioritySettings,
       rows: paginatedRows,
       pagination: {
         page,

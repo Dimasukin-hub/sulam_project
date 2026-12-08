@@ -343,7 +343,7 @@ export default function ApprovalOrderView() {
 
   const getNextApprovalLevel = (t: any): 1 | 2 | 3 | null => {
     const st = String(t.status || '').toUpperCase();
-    if (['APPROVED', 'DITOLAK', 'ANTRIAN', 'REAL_DROP', 'REAL_TANAM', 'CLOSE'].includes(st)) {
+    if (['DITOLAK', 'ANTRIAN', 'REAL_DROP', 'REAL_TANAM', 'CLOSE'].includes(st)) {
       return null;
     }
     if (!t.kaDivApprovedAt) return 1;
@@ -1119,7 +1119,9 @@ export default function ApprovalOrderView() {
                                 {t.status === 'DITOLAK'
                                   ? 'Order Ditolak'
                                   : isCurrent
-                                  ? 'Menunggu Persetujuan'
+                                  ? st.level === 3
+                                    ? 'Menunggu Diketahui'
+                                    : 'Menunggu Persetujuan'
                                   : 'Menunggu Tahap Sebelumnya'}
                               </div>
                             )}
@@ -1150,6 +1152,16 @@ export default function ApprovalOrderView() {
                         <span className="text-rose-700 dark:text-rose-400 font-bold">
                           Tiket Ditolak — Proses approval dihentikan
                         </span>
+                      ) : nextLevel === 3 ? (
+                        <span>
+                          <span className="text-emerald-700 dark:text-emerald-400 font-bold">
+                            Approved oleh Ka Wil &amp; Ka Bag Planting PG (Aktif di Monitoring Sulam)
+                          </span>{' '}
+                          • Tahap berikutnya:{' '}
+                          <b className="text-slate-800 dark:text-slate-200">
+                            Mengetahui ({PIC_ROLE_META[LEVEL_TO_ROLE[3]].label})
+                          </b>
+                        </span>
                       ) : nextLevel ? (
                         <span>
                           Tahap berikutnya:{' '}
@@ -1160,7 +1172,7 @@ export default function ApprovalOrderView() {
                         </span>
                       ) : (
                         <span className="text-emerald-700 dark:text-emerald-400 font-bold">
-                          Semua 3 level approval selesai — Data order aktif di Monitoring Sulam
+                          Approval &amp; Diketahui lengkap — Data order aktif di Monitoring Sulam
                         </span>
                       )}
                     </div>
@@ -1169,8 +1181,8 @@ export default function ApprovalOrderView() {
                       <div className="flex flex-wrap items-center gap-2">
                         {approvalCheck.allowed ? (
                           <>
-                            {/* Tombol Tolak untuk Level 1 (Ka Wil) & Level 2 (Ka Bag Planting PG) (+ Admin) */}
-                            {(nextLevel === 1 || nextLevel === 2 || isSuperOrAdmin) && (
+                            {/* Tombol Tolak untuk Ka Wil, Ka Bag Planting PG, dan Manager FE */}
+                            {(nextLevel === 1 || nextLevel === 2 || nextLevel === 3 || isSuperOrAdmin) && (
                               <button
                                 type="button"
                                 disabled={actionLoadingId === t.id}
@@ -1214,7 +1226,9 @@ export default function ApprovalOrderView() {
                                 <>
                                   <CheckCircle2 className="w-3.5 h-3.5" />
                                   <span>
-                                    Approve Level {nextLevel} ({PIC_ROLE_META[LEVEL_TO_ROLE[nextLevel]].label})
+                                    {nextLevel === 3
+                                      ? `Mengetahui (${PIC_ROLE_META[LEVEL_TO_ROLE[nextLevel]].label})`
+                                      : `Approve Level ${nextLevel} (${PIC_ROLE_META[LEVEL_TO_ROLE[nextLevel]].label})`}
                                   </span>
                                 </>
                               )}

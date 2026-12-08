@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import ExcelJS from 'exceljs';
 import { computeListSulamRows, filterAndSortListSulamRows } from '@/lib/listSulamCalculator';
 import { parseSulamPeriodParams } from '@/lib/sulamClassOptions';
+import { loadSulamPrioritySettings } from '@/lib/sulamPriorityConfigServer';
 
 export const dynamic = 'force-dynamic';
 
@@ -76,7 +77,10 @@ export async function GET(request: NextRequest) {
     const sortBy = searchParams.get('sortBy')?.trim() || '';
     const sortOrder: 'asc' | 'desc' = searchParams.get('sortOrder') === 'desc' ? 'desc' : 'asc';
 
-    const { allCalculatedRows } = await computeListSulamRows();
+    const [{ allCalculatedRows }, prioritySettings] = await Promise.all([
+      computeListSulamRows(),
+      loadSulamPrioritySettings(),
+    ]);
     const exportRows = filterAndSortListSulamRows(allCalculatedRows, {
       proses,
       wilayah,
@@ -89,6 +93,7 @@ export async function GET(request: NextRequest) {
       alasanSulam,
       sortBy,
       sortOrder,
+      prioritySettings,
     });
 
     const workbook = new ExcelJS.Workbook();

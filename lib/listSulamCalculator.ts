@@ -7,6 +7,7 @@ import {
   SulamPeriodRange,
 } from '@/lib/sulamClassOptions';
 import { compareUtcCalendarDates } from '@/lib/sulamUploadHelper';
+import { compareSulamPriorityRows, SulamPrioritySettings } from '@/lib/sulamPriorityConfig';
 
 export interface ListSulamCalculatedRow {
   orderId: number | null;
@@ -701,6 +702,7 @@ export interface ListSulamFilterSortParams {
   alasanSulam?: string;
   sortBy?: string;
   sortOrder?: 'asc' | 'desc';
+  prioritySettings?: SulamPrioritySettings | null;
 }
 
 export function normalizeSulamProsesKey(val?: string | null): string {
@@ -852,6 +854,9 @@ export function filterAndSortListSulamRows(
   const sortBy = params.sortBy?.trim() || '';
   const sortOrder: 'asc' | 'desc' = params.sortOrder === 'desc' ? 'desc' : 'asc';
   if (sortBy === 'no') {
+    if (params.prioritySettings?.isCustomized) {
+      result = [...result].sort((a, b) => compareSulamPriorityRows(a, b, params.prioritySettings));
+    }
     if (sortOrder === 'desc') {
       result = [...result].reverse();
     }
@@ -938,6 +943,8 @@ export function filterAndSortListSulamRows(
       }
       return cmp !== 0 ? cmp : compareStrings(a.lokasi, b.lokasi, 'asc');
     });
+  } else if (params.prioritySettings?.isCustomized) {
+    result = [...result].sort((a, b) => compareSulamPriorityRows(a, b, params.prioritySettings));
   }
 
   return result;
