@@ -1,5 +1,11 @@
 import { prisma } from '@/lib/prisma';
-import { buildSpekCapMap, findSpekCapacity, normalizeSulamWilayah, SulamSpekCap } from '@/lib/sulamClassOptions';
+import {
+  buildSpekCapMap,
+  findSpekCapacity,
+  normalizeSpekBibitLabel,
+  normalizeSulamWilayah,
+  SulamSpekCap,
+} from '@/lib/sulamClassOptions';
 import { compareUtcCalendarDates } from '@/lib/sulamUploadHelper';
 import { syncListSulamTable } from '@/lib/listSulamCalculator';
 
@@ -214,6 +220,19 @@ export async function syncAllSulamData(): Promise<{ syncedCount: number }> {
   const spekCapMap = buildSpekCapMap(speks);
   const orderMap = buildLatestOrderLookupMap(orders);
   const orderByIdMap = new Map(orders.map((o) => [o.id, o]));
+  const ordersByLokMap = new Map<string, (typeof orders)[number][]>();
+  for (const ord of orders) {
+    const lok = ord.lokasi.trim().toUpperCase();
+    if (!lok) continue;
+    if (!ordersByLokMap.has(lok)) ordersByLokMap.set(lok, []);
+    ordersByLokMap.get(lok)!.push(ord);
+  }
+
+  const toOrderLookupInfo = (ord: (typeof orders)[number]): OrderLookupInfo => ({
+    spekBibit: isValidSulamSpekName(ord.spekBibit) ? ord.spekBibit!.trim() : null,
+    tanggalOrder: ord.tanggalOrder ?? null,
+    wilayah: normalizeSulamWilayah(ord.wilayah) || null,
+  });
 
   const orderUpdates: Array<{ id: number; jumlah: number; wilayah: string | null }> = [];
   for (const ord of orders) {
@@ -232,13 +251,19 @@ export async function syncAllSulamData(): Promise<{ syncedCount: number }> {
   for (const d of drops) {
     const lok = d.lokasi.trim().toUpperCase();
     const explicitOrder = d.orderId ? orderByIdMap.get(d.orderId) : undefined;
-    const matchedOrder = explicitOrder
-      ? {
-          spekBibit: isValidSulamSpekName(explicitOrder.spekBibit) ? explicitOrder.spekBibit!.trim() : null,
-          tanggalOrder: explicitOrder.tanggalOrder ?? null,
-          wilayah: normalizeSulamWilayah(explicitOrder.wilayah) || null,
-        }
-      : orderMap.get(lok);
+    let matchedOrder: OrderLookupInfo | undefined;
+    if (explicitOrder) {
+      matchedOrder = toOrderLookupInfo(explicitOrder);
+    } else if (isValidSulamSpekName(d.bibitOrdered)) {
+      const targetNorm = normalizeSpekBibitLabel(d.bibitOrdered).toLowerCase();
+      const lokOrds = ordersByLokMap.get(lok) || [];
+      const specOrd = lokOrds.find(
+        (o) => normalizeSpekBibitLabel(o.spekBibit).toLowerCase() === targetNorm
+      );
+      matchedOrder = specOrd ? toOrderLookupInfo(specOrd) : undefined;
+    } else {
+      matchedOrder = orderMap.get(lok);
+    }
     const derived = deriveMasterDropFields(
       {
         hasilHa: d.hasilHa,

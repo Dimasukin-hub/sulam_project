@@ -84,6 +84,13 @@ interface ListSulamDbSyncRow {
   keteranganRitase: string | null;
 }
 
+function isValidDropSpekText(val?: string | null): boolean {
+  const cleaned = (val || '').trim();
+  if (!cleaned || cleaned === '-' || cleaned === '0') return false;
+  if (/^\d+(\.\d+)?$/.test(cleaned)) return false;
+  return true;
+}
+
 /**
  * Compute all ListSulam columns using MasterStatusLokasi (Sts Saat Ini = statusLengkap, Wil = strucPlant)
  * and isolated per-order Drop / Real allocation.
@@ -93,7 +100,7 @@ async function computeListSulamInternal(): Promise<{
   prosesList: string[];
   dbSyncRows: ListSulamDbSyncRow[];
 }> {
-  const [masterLocations, allOrders, allDrops, allReals] = await Promise.all([
+  const [masterLocations, allOrders, allDrops, allReals, formDrops] = await Promise.all([
     prisma.masterStatusLokasi.findMany({
       orderBy: [{ strucPlant: 'asc' }, { lokasi: 'asc' }],
     }),
@@ -105,6 +112,10 @@ async function computeListSulamInternal(): Promise<{
     }),
     prisma.masterDataRealSulam.findMany({
       orderBy: [{ tanggal: 'desc' }, { id: 'desc' }],
+    }),
+    prisma.formDropSulam.findMany({
+      select: { lokasi: true, wilayah: true },
+      orderBy: [{ id: 'desc' }],
     }),
   ]);
 
@@ -169,10 +180,26 @@ async function computeListSulamInternal(): Promise<{
     realsByLokMap.get(lok)!.push(rel);
   }
 
-  // Sertakan hanya lokasi yang memiliki data order pada MasterDataOrderSulam
-  // sehingga jumlah baris "Semua Proses" sama persis dengan isi MasterDataOrderSulam.
-  // MasterStatusLokasi tetap dipakai sebagai referensi lookup kolom tanaman.
+  // Lokasi yang diinput lewat Form Drop Sulam (ikut dibuatkan baris ListSulam meski ordernya belum ada)
+  const formDropLocations = new Set<string>();
+  const formDropWilayahMap = new Map<string, string>();
+  for (const fd of formDrops) {
+    const lok = fd.lokasi.trim().toUpperCase();
+    if (!lok) continue;
+    formDropLocations.add(lok);
+    if (fd.wilayah && fd.wilayah.trim() && !formDropWilayahMap.has(lok)) {
+      formDropWilayahMap.set(lok, fd.wilayah.trim().toUpperCase());
+    }
+  }
+
+  // Sertakan lokasi yang memiliki order di MasterDataOrderSulam PLUS lokasi inputan Form Drop Sulam
+  // (tanpa menyeret lokasi upload Excel Drop/Real lama yang tidak terorder).
   const activeSulamKeys = new Set<string>(ordersByLokMap.keys());
+  for (const lok of formDropLocations) {
+    if (dropsByLokMap.has(lok)) {
+      activeSulamKeys.add(lok);
+    }
+  }
   const filteredMasterLocationKeys = orderedLocationKeys.filter((lok) => activeSulamKeys.has(lok));
   const extraLocations: string[] = [];
   for (const lok of activeSulamKeys) {
@@ -341,8 +368,11 @@ async function computeListSulamInternal(): Promise<{
     const lokDrops = dropsByLokMap.get(cleanLok) || [];
     const lokReals = realsByLokMap.get(cleanLok) || [];
 
-    // #1 Wilayah (MasterStatusLokasi.strucPlant -> fallback MasterDataOrderSulam.wilayah)
-    const fallbackOrderWil = lokOrders.find((o) => o.wilayah && o.wilayah.trim())?.wilayah?.trim().toUpperCase() || '';
+    // #1 Wilayah (MasterStatusLokasi.strucPlant -> fallback MasterDataOrderSulam.wilayah -> FormDropSulam.wilayah)
+    const fallbackOrderWil =
+      lokOrders.find((o) => o.wilayah && o.wilayah.trim())?.wilayah?.trim().toUpperCase() ||
+      formDropWilayahMap.get(cleanLok) ||
+      '';
     const wil = normalizeSulamWilayah(matchedMaster?.strucPlant?.trim() || fallbackOrderWil || '');
     const jenisBibit = matchedMaster?.jenis?.trim() || '';
     const kelasBibit = matchedMaster?.kelas?.trim() || '';
@@ -369,13 +399,78 @@ async function computeListSulamInternal(): Promise<{
         : null;
     const umurForcingStr = umurForcingNum !== null ? String(Math.round(umurForcingNum)) : '';
 
-    // Partisi Drop & Real per baris Order agar order baru di lokasi lama (mis. 001A) tidak bercampur
-    const orderEntries = lokOrders.length > 0 ? lokOrders : [null];
-    const dropBuckets = partitionRecordsByOrder(orderEntries, lokDrops);
-    const realBuckets = partitionRecordsByOrder(orderEntries, lokReals);
+    // Pisahkan Drop milik Order yang ada vs Drop kelas bibit berbeda (dari Form Drop / kelas baru di lokasi sama)
+    const orderIdSet = new Set<number>(lokOrders.map((o) => o.id));
+    const orderSpekSet = new Set<string>(
+      lokOrders
+        .map((o) => normalizeSpekBibitLabel(o.spekBibit).toLowerCase())
+        .filter((s) => s !== '' && s !== '-')
+    );
 
-    for (let ordIdx = 0; ordIdx < orderEntries.length; ordIdx++) {
-      const ord = orderEntries[ordIdx];
+    const orderMatchedDrops: typeof allDrops = [];
+    const unmatchedSpecDrops: typeof allDrops = [];
+    for (const drp of lokDrops) {
+      if (drp.orderId && orderIdSet.has(drp.orderId)) {
+        orderMatchedDrops.push(drp);
+        continue;
+      }
+      const validSpek = isValidDropSpekText(drp.bibitOrdered);
+      const normSpek = validSpek ? normalizeSpekBibitLabel(drp.bibitOrdered).toLowerCase() : '-';
+      if (lokOrders.length === 0) {
+        unmatchedSpecDrops.push(drp);
+      } else if (normSpek !== '-' && !orderSpekSet.has(normSpek)) {
+        unmatchedSpecDrops.push(drp);
+      } else {
+        orderMatchedDrops.push(drp);
+      }
+    }
+
+    // Kelompokkan unmatchedSpecDrops per kelas/spek bibit agar masing-masing tampil sebagai baris ListSulam
+    const extraDropGroupMap = new Map<
+      string,
+      { normKey: string; spekLabel: string; drops: typeof allDrops; reals: typeof allReals }
+    >();
+    for (const drp of unmatchedSpecDrops) {
+      const validSpek = isValidDropSpekText(drp.bibitOrdered);
+      const normSpek = validSpek ? normalizeSpekBibitLabel(drp.bibitOrdered).toLowerCase() : '__none__';
+      const displaySpek = validSpek ? drp.bibitOrdered!.trim() : '-';
+      if (!extraDropGroupMap.has(normSpek)) {
+        extraDropGroupMap.set(normSpek, {
+          normKey: normSpek,
+          spekLabel: displaySpek,
+          drops: [],
+          reals: [],
+        });
+      }
+      extraDropGroupMap.get(normSpek)!.drops.push(drp);
+    }
+
+    // Alokasikan Real Sulam yang speknya cocok ke extraDropGroups bila tidak terikat ke orderId di lokOrders
+    const orderMatchedReals: typeof allReals = [];
+    for (const rel of lokReals) {
+      if (rel.orderId && orderIdSet.has(rel.orderId)) {
+        orderMatchedReals.push(rel);
+        continue;
+      }
+      const relSpekNorm = isValidDropSpekText(rel.bibitOrdered)
+        ? normalizeSpekBibitLabel(rel.bibitOrdered).toLowerCase()
+        : '';
+      if (relSpekNorm && extraDropGroupMap.has(relSpekNorm) && !orderSpekSet.has(relSpekNorm)) {
+        extraDropGroupMap.get(relSpekNorm)!.reals.push(rel);
+      } else if (lokOrders.length === 0 && extraDropGroupMap.size > 0) {
+        const firstGrp = extraDropGroupMap.values().next().value;
+        firstGrp?.reals.push(rel);
+      } else {
+        orderMatchedReals.push(rel);
+      }
+    }
+
+    // Partisi Drop & Real per baris Order agar order baru di lokasi lama (mis. 001A) tidak bercampur
+    const dropBuckets = partitionRecordsByOrder(lokOrders, orderMatchedDrops);
+    const realBuckets = partitionRecordsByOrder(lokOrders, orderMatchedReals);
+
+    for (let ordIdx = 0; ordIdx < lokOrders.length; ordIdx++) {
+      const ord = lokOrders[ordIdx];
       const drpBucketRit = summarizeDropBucket(dropBuckets[ordIdx] || []);
       const { sulamReal, lastDate: rowLastDate } = summarizeRealBucket(realBuckets[ordIdx] || []);
       const sulamLastDateStr = formatToDDMMYYYY(rowLastDate);
@@ -465,6 +560,78 @@ async function computeListSulamInternal(): Promise<{
         keteranganProses: cleanOptionalText(canonicalKp),
         keteranganMati: cleanOptionalText(ord?.keteranganMati),
         keteranganRitase: cleanOptionalText(ord?.keteranganRitase),
+      });
+    }
+
+    // Emit baris tambahan di ListSulam untuk transaksi Drop (Form Drop) dengan kelas bibit berbeda / belum ada Order-nya
+    for (const grp of extraDropGroupMap.values()) {
+      const dropReal = summarizeDropBucket(grp.drops);
+      const { sulamReal, lastDate: rowLastDate } = summarizeRealBucket(grp.reals);
+      const sulamLastDateStr = formatToDDMMYYYY(rowLastDate);
+      const dropDev = Number((0 - dropReal).toFixed(2));
+      const sulamSaldo = Number((dropReal - sulamReal).toFixed(2));
+      let sulamPct: number | string = '-';
+      let sulamPctNum = 0;
+      if (dropReal > 0) {
+        sulamPctNum = Number(((sulamReal / dropReal) * 100).toFixed(1));
+        sulamPct = sulamPctNum;
+      }
+
+      allCalculatedRows.push({
+        orderId: null,
+        wilayah: wil,
+        lokasi: displayLokasi,
+        stsSaatIni,
+        jenisBibit,
+        kelasBibit,
+        tglRawat: tglRawatStr,
+        tglFMax: tglFMaxStr,
+        tglOrder: '-',
+        tglOrderDate: null,
+        umurForcing: umurForcingStr,
+        umurForcingNum,
+        hasOrder: false,
+        permintaanJumlah: 0,
+        permintaanRit: 0,
+        orderRealRit: 0,
+        dropReal,
+        dropDev,
+        dropPct: null,
+        sulamReal,
+        sulamSaldo,
+        sulamPct,
+        sulamPctNum,
+        sulamLastDate: sulamLastDateStr,
+        spekBibit: grp.spekLabel,
+        keteranganProses: '-',
+        keteranganMati: '-',
+        keteranganRitase: '-',
+      });
+
+      dbSyncRows.push({
+        orderId: null,
+        wilayah: cleanOptionalText(wil),
+        lokasi: cleanLok,
+        stsSaatIni: cleanOptionalText(stsSaatIni),
+        jenisBibit: cleanOptionalText(jenisBibit),
+        kelasBibit: cleanOptionalText(kelasBibit),
+        tglRawat: matchedMaster?.tglRawat ?? null,
+        tglFMax: tglFMaxDate,
+        tglOrder: null,
+        umurForcing: umurForcingNum,
+        permintaanJumlah: 0,
+        permintaanRit: 0,
+        dropReal,
+        dropDev,
+        dropPct: 0,
+        sulamReal,
+        sulamSaldo,
+        sulamPct: sulamPct === '-' ? null : sulamPctNum,
+        sulamLastDate: rowLastDate,
+        spekBibit: cleanOptionalText(grp.spekLabel),
+        keteranganProses: null,
+        keteranganMati: null,
+        keteranganRitase: null,
       });
     }
   }

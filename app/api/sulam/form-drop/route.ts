@@ -17,7 +17,15 @@ async function resolveMatchingOrderForDrop(
 ) {
   if (explicitOrderId && !isNaN(Number(explicitOrderId))) {
     const ord = await prisma.masterDataOrderSulam.findUnique({ where: { id: Number(explicitOrderId) } });
-    if (ord) return ord;
+    if (ord && ord.lokasi.trim().toUpperCase() === cleanLokasi) {
+      if (
+        !jenisBibitOrder ||
+        normalizeSpekBibitLabel(ord.spekBibit).toLowerCase() ===
+          normalizeSpekBibitLabel(jenisBibitOrder).toLowerCase()
+      ) {
+        return ord;
+      }
+    }
   }
   const orders = await prisma.masterDataOrderSulam.findMany({
     where: { lokasi: cleanLokasi },
@@ -29,7 +37,7 @@ async function resolveMatchingOrderForDrop(
     const specMatch = orders.find(
       (o) => normalizeSpekBibitLabel(o.spekBibit).toLowerCase() === normTarget
     );
-    if (specMatch) return specMatch;
+    return specMatch || null;
   }
   return orders[0];
 }
@@ -267,7 +275,7 @@ export async function PUT(request: NextRequest) {
       cleanJenisOrder || cleanKelas,
       orderId ? Number(orderId) : existing.orderId
     );
-    const resolvedOrderId = matchedOrder?.id ?? existing.orderId ?? null;
+    const resolvedOrderId = matchedOrder?.id ?? null;
 
     const { stdRitCD: newStdRit, stdRitFuso: newFusoRit } = await resolveSulamSpekRit(
       cleanJenisOrder || cleanKelas
@@ -320,7 +328,7 @@ export async function PUT(request: NextRequest) {
             jumlahRit: newConvertedRit,
             hasilBtg: newBtgTotal,
             jenisUnit: newJenisUnit,
-            tanggalOrder: matchedOrder?.tanggalOrder || masterRow.tanggalOrder,
+            tanggalOrder: matchedOrder?.tanggalOrder ?? null,
             statusDrop: 'V',
           },
         });

@@ -54,9 +54,11 @@ export async function GET(request: NextRequest) {
     ]);
 
     let dbListRows = initialDbListRows;
+    const expectedOrderRowCount = allCalculatedRows.filter((r) => r.orderId !== null).length;
+    const actualOrderRowCount = dbListRows.filter((r) => r.orderId !== null).length;
     const needsListSync =
       dbListRows.length !== allCalculatedRows.length ||
-      (allCalculatedRows.some((r) => r.orderId !== null) && dbListRows.some((r) => r.orderId === null));
+      actualOrderRowCount !== expectedOrderRowCount;
     if (needsListSync) {
       await syncAllSulamData();
       dbListRows = await prisma.listSulam.findMany({
