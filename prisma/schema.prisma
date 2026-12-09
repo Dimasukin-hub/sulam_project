@@ -753,3 +753,20 @@ model SulamPriorityConfig {
   updatedAt DateTime @updatedAt
 }
 
+model SulamWaApprovalToken {
+  id            Int       @id @default(autoincrement())
+  token         String    @unique
+  ticketId      Int
+  nomorTiket    String
+  targetRole    String    // "kepala_wilayah" | "ka_bag_planting_pg" | "manajer_fe"
+  targetWilayah String?   // Misal "AW01" .. "AW07" untuk kepala_wilayah
+  targetPhone   String?   // Nomor WA tujuan pengiriman Fonnte
+  usedAt        DateTime?
+  usedByUserId  Int?
+  createdAt     DateTime  @default(now())
+
+  @@index([ticketId])
+  @@index([nomorTiket])
+  @@index([targetRole])
+}
+

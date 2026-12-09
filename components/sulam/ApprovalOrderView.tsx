@@ -120,6 +120,19 @@ export default function ApprovalOrderView() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
+      const ticketFromUrl = new URLSearchParams(window.location.search).get('ticket')?.trim();
+      if (ticketFromUrl) {
+        setSearch(ticketFromUrl);
+        setStatusFilter('ALL');
+        setWilayahFilter('ALL');
+        setPeriodRange(null);
+        setPicRoleFilter('');
+        setPicWilayahFilter('');
+        setSelectedSignatureValue('');
+        setUnapprovedOnly(false);
+        return;
+      }
+
       const savedRaw = sessionStorage.getItem(APPROVAL_FILTER_STORAGE_KEY);
       if (savedRaw) {
         const saved = JSON.parse(savedRaw);

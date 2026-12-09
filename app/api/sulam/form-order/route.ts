@@ -18,6 +18,10 @@ import {
   SulamTicketItem,
   summarizeSulamTicketItems,
 } from '@/lib/sulamTicketItems';
+import {
+  notifySulamApprovalStage,
+  resolveSulamBaseUrl,
+} from '@/lib/sulamWhatsapp';
 
 export const dynamic = 'force-dynamic';
 
@@ -371,6 +375,14 @@ export async function POST(request: NextRequest) {
       } as any,
     });
 
+    // Kirim notifikasi WA ke Ka Wil sesuai wilayah tiket (non-blocking)
+    await notifySulamApprovalStage({
+      ticket: created,
+      stage: 'kepala_wilayah',
+      actorName: sharedPemohonName,
+      baseUrl: resolveSulamBaseUrl(request),
+    });
+
     return NextResponse.json({
       success: true,
       message: `Form Order Sulam ${created.nomorTiket} (${normalizedItems.length} lokasi) berhasil diajukan dalam 1 transaksi dan menunggu Approval Ka Wil → Ka Bag Planting PG (lalu Mengetahui Manager FE).`,
@@ -607,6 +619,24 @@ export async function PATCH(request: NextRequest) {
       await insertTicketIntoMasterOrderAndSync(updated);
       const refreshed = await prisma.formTiketOrderSulam.findUnique({ where: { id: updated.id } });
       if (refreshed) updated = refreshed;
+    }
+
+    // Kirim notifikasi WA ke tahap approval berikutnya (Level 1 -> Ka Bag Planting PG, Level 2 -> Manager FE)
+    const waBaseUrl = resolveSulamBaseUrl(request);
+    if (nextLevel === 1) {
+      await notifySulamApprovalStage({
+        ticket: updated,
+        stage: 'ka_bag_planting_pg',
+        actorName: actor.displayName,
+        baseUrl: waBaseUrl,
+      });
+    } else if (nextLevel === 2) {
+      await notifySulamApprovalStage({
+        ticket: updated,
+        stage: 'manajer_fe',
+        actorName: actor.displayName,
+        baseUrl: waBaseUrl,
+      });
     }
 
     return NextResponse.json({
