@@ -34,6 +34,7 @@ export async function GET(request: NextRequest) {
     const proses = searchParams.get('proses')?.trim() || '';
     const spekBibit = searchParams.get('spekBibit')?.trim() || '';
     const alasanSulam = searchParams.get('alasanSulam')?.trim() || '';
+    const prioritas = searchParams.get('prioritas')?.trim() || '';
     const umurMin = parseOptionalInt(searchParams.get('umurMin'));
     const umurMax = parseOptionalInt(searchParams.get('umurMax'));
     const period = parseSulamPeriodParams(searchParams);
@@ -290,6 +291,7 @@ export async function GET(request: NextRequest) {
       umurMax,
       spekBibit,
       alasanSulam,
+      prioritas,
       sortBy,
       sortOrder,
       prioritySettings,

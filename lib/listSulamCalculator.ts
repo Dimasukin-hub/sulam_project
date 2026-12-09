@@ -7,10 +7,17 @@ import {
   SulamPeriodRange,
 } from '@/lib/sulamClassOptions';
 import { compareUtcCalendarDates } from '@/lib/sulamUploadHelper';
-import { compareSulamPriorityRows, SulamPrioritySettings } from '@/lib/sulamPriorityConfig';
+import {
+  compareSulamPriorityRows,
+  computeSulamRowPrioritas,
+  getDefaultSulamPrioritySettings,
+  SulamPrioritas,
+  SulamPrioritySettings,
+} from '@/lib/sulamPriorityConfig';
 
 export interface ListSulamCalculatedRow {
   orderId: number | null;
+  prioritas?: SulamPrioritas;
   wilayah: string;
   lokasi: string;
   stsSaatIni: string;
@@ -700,6 +707,7 @@ export interface ListSulamFilterSortParams {
   umurMax?: number | null;
   spekBibit?: string;
   alasanSulam?: string;
+  prioritas?: string;
   sortBy?: string;
   sortOrder?: 'asc' | 'desc';
   prioritySettings?: SulamPrioritySettings | null;
@@ -851,19 +859,44 @@ export function filterAndSortListSulamRows(
     result = result.filter((r) => wilList.includes(normalizeSulamWilayah(r.wilayah)));
   }
 
+  const activePrioritySettings = params.prioritySettings || getDefaultSulamPrioritySettings();
+  result = result.map((r) => ({
+    ...r,
+    prioritas: computeSulamRowPrioritas(r, activePrioritySettings),
+  }));
+
+  const prioritasParam = params.prioritas?.trim() || '';
+  if (prioritasParam && prioritasParam !== 'ALL') {
+    const allowedPrios = new Set(
+      prioritasParam
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean)
+    );
+    if (allowedPrios.size > 0) {
+      result = result.filter((r) => allowedPrios.has(String(r.prioritas || '-')));
+    }
+  }
+
   const sortBy = params.sortBy?.trim() || '';
   const sortOrder: 'asc' | 'desc' = params.sortOrder === 'desc' ? 'desc' : 'asc';
   if (sortBy === 'no') {
-    if (params.prioritySettings?.isCustomized) {
-      result = [...result].sort((a, b) => compareSulamPriorityRows(a, b, params.prioritySettings));
-    }
+    result = [...result].sort((a, b) => compareSulamPriorityRows(a, b, activePrioritySettings));
     if (sortOrder === 'desc') {
       result = [...result].reverse();
     }
   } else if (sortBy) {
+    const prioOrder: Record<string, number> = { '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '-': 6, '': 7 };
     result = [...result].sort((a, b) => {
       let cmp = 0;
       switch (sortBy) {
+        case 'prioritas': {
+          const pA = prioOrder[String(a.prioritas || '-')] ?? 99;
+          const pB = prioOrder[String(b.prioritas || '-')] ?? 99;
+          cmp = sortOrder === 'asc' ? pA - pB : pB - pA;
+          if (cmp === 0) return compareSulamPriorityRows(a, b, activePrioritySettings);
+          break;
+        }
         case 'wilayah':
           cmp = compareStrings(a.wilayah, b.wilayah, sortOrder);
           break;
@@ -943,8 +976,8 @@ export function filterAndSortListSulamRows(
       }
       return cmp !== 0 ? cmp : compareStrings(a.lokasi, b.lokasi, 'asc');
     });
-  } else if (params.prioritySettings?.isCustomized) {
-    result = [...result].sort((a, b) => compareSulamPriorityRows(a, b, params.prioritySettings));
+  } else {
+    result = [...result].sort((a, b) => compareSulamPriorityRows(a, b, activePrioritySettings));
   }
 
   return result;

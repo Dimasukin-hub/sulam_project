@@ -18,13 +18,25 @@ export interface NotifySulamApprovalParams {
 }
 
 const STAGE_LABEL: Record<SulamWaStage, string> = {
-  kepala_wilayah: 'Ka Wil',
-  ka_bag_planting_pg: 'Ka Bag Planting PG',
+  kepala_wilayah: 'Kawil',
+  ka_bag_planting_pg: 'Kabag Planting PG',
   manajer_fe: 'Manager FE',
 };
 
+function extractUrlOrigin(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  try {
+    const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    return new URL(normalized).origin;
+  } catch {
+    return trimmed;
+  }
+}
+
 /**
- * Resolve public base URL for WA deep links from env (`APP_URL` / `NEXT_PUBLIC_APP_URL`) or incoming request headers.
+ * Resolve public base origin URL for WA deep links from env (`APP_URL` / `NEXT_PUBLIC_APP_URL`) or request headers.
+ * Strips any sub-path (e.g. `/sulam/approval-order`) so `/wa-approval?token=...` never becomes an unknown sub-route.
  */
 export function resolveSulamBaseUrl(request?: NextRequest | null): string {
   const envUrl =
@@ -32,7 +44,7 @@ export function resolveSulamBaseUrl(request?: NextRequest | null): string {
     process.env.NEXT_PUBLIC_APP_URL?.trim() ||
     '';
   if (envUrl) {
-    return envUrl.replace(/\/+$/, '');
+    return extractUrlOrigin(envUrl);
   }
   if (request) {
     const fwdHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
@@ -47,6 +59,23 @@ export function resolveSulamBaseUrl(request?: NextRequest | null): string {
     }
   }
   return 'http://localhost:3000';
+}
+
+export function getWibTimeGreeting(date = new Date()): string {
+  const wibHour = (date.getUTCHours() + 7) % 24;
+  if (wibHour >= 4 && wibHour < 11) return 'Selamat Pagi';
+  if (wibHour >= 11 && wibHour < 15) return 'Selamat Siang';
+  if (wibHour >= 15 && wibHour < 18) return 'Selamat Sore';
+  return 'Selamat Malam';
+}
+
+export function formatKawilRecipientLabel(wilayah?: string | null): string {
+  const clean = String(wilayah || '').trim().toUpperCase();
+  const match = clean.match(/AW0?(\d+)/i);
+  if (match) {
+    return `Kawil ${parseInt(match[1], 10)}`;
+  }
+  return 'Kawil';
 }
 
 /**
@@ -182,57 +211,47 @@ function summarizeItemsForWa(items: SulamTicketItem[], fallbackTicket: any) {
 
 function buildWaMessageText(params: {
   stage: SulamWaStage;
-  nomorTiket: string;
   wilayahText: string;
   lokasiText: string;
   spekText: string;
   kebutuhanText: string;
-  pemohonText: string;
-  approverText?: string;
   linkUrl: string;
+  greeting?: string;
 }): string {
+  const greeting = params.greeting || getWibTimeGreeting();
+
   if (params.stage === 'kepala_wilayah') {
+    const kawilName = formatKawilRecipientLabel(params.wilayahText);
     return [
-      '*[SULAM] Pengajuan Order Baru — Approval Ka Wil*',
-      `No. Tiket : ${params.nomorTiket}`,
-      `Wilayah   : ${params.wilayahText}`,
-      `Lokasi    : ${params.lokasiText}`,
-      `Spek Bibit: ${params.spekText}`,
-      `Kebutuhan : ${params.kebutuhanText}`,
-      `Pemohon   : ${params.pemohonText}`,
+      'SULAM Pengajuan Order Baru - Approval Kawil',
+      `${greeting} ${kawilName}`,
+      `Berikut link order sulam tanaman untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}, dengan Jenis Bibit ${params.spekText}, yang berjumlah ${params.kebutuhanText}`,
+      'Mohon approval segera. Terima Kasih',
       '',
-      'Silakan tinjau & setujui order melalui link berikut (tanpa login, berlaku 1x klik):',
+      'Silakan tinjau & setujui order melalui link berikut:',
       params.linkUrl,
     ].join('\n');
   }
 
   if (params.stage === 'ka_bag_planting_pg') {
     return [
-      '*[SULAM] Menunggu Approval Ka Bag Planting PG*',
-      `No. Tiket : ${params.nomorTiket}`,
-      `Wilayah   : ${params.wilayahText}`,
-      `Lokasi    : ${params.lokasiText}`,
-      `Spek Bibit: ${params.spekText}`,
-      `Kebutuhan : ${params.kebutuhanText}`,
-      `Pemohon   : ${params.pemohonText}`,
-      `Acc Ka Wil: ${params.approverText || '-'}`,
+      'SULAM Menunggu Approval - Kabag Planting PG',
+      `${greeting} Kabag Planting PG`,
+      `Berikut link order sulam tanaman untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}, dengan Jenis Bibit ${params.spekText}, yang berjumlah ${params.kebutuhanText}`,
+      'Mohon approval segera. Terima Kasih',
       '',
-      'Silakan tinjau & setujui order melalui link berikut (tanpa login, berlaku 1x klik):',
+      'Silakan tinjau & setujui order melalui link berikut:',
       params.linkUrl,
     ].join('\n');
   }
 
   return [
-    '*[SULAM] Order Disetujui — Mengetahui Manager FE*',
-    `No. Tiket : ${params.nomorTiket}`,
-    `Wilayah   : ${params.wilayahText}`,
-    `Lokasi    : ${params.lokasiText}`,
-    `Spek Bibit: ${params.spekText}`,
-    `Kebutuhan : ${params.kebutuhanText}`,
-    `Pemohon   : ${params.pemohonText}`,
-    `Disetujui : ${params.approverText || '-'} (Ka Bag Planting PG)`,
+    'SULAM Order Disetujui - Mengetahui Manager FE',
+    `${greeting} Manager FE`,
+    `Berikut link order sulam tanaman untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}, dengan Jenis Bibit ${params.spekText}, yang berjumlah ${params.kebutuhanText}`,
+    'Mohon segera ditinjau. Terima Kasih',
     '',
-    'Silakan klik link berikut untuk membuka Approval Order (tanpa login, berlaku 1x klik):',
+    'Silakan tinjau & ketahui order melalui link berikut:',
     params.linkUrl,
   ].join('\n');
 }
@@ -244,14 +263,13 @@ function buildWaMessageText(params: {
 export async function notifySulamApprovalStage({
   ticket,
   stage,
-  actorName,
   baseUrl,
 }: NotifySulamApprovalParams): Promise<void> {
   try {
     if (!ticket?.id || !ticket?.nomorTiket) return;
-    const cleanBaseUrl = (baseUrl || resolveSulamBaseUrl()).replace(/\/+$/, '');
+    const cleanBaseUrl = extractUrlOrigin(baseUrl || resolveSulamBaseUrl());
     const allItems = parseSulamTicketItems(ticket);
-    const pemohonText = String(ticket.pemohonName || actorName || 'Kasbun Wil');
+    const greeting = getWibTimeGreeting(new Date());
 
     if (stage === 'kepala_wilayah') {
       const wilayahList = extractTicketWilayahList(ticket);
@@ -267,7 +285,7 @@ export async function notifySulamApprovalStage({
         const phoneTarget = resolveTargetPhonesForStage('kepala_wilayah', entry.wil);
         if (!phoneTarget) {
           console.warn(
-            `[SulamWA] Nomor WA Ka Wil untuk wilayah ${entry.wil || 'DEFAULT'} belum diatur di .env.`
+            `[SulamWA] Nomor WA Kawil untuk wilayah ${entry.wil || 'DEFAULT'} belum diatur di .env.`
           );
           continue;
         }
@@ -291,13 +309,12 @@ export async function notifySulamApprovalStage({
         const linkUrl = `${cleanBaseUrl}/wa-approval?token=${encodeURIComponent(token)}`;
         const message = buildWaMessageText({
           stage,
-          nomorTiket: String(ticket.nomorTiket),
           wilayahText: entry.wil || summary.wilayahText,
           lokasiText: summary.lokasiText,
           spekText: summary.spekText,
           kebutuhanText: summary.kebutuhanText,
-          pemohonText,
           linkUrl,
+          greeting,
         });
 
         await sendFonnteWhatsApp({ target: phoneTarget, message });
@@ -326,21 +343,15 @@ export async function notifySulamApprovalStage({
 
     const summary = summarizeItemsForWa(allItems, ticket);
     const linkUrl = `${cleanBaseUrl}/wa-approval?token=${encodeURIComponent(token)}`;
-    const approverText =
-      stage === 'ka_bag_planting_pg'
-        ? String(ticket.kaDivApprovedByName || actorName || 'Ka Wil')
-        : String(ticket.kaBagPlantingApprovedByName || actorName || 'Ka Bag Planting PG');
 
     const message = buildWaMessageText({
       stage,
-      nomorTiket: String(ticket.nomorTiket),
       wilayahText: summary.wilayahText,
       lokasiText: summary.lokasiText,
       spekText: summary.spekText,
       kebutuhanText: summary.kebutuhanText,
-      pemohonText,
-      approverText,
       linkUrl,
+      greeting,
     });
 
     await sendFonnteWhatsApp({ target: phoneTarget, message });

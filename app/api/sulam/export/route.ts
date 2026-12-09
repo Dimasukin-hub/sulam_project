@@ -41,6 +41,7 @@ const COLUMNS: Array<{ header: string; width: number; style: HeaderStyleSpec }> 
   { header: 'TGL F MAX', width: 13, style: SLATE_HEADER },
   { header: 'TGL ORDER', width: 13, style: SLATE_HEADER },
   { header: 'UMUR FORCING', width: 14, style: SLATE_HEADER },
+  { header: 'PRIORITAS', width: 11, style: SLATE_HEADER },
   { header: 'SPEK BIBIT', width: 22, style: SLATE_HEADER },
   { header: 'PERMINTAAN JUMLAH', width: 16, style: BLUE_HEADER },
   { header: 'PERMINTAAN RIT', width: 15, style: BLUE_HEADER },
@@ -71,6 +72,7 @@ export async function GET(request: NextRequest) {
     const locations = searchParams.get('locations')?.trim() || '';
     const spekBibit = searchParams.get('spekBibit')?.trim() || '';
     const alasanSulam = searchParams.get('alasanSulam')?.trim() || '';
+    const prioritas = searchParams.get('prioritas')?.trim() || '';
     const umurMin = parseOptionalInt(searchParams.get('umurMin'));
     const umurMax = parseOptionalInt(searchParams.get('umurMax'));
     const period = parseSulamPeriodParams(searchParams);
@@ -91,6 +93,7 @@ export async function GET(request: NextRequest) {
       umurMax,
       spekBibit,
       alasanSulam,
+      prioritas,
       sortBy,
       sortOrder,
       prioritySettings,
@@ -138,6 +141,7 @@ export async function GET(request: NextRequest) {
         row.tglFMax || '',
         row.tglOrder || '',
         umurDisplay,
+        row.prioritas || '-',
         row.spekBibit || '-',
         row.permintaanJumlah ?? 0,
         row.permintaanRit ?? 0,
@@ -161,7 +165,7 @@ export async function GET(request: NextRequest) {
         cell.border = DATA_BORDER;
         cell.font = {
           size: 9.5,
-          bold: c === 3 || c === 12 || c === 14 || c === 17,
+          bold: c === 3 || c === 11 || c === 13 || c === 15 || c === 18,
           color: { argb: 'FF1E293B' },
         };
         if (isAlt) {
@@ -171,7 +175,7 @@ export async function GET(request: NextRequest) {
             fgColor: { argb: 'FFF8FAFC' },
           };
         }
-        if (c === 12) {
+        if (c === 13) {
           cell.numFmt = '#,##0';
         }
       }

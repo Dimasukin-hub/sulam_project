@@ -11,9 +11,12 @@ import {
 import {
   getDefaultSulamPrioritySettings,
   SULAM_PRIORITY_ALASAN_OPTIONS,
+  SULAM_PRIORITY_LEVELS,
   SULAM_PRIORITY_SPEK_OPTIONS,
   SULAM_PRIORITY_UMUR_OPTIONS,
+  SulamPriorityLevel,
   SulamPrioritySettings,
+  SulamPriorityTierRule,
   SulamSortDirection,
 } from '@/lib/sulamPriorityConfig';
 import SulamPeriodPicker from '@/components/sulam/SulamPeriodPicker';
@@ -291,6 +294,7 @@ export default function MonitorSulamView() {
   const [draftPriorityConfig, setDraftPriorityConfig] = useState<SulamPrioritySettings>(() =>
     getDefaultSulamPrioritySettings()
   );
+  const [activePriorityTab, setActivePriorityTab] = useState<SulamPriorityLevel>('1');
   const [isSavingPriorityConfig, setIsSavingPriorityConfig] = useState(false);
   const [priorityConfigFeedback, setPriorityConfigFeedback] = useState<{
     type: 'success' | 'error';
@@ -344,6 +348,7 @@ export default function MonitorSulamView() {
   const [umurMax, setUmurMax] = useState<number>(0);
   const [selectedSpekFilter, setSelectedSpekFilter] = useState<string>('ALL');
   const [selectedAlasanFilter, setSelectedAlasanFilter] = useState<string>('ALL');
+  const [selectedPrioritasFilter, setSelectedPrioritasFilter] = useState<string>('ALL');
   const [isWilayahOpen, setIsWilayahOpen] = useState(false);
   const [isProsesOpen, setIsProsesOpen] = useState(false);
   const prosesDropdownRef = useRef<HTMLDivElement>(null);
@@ -511,6 +516,9 @@ export default function MonitorSulamView() {
       if (selectedAlasanFilter && selectedAlasanFilter !== 'ALL') {
         params.set('alasanSulam', selectedAlasanFilter);
       }
+      if (selectedPrioritasFilter && selectedPrioritasFilter !== 'ALL') {
+        params.set('prioritas', selectedPrioritasFilter);
+      }
       if (sortBy) {
         params.set('sortBy', sortBy);
         params.set('sortOrder', sortOrder);
@@ -554,6 +562,7 @@ export default function MonitorSulamView() {
     umurMax,
     selectedSpekFilter,
     selectedAlasanFilter,
+    selectedPrioritasFilter,
     sortBy,
     sortOrder,
   ]);
@@ -580,6 +589,7 @@ export default function MonitorSulamView() {
     umurMax,
     selectedSpekFilter,
     selectedAlasanFilter,
+    selectedPrioritasFilter,
     sortBy,
     sortOrder,
   ]);
@@ -637,6 +647,9 @@ export default function MonitorSulamView() {
     }
     if (selectedAlasanFilter && selectedAlasanFilter !== 'ALL') {
       params.set('alasanSulam', selectedAlasanFilter);
+    }
+    if (selectedPrioritasFilter && selectedPrioritasFilter !== 'ALL') {
+      params.set('prioritas', selectedPrioritasFilter);
     }
     if (sortBy) {
       params.set('sortBy', sortBy);
@@ -1553,6 +1566,7 @@ export default function MonitorSulamView() {
               type="button"
               onClick={() => {
                 setDraftPriorityConfig(JSON.parse(JSON.stringify(priorityConfig)));
+                setActivePriorityTab('1');
                 setPriorityConfigFeedback(null);
                 setIsPriorityModalOpen(true);
               }}
@@ -1561,12 +1575,33 @@ export default function MonitorSulamView() {
                   ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500 text-[#00873D] dark:text-emerald-300'
                   : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
               }`}
-              title="Atur prioritas Umur Forcing, Alasan Sulam, Spek Bibit, dan urutan sort"
+              title="Atur prioritas 1–5 (Umur Forcing, Alasan Sulam, Spek Bibit) dan urutan sort"
             >
               <SlidersHorizontal className="w-3.5 h-3.5 text-[#00873D] dark:text-emerald-400 shrink-0" />
               <span>Atur Prioritas</span>
             </button>
           )}
+
+          {/* Filter Prioritas (1-5) */}
+          <div className="w-full sm:w-44">
+            <SulamSelectDropdown
+              value={selectedPrioritasFilter}
+              options={[
+                { value: 'ALL', label: 'Semua Prioritas' },
+                { value: '1', label: 'Prioritas 1' },
+                { value: '2', label: 'Prioritas 2' },
+                { value: '3', label: 'Prioritas 3' },
+                { value: '4', label: 'Prioritas 4' },
+                { value: '5', label: 'Prioritas 5' },
+                { value: '-', label: 'Non-Prioritas (-)' },
+              ]}
+              onChange={(val) => {
+                setSelectedPrioritasFilter(val);
+                setPage(1);
+              }}
+              triggerClassName="py-2 bg-slate-50 dark:bg-slate-800 border"
+            />
+          </div>
 
           {/* Filter Jenis Bibit */}
           <div className="w-full sm:w-48">
@@ -1765,6 +1800,17 @@ export default function MonitorSulamView() {
                 </th>
                 <th
                   rowSpan={2}
+                  onClick={() => handleSort('prioritas')}
+                  title="Urutkan Prioritas 1-5"
+                  className="py-2.5 px-2.5 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[82px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-1">
+                    <span>Prioritas</span>
+                    {renderSortArrows('prioritas')}
+                  </div>
+                </th>
+                <th
+                  rowSpan={2}
                   onClick={() => handleSort('spekBibit')}
                   className="py-2.5 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[140px] cursor-pointer select-none"
                 >
@@ -1906,7 +1952,7 @@ export default function MonitorSulamView() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
               {loading ? (
                 <tr>
-                  <td colSpan={23} className="py-16 text-center text-slate-400">
+                  <td colSpan={24} className="py-16 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <RefreshCw className="w-6 h-6 animate-spin text-emerald-500" />
                       <p className="text-xs font-semibold">Mengkalkulasi summary list sulam...</p>
@@ -1915,7 +1961,7 @@ export default function MonitorSulamView() {
                 </tr>
               ) : dataRows.length === 0 ? (
                 <tr>
-                  <td colSpan={23} className="py-16 text-center text-slate-400">
+                  <td colSpan={24} className="py-16 text-center text-slate-400">
                     <p className="text-xs font-semibold">Tidak ada data lokasi yang cocok.</p>
                   </td>
                 </tr>
@@ -1985,6 +2031,35 @@ export default function MonitorSulamView() {
                       title={row.umurForcingNum !== null && row.umurForcingNum !== undefined ? `${Number(row.umurForcingNum).toFixed(4)} bulan` : undefined}
                     >
                       {row.umurForcing !== '' && row.umurForcing !== '-' ? `${row.umurForcing} bln` : ''}
+                    </td>
+
+                    {/* 9.5 Prioritas (1-5) */}
+                    <td className="py-2 px-2 text-center border-r border-slate-200/70 dark:border-slate-800/70">
+                      {(() => {
+                        const prio = String(row.prioritas || '-');
+                        const badgeClass =
+                          prio === '1'
+                            ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30'
+                            : prio === '2'
+                            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
+                            : prio === '3'
+                            ? 'bg-yellow-500/15 text-yellow-700 dark:text-yellow-400 border border-yellow-500/30'
+                            : prio === '4'
+                            ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30'
+                            : prio === '5'
+                            ? 'bg-violet-500/15 text-violet-600 dark:text-violet-400 border border-violet-500/30'
+                            : '';
+                        return prio === '-' || !badgeClass ? (
+                          <span className="text-slate-400 dark:text-slate-600 font-medium">-</span>
+                        ) : (
+                          <span
+                            title={`Prioritas ${prio}`}
+                            className={`inline-flex items-center justify-center w-6 h-6 rounded-md text-xs font-black shadow-2xs ${badgeClass}`}
+                          >
+                            {prio}
+                          </span>
+                        );
+                      })()}
                     </td>
 
                     {/* 10. Spek Bibit (sebelum Permintaan Ritase) */}
@@ -2164,10 +2239,10 @@ export default function MonitorSulamView() {
         </div>
       </div>
 
-      {/* Modal Atur Prioritas List Sulam */}
+      {/* Modal Atur Prioritas List Sulam (Tab Prioritas 1-5) */}
       {isPriorityModalOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="relative w-full max-w-2xl max-h-[90vh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
+          <div className="relative w-full max-w-3xl max-h-[90vh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
             {/* Header Modal */}
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90 shrink-0">
               <div className="flex items-center gap-2.5">
@@ -2179,7 +2254,7 @@ export default function MonitorSulamView() {
                     Atur Prioritas
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Konfigurasi prioritas Umur Forcing, Alasan Sulam, Spek Bibit, serta urutan kategori sort.
+                    Konfigurasi prioritas 1–5 berdasarkan Umur Forcing, Alasan Sulam, Spek Bibit, serta urutan kategori sort.
                   </p>
                 </div>
               </div>
@@ -2207,216 +2282,257 @@ export default function MonitorSulamView() {
                 </div>
               )}
 
-              {/* Bagian 1: Kriteria Prioritas (Pilihan A: semua kriteria yang dipilih harus terpenuhi bersamaan) */}
-              <div className="space-y-4">
+              {/* Bagian 1: Kriteria Prioritas 1-5 */}
+              <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                    1. Kriteria Baris Prioritas
+                    1. Kriteria Prioritas 1–5
                   </h4>
-                  <span className="text-[11px] text-slate-400">
-                    Baris yang memenuhi semua kriteria terisi akan naik paling atas
-                  </span>
+                  <span className="text-[11px] text-slate-400">Pilih tab Prioritas 1–5</span>
                 </div>
 
-                {/* 1A. Rentang Umur Forcing (-12 s/d 0) */}
-                <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-700 dark:text-slate-200">
-                      Rentang Umur Forcing (-12 s/d 0 Bulan)
-                    </span>
-                    {(draftPriorityConfig.umurMin !== null || draftPriorityConfig.umurMax !== null) && (
+                {/* 5 Tab Prioritas sejajar seperti Dashboard Gorong-Gorong */}
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {SULAM_PRIORITY_LEVELS.map((pKey) => {
+                    const rule = draftPriorityConfig.priorities.find((r) => r.priority === pKey);
+                    const alasanCount = rule?.alasanSulamList.length || 0;
+                    const spekCount = rule?.spekBibitList.length || 0;
+                    const umurText =
+                      rule?.umurMin !== null && rule?.umurMin !== undefined && rule?.umurMax !== null && rule?.umurMax !== undefined
+                        ? `Umur ${rule.umurMin}..${rule.umurMax}`
+                        : 'Semua Umur';
+                    const isActive = activePriorityTab === pKey;
+                    return (
                       <button
+                        key={pKey}
                         type="button"
-                        onClick={() =>
-                          setDraftPriorityConfig((prev) => ({ ...prev, umurMin: null, umurMax: null }))
-                        }
-                        className="text-[11px] font-bold text-slate-500 hover:text-rose-500 hover:underline cursor-pointer"
+                        onClick={() => setActivePriorityTab(pKey)}
+                        className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-[#00873D] ring-1 ring-[#00873D]/40'
+                            : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                        }`}
                       >
-                        Kosongkan (Semua Umur)
+                        <div className="font-extrabold text-slate-900 dark:text-white text-xs">
+                          Prioritas {pKey}
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                          {umurText} • {alasanCount} alasan • {spekCount} spek
+                        </div>
                       </button>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                        Dari Umur (Batas Bawah)
-                      </label>
-                      <SulamSelectDropdown
-                        value={draftPriorityConfig.umurMin === null ? '' : String(draftPriorityConfig.umurMin)}
-                        options={SULAM_PRIORITY_UMUR_OPTIONS.map((u) => ({
-                          value: String(u),
-                          label: `${u} bulan`,
-                        }))}
-                        onChange={(raw) => {
-                          if (!raw) {
-                            setDraftPriorityConfig((prev) => ({ ...prev, umurMin: null, umurMax: null }));
-                            return;
-                          }
-                          const nextMin = Number(raw);
-                          setDraftPriorityConfig((prev) => ({
-                            ...prev,
-                            umurMin: nextMin,
-                            umurMax: prev.umurMax === null ? 0 : Math.max(nextMin, prev.umurMax),
-                          }));
-                        }}
-                        placeholder=""
-                        triggerClassName="py-2 bg-white dark:bg-slate-900 border"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-                        Sampai Umur (Batas Atas)
-                      </label>
-                      <SulamSelectDropdown
-                        value={draftPriorityConfig.umurMax === null ? '' : String(draftPriorityConfig.umurMax)}
-                        options={SULAM_PRIORITY_UMUR_OPTIONS.map((u) => ({
-                          value: String(u),
-                          label: `${u} bulan`,
-                        }))}
-                        onChange={(raw) => {
-                          if (!raw) {
-                            setDraftPriorityConfig((prev) => ({ ...prev, umurMin: null, umurMax: null }));
-                            return;
-                          }
-                          const nextMax = Number(raw);
-                          setDraftPriorityConfig((prev) => ({
-                            ...prev,
-                            umurMin: prev.umurMin === null ? -12 : Math.min(prev.umurMin, nextMax),
-                            umurMax: nextMax,
-                          }));
-                        }}
-                        placeholder=""
-                        triggerClassName="py-2 bg-white dark:bg-slate-900 border"
-                      />
-                    </div>
-                  </div>
+                    );
+                  })}
                 </div>
 
-                {/* 1B. Checklist Alasan Sulam */}
-                <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-700 dark:text-slate-200">
-                      Checklist Alasan Sulam
-                    </span>
-                    <div className="flex items-center gap-2 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftPriorityConfig((prev) => ({
-                            ...prev,
-                            alasanSulamList: [...SULAM_PRIORITY_ALASAN_OPTIONS],
-                          }))
-                        }
-                        className="font-bold text-[#00873D] dark:text-emerald-400 hover:underline cursor-pointer"
-                      >
-                        Pilih Semua
-                      </button>
-                      <span className="text-slate-300">|</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftPriorityConfig((prev) => ({ ...prev, alasanSulamList: [] }))
-                        }
-                        className="font-bold text-slate-500 hover:text-rose-500 hover:underline cursor-pointer"
-                      >
-                        Kosongkan
-                      </button>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    {SULAM_PRIORITY_ALASAN_OPTIONS.map((alasan) => {
-                      const checked = draftPriorityConfig.alasanSulamList.includes(alasan);
-                      return (
-                        <label
-                          key={alasan}
-                          className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border cursor-pointer transition-colors select-none ${
-                            checked
-                              ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700 text-slate-900 dark:text-white font-semibold'
-                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() =>
-                              setDraftPriorityConfig((prev) => ({
-                                ...prev,
-                                alasanSulamList: checked
-                                  ? prev.alasanSulamList.filter((a) => a !== alasan)
-                                  : [...prev.alasanSulamList, alasan],
-                              }))
-                            }
-                            className="rounded border-slate-300 text-[#00873D] focus:ring-[#00873D] accent-[#00873D]"
-                          />
-                          <span className="truncate">{alasan}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
+                {(() => {
+                  const activeRule = draftPriorityConfig.priorities.find(
+                    (r) => r.priority === activePriorityTab
+                  );
+                  if (!activeRule) return null;
 
-                {/* 1C. Checklist Spek Bibit */}
-                <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-700 dark:text-slate-200">
-                      Checklist Spek Bibit
-                    </span>
-                    <div className="flex items-center gap-2 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftPriorityConfig((prev) => ({
-                            ...prev,
-                            spekBibitList: [...SULAM_PRIORITY_SPEK_OPTIONS],
-                          }))
-                        }
-                        className="font-bold text-[#00873D] dark:text-emerald-400 hover:underline cursor-pointer"
-                      >
-                        Pilih Semua
-                      </button>
-                      <span className="text-slate-300">|</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftPriorityConfig((prev) => ({ ...prev, spekBibitList: [] }))
-                        }
-                        className="font-bold text-slate-500 hover:text-rose-500 hover:underline cursor-pointer"
-                      >
-                        Kosongkan
-                      </button>
+                  const updateActiveRule = (patch: Partial<SulamPriorityTierRule>) => {
+                    setDraftPriorityConfig((prev) => ({
+                      ...prev,
+                      priorities: prev.priorities.map((item) =>
+                        item.priority === activePriorityTab ? { ...item, ...patch } : item
+                      ),
+                    }));
+                  };
+
+                  return (
+                    <div className="space-y-3">
+                      {/* 1A. Rentang Umur Forcing (-12 s/d 0) */}
+                      <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-slate-700 dark:text-slate-200">
+                            Rentang Umur Forcing (-12 s/d 0 Bulan) — Prioritas {activePriorityTab}
+                          </span>
+                          {(activeRule.umurMin !== null || activeRule.umurMax !== null) && (
+                            <button
+                              type="button"
+                              onClick={() => updateActiveRule({ umurMin: null, umurMax: null })}
+                              className="text-[11px] font-bold text-slate-500 hover:text-rose-500 hover:underline cursor-pointer"
+                            >
+                              Kosongkan (Semua Umur)
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                              Dari Umur (Batas Bawah)
+                            </label>
+                            <SulamSelectDropdown
+                              value={activeRule.umurMin === null ? '' : String(activeRule.umurMin)}
+                              options={SULAM_PRIORITY_UMUR_OPTIONS.map((u) => ({
+                                value: String(u),
+                                label: `${u} bulan`,
+                              }))}
+                              onChange={(raw) => {
+                                if (!raw) {
+                                  updateActiveRule({ umurMin: null, umurMax: null });
+                                  return;
+                                }
+                                const nextMin = Number(raw);
+                                const curMax = activeRule.umurMax === null ? 0 : activeRule.umurMax;
+                                updateActiveRule({
+                                  umurMin: Math.min(nextMin, curMax),
+                                  umurMax: Math.max(nextMin, curMax),
+                                });
+                              }}
+                              placeholder=""
+                              triggerClassName="py-2 bg-white dark:bg-slate-900 border"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                              Sampai Umur (Batas Atas)
+                            </label>
+                            <SulamSelectDropdown
+                              value={activeRule.umurMax === null ? '' : String(activeRule.umurMax)}
+                              options={SULAM_PRIORITY_UMUR_OPTIONS.map((u) => ({
+                                value: String(u),
+                                label: `${u} bulan`,
+                              }))}
+                              onChange={(raw) => {
+                                if (!raw) {
+                                  updateActiveRule({ umurMin: null, umurMax: null });
+                                  return;
+                                }
+                                const nextMax = Number(raw);
+                                const curMin = activeRule.umurMin === null ? -12 : activeRule.umurMin;
+                                updateActiveRule({
+                                  umurMin: Math.min(curMin, nextMax),
+                                  umurMax: Math.max(curMin, nextMax),
+                                });
+                              }}
+                              placeholder=""
+                              triggerClassName="py-2 bg-white dark:bg-slate-900 border"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 1B. Checklist Alasan Sulam */}
+                      <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-slate-700 dark:text-slate-200">
+                            Checklist Alasan Sulam (Prioritas {activePriorityTab})
+                          </span>
+                          <div className="flex items-center gap-2 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateActiveRule({
+                                  alasanSulamList: [...SULAM_PRIORITY_ALASAN_OPTIONS],
+                                })
+                              }
+                              className="font-bold text-[#00873D] dark:text-emerald-400 hover:underline cursor-pointer"
+                            >
+                              Pilih Semua
+                            </button>
+                            <span className="text-slate-300">|</span>
+                            <button
+                              type="button"
+                              onClick={() => updateActiveRule({ alasanSulamList: [] })}
+                              className="font-bold text-slate-500 hover:text-rose-500 hover:underline cursor-pointer"
+                            >
+                              Kosongkan
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {SULAM_PRIORITY_ALASAN_OPTIONS.map((alasan) => {
+                            const checked = activeRule.alasanSulamList.includes(alasan);
+                            return (
+                              <label
+                                key={alasan}
+                                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border cursor-pointer transition-colors select-none ${
+                                  checked
+                                    ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700 text-slate-900 dark:text-white font-semibold'
+                                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    updateActiveRule({
+                                      alasanSulamList: checked
+                                        ? activeRule.alasanSulamList.filter((a) => a !== alasan)
+                                        : [...activeRule.alasanSulamList, alasan],
+                                    })
+                                  }
+                                  className="rounded border-slate-300 text-[#00873D] focus:ring-[#00873D] accent-[#00873D]"
+                                />
+                                <span className="truncate">{alasan}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* 1C. Checklist Spek Bibit */}
+                      <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-slate-700 dark:text-slate-200">
+                            Checklist Spek Bibit (Prioritas {activePriorityTab})
+                          </span>
+                          <div className="flex items-center gap-2 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateActiveRule({
+                                  spekBibitList: [...SULAM_PRIORITY_SPEK_OPTIONS],
+                                })
+                              }
+                              className="font-bold text-[#00873D] dark:text-emerald-400 hover:underline cursor-pointer"
+                            >
+                              Pilih Semua
+                            </button>
+                            <span className="text-slate-300">|</span>
+                            <button
+                              type="button"
+                              onClick={() => updateActiveRule({ spekBibitList: [] })}
+                              className="font-bold text-slate-500 hover:text-rose-500 hover:underline cursor-pointer"
+                            >
+                              Kosongkan
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {SULAM_PRIORITY_SPEK_OPTIONS.map((spek) => {
+                            const checked = activeRule.spekBibitList.includes(spek);
+                            return (
+                              <label
+                                key={spek}
+                                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border cursor-pointer transition-colors select-none ${
+                                  checked
+                                    ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700 text-slate-900 dark:text-white font-semibold'
+                                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    updateActiveRule({
+                                      spekBibitList: checked
+                                        ? activeRule.spekBibitList.filter((s) => s !== spek)
+                                        : [...activeRule.spekBibitList, spek],
+                                    })
+                                  }
+                                  className="rounded border-slate-300 text-[#00873D] focus:ring-[#00873D] accent-[#00873D]"
+                                />
+                                <span className="truncate">{spek}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    {SULAM_PRIORITY_SPEK_OPTIONS.map((spek) => {
-                      const checked = draftPriorityConfig.spekBibitList.includes(spek);
-                      return (
-                        <label
-                          key={spek}
-                          className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border cursor-pointer transition-colors select-none ${
-                            checked
-                              ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700 text-slate-900 dark:text-white font-semibold'
-                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() =>
-                              setDraftPriorityConfig((prev) => ({
-                                ...prev,
-                                spekBibitList: checked
-                                  ? prev.spekBibitList.filter((s) => s !== spek)
-                                  : [...prev.spekBibitList, spek],
-                              }))
-                            }
-                            className="rounded border-slate-300 text-[#00873D] focus:ring-[#00873D] accent-[#00873D]"
-                          />
-                          <span className="truncate">{spek}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
+                  );
+                })()}
               </div>
 
               {/* Bagian 2: Urutan Kategori Sort (Ascending / Descending) */}
