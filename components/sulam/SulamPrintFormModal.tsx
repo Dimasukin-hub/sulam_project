@@ -53,23 +53,45 @@ function renderStamp(label: string, name?: string | null, _stampKey = 'stamp') {
 
   return (
     <div className="flex flex-col items-center justify-center gap-0.5">
-      <div className="relative w-[78px] h-[78px] flex items-center justify-center select-none overflow-hidden">
-        <img
-          src="/assets/Monochrome Pineapple Approved Seal.png"
-          alt={centerText}
-          className="w-full h-full object-contain pointer-events-none"
-        />
-        {isMengetahui && (
-          <div
-            className="absolute left-1/2 top-[48.5%] w-[94%] h-[17px] -translate-x-1/2 -translate-y-1/2 -rotate-[10.5deg] bg-white border-y-[2.2px] border-black flex items-center justify-center shadow-[0_0_0_1px_#ffffff]"
-            aria-label={centerText}
-          >
-            <span className="text-[9px] font-black tracking-[0.04em] text-black leading-none">
+      {isMengetahui ? (
+        <svg
+          viewBox="0 0 1231 1278"
+          className="w-[78px] h-[81px] select-none overflow-visible"
+          aria-label={centerText}
+        >
+          <image
+            href="/api/sulam/approved-seal"
+            x="0"
+            y="0"
+            width="1231"
+            height="1278"
+            preserveAspectRatio="xMidYMid meet"
+          />
+          <g transform="rotate(-10.6 615 615)">
+            <rect x="22" y="498" width="1187" height="234" fill="#ffffff" />
+            <line x1="22" y1="508" x2="1209" y2="508" stroke="#111111" strokeWidth="22" />
+            <line x1="22" y1="722" x2="1209" y2="722" stroke="#111111" strokeWidth="22" />
+            <text
+              x="615"
+              y="654"
+              textAnchor="middle"
+              fill="#111111"
+              fontSize="118"
+              fontWeight="900"
+              letterSpacing="5"
+              fontFamily="Arial, Helvetica, sans-serif"
+            >
               {centerText}
-            </span>
-          </div>
-        )}
-      </div>
+            </text>
+          </g>
+        </svg>
+      ) : (
+        <img
+          src="/api/sulam/approved-seal"
+          alt={centerText}
+          className="w-[78px] h-[81px] object-contain select-none pointer-events-none"
+        />
+      )}
       <span className="text-[9.5px] font-bold text-slate-800 max-w-[140px] truncate">{name}</span>
     </div>
   );
