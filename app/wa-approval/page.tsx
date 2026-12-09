@@ -12,7 +12,7 @@ function claimWaLinkOnce(token: string) {
   const existing = inFlightWaTokenClaims.get(token);
   if (existing) return existing;
 
-  const promise = fetch('/api/auth/wa-link', {
+  const promise = fetch('/api/sulam/wa-link', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token }),
