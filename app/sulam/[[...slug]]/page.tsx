@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { Loader2 } from 'lucide-react';
+import { AlertCircle, Loader2, LogIn } from 'lucide-react';
 import Header from '@/components/Header';
 import MonitorSulamView from '@/components/sulam/MonitorSulamView';
 import FormOrderSulamView from '@/components/sulam/FormOrderSulamView';
@@ -26,10 +26,39 @@ import {
   getSulamRoute,
 } from '@/lib/portalRoutes';
 
+// Mencegah eksekusi ganda pada React StrictMode sehingga token 1x klik tidak terkonsumsi dua kali
+const inFlightSulamWaClaims = new Map<string, Promise<any>>();
+
+function claimSulamWaTokenOnce(token: string) {
+  const existing = inFlightSulamWaClaims.get(token);
+  if (existing) return existing;
+
+  const promise = fetch('/api/auth/wa-link', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  }).then(async (res) => {
+    const json = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, json };
+  });
+
+  inFlightSulamWaClaims.set(token, promise);
+  return promise;
+}
+
 export default function SulamPage() {
-  const { user, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading, setUserDirectly } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
+  const [waTokenState, setWaTokenState] = useState<'idle' | 'claiming' | 'error'>(() => {
+    if (typeof window !== 'undefined') {
+      const t = new URLSearchParams(window.location.search).get('wa_token')?.trim();
+      if (t) return 'claiming';
+    }
+    return 'idle';
+  });
+  const [waTokenError, setWaTokenError] = useState<string | null>(null);
+  const [waTokenTicket, setWaTokenTicket] = useState<string | null>(null);
   const canAccessSulam = Boolean(user && hasPortalAccess(user, 'sulam'));
   const canAccessMonitorSulam = hasMenuAccess(user, 'sulam', 'monitor_sulam');
   const canAccessFormInput = hasMenuAccess(user, 'sulam', 'form_input');
@@ -40,8 +69,51 @@ export default function SulamPage() {
   const canAccessMasterSulam = hasMenuAccess(user, 'sulam', 'master_data');
   const canAccessUserMgmtSulam = hasMenuAccess(user, 'sulam', 'user_management');
 
+  // Proses auto-login link WhatsApp (?wa_token=...) sebelum guard redirect login berjalan
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const token = new URLSearchParams(window.location.search).get('wa_token')?.trim() || '';
+    if (!token) return;
+
+    let cancelled = false;
+    setWaTokenState('claiming');
+    setWaTokenError(null);
+
+    claimSulamWaTokenOnce(token)
+      .then(({ ok, json }) => {
+        if (cancelled) return;
+        if (json?.nomorTiket) {
+          setWaTokenTicket(String(json.nomorTiket));
+        }
+        if (!ok || !json?.success || !json?.user) {
+          setWaTokenState('error');
+          setWaTokenError(
+            json?.message || 'Tautan tidak dapat digunakan. Silakan masuk melalui halaman login.'
+          );
+          return;
+        }
+        setUserDirectly(json.user);
+        const nextUrl = json.redirectTo || '/sulam/approval-order';
+        window.location.replace(nextUrl);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setWaTokenState('error');
+        setWaTokenError('Gagal terhubung ke server untuk memverifikasi tautan WhatsApp.');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [setUserDirectly]);
+
   // Guard login Portal Sulam (sesuai role atau kustomisasi menu oleh Super Admin)
   useEffect(() => {
+    const hasWaToken =
+      typeof window !== 'undefined' &&
+      Boolean(new URLSearchParams(window.location.search).get('wa_token')?.trim());
+    if (hasWaToken || waTokenState !== 'idle') return;
+
     if (!authLoading) {
       if (!user) {
         router.replace(
@@ -53,7 +125,7 @@ export default function SulamPage() {
         router.replace('/login?error=unauthorized');
       }
     }
-  }, [authLoading, user, canAccessSulam, pathname, router]);
+  }, [authLoading, user, canAccessSulam, pathname, router, waTokenState]);
 
   // Inisialisasi awal berdasarkan URL saat ini
   const initial = parseSulamPathname(pathname || '/sulam');
@@ -64,6 +136,11 @@ export default function SulamPage() {
   // Rekam portal aktif di sesi & sinkronisasi tab dari URL
   useEffect(() => {
     if (!pathname) return;
+    const hasWaToken =
+      typeof window !== 'undefined' &&
+      Boolean(new URLSearchParams(window.location.search).get('wa_token')?.trim());
+    if (hasWaToken || waTokenState !== 'idle') return;
+
     const parsed = parseSulamPathname(pathname);
 
     if (!authLoading && user && canAccessSulam) {
@@ -92,7 +169,7 @@ export default function SulamPage() {
     if (typeof window !== 'undefined') {
       sessionStorage.setItem('ggf_active_portal', pathname);
     }
-  }, [pathname, router, authLoading, user, canAccessSulam]);
+  }, [pathname, router, authLoading, user, canAccessSulam, waTokenState]);
 
   // Dukung tombol Back / Forward browser tanpa reload
   useEffect(() => {
@@ -143,14 +220,49 @@ export default function SulamPage() {
     }
   };
 
+  if (waTokenState === 'error') {
+    const loginCallback = waTokenTicket
+      ? `/sulam/approval-order?ticket=${encodeURIComponent(waTokenTicket)}`
+      : '/sulam/approval-order';
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg p-6 text-center space-y-4">
+          <div className="mx-auto w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/40 flex items-center justify-center text-rose-600">
+            <AlertCircle className="w-6 h-6" />
+          </div>
+          <h1 className="text-base font-extrabold text-slate-900 dark:text-white">
+            Tautan Tidak Dapat Dibuka
+          </h1>
+          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            {waTokenError || 'Tautan WhatsApp sudah digunakan atau tidak valid.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => router.replace(`/login?callbackUrl=${encodeURIComponent(loginCallback)}`)}
+            className="inline-flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-xl bg-[#00873D] hover:bg-[#007332] text-white text-xs font-bold transition-colors cursor-pointer"
+          >
+            <LogIn className="w-4 h-4" />
+            <span>Masuk ke Halaman Login</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   // Tampilan loading / pemeriksaan hak akses Portal Sulam
-  if (authLoading || !user || !canAccessSulam) {
+  if (waTokenState === 'claiming' || authLoading || !user || !canAccessSulam) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="w-8 h-8 text-teal-600 animate-spin" />
           <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-            {!user ? 'Memeriksa sesi pengguna...' : !canAccessSulam ? 'Anda tidak memiliki akses Portal Sulam. Mengalihkan...' : 'Memeriksa hak akses pengguna...'}
+            {waTokenState === 'claiming'
+              ? 'Membuka Approval Order Sulam...'
+              : !user
+              ? 'Memeriksa sesi pengguna...'
+              : !canAccessSulam
+              ? 'Anda tidak memiliki akses Portal Sulam. Mengalihkan...'
+              : 'Memeriksa hak akses pengguna...'}
           </span>
         </div>
       </div>

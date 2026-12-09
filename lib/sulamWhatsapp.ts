@@ -306,7 +306,7 @@ export async function notifySulamApprovalStage({
           entry.items.length > 0 ? entry.items : allItems,
           ticket
         );
-        const linkUrl = `${cleanBaseUrl}/wa-approval?token=${encodeURIComponent(token)}`;
+        const linkUrl = `${cleanBaseUrl}/sulam/approval-order?wa_token=${encodeURIComponent(token)}`;
         const message = buildWaMessageText({
           stage,
           wilayahText: entry.wil || summary.wilayahText,
@@ -342,7 +342,7 @@ export async function notifySulamApprovalStage({
     });
 
     const summary = summarizeItemsForWa(allItems, ticket);
-    const linkUrl = `${cleanBaseUrl}/wa-approval?token=${encodeURIComponent(token)}`;
+    const linkUrl = `${cleanBaseUrl}/sulam/approval-order?wa_token=${encodeURIComponent(token)}`;
 
     const message = buildWaMessageText({
       stage,
