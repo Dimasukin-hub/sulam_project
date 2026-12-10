@@ -310,6 +310,8 @@ export async function syncAllSulamData(): Promise<{ syncedCount: number }> {
         // Explicit orderId menunjuk ke jenis/spek berbeda (mis. Order SC untuk Drop CR); lepaskan tautan salah
         nextOrderId = null;
       }
+    } else if (d.orderId) {
+      nextOrderId = null;
     }
 
     if (!matchedOrder && storedPair && storedPair.pairKey) {

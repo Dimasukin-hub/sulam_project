@@ -94,12 +94,13 @@ const MONTH_NAMES = [
 ];
 
 export default function FormRealisasiSulamView() {
-  const { canEditMenuAccess, isMenuViewOnlyAccess, getPortalPermissions } = useAuth();
+  const { user, canEditMenuAccess, isMenuViewOnlyAccess } = useAuth();
   const canEditRealForm = canEditMenuAccess('sulam', 'form_realisasi_sulam');
   const isRealViewOnly = isMenuViewOnlyAccess('sulam', 'form_realisasi_sulam');
-  const sulamPerms = getPortalPermissions('sulam');
-  const canEditReal = !isRealViewOnly && canEditRealForm && sulamPerms.canEditTransactions;
-  const canDeleteReal = !isRealViewOnly && canEditRealForm && sulamPerms.canDeleteTransactions;
+  const userRole = String(user?.role || '').trim().toLowerCase();
+  const isSuperOrAdmin = userRole === 'super_admin' || userRole === 'admin';
+  const canEditReal = isSuperOrAdmin;
+  const canDeleteReal = isSuperOrAdmin;
   const canShowActionCol = canEditReal || canDeleteReal;
 
   const [lokasiList, setLokasiList] = useState<MasterLokasiItem[]>([]);

@@ -65,8 +65,17 @@ export async function resolveSulamSessionActor(request: NextRequest): Promise<Re
 }
 
 /**
+ * Return true if the actor or role string corresponds to Super Admin (`super_admin`) or Admin FE (`admin`).
+ */
+export function isSulamSuperOrAdminRole(role?: string | null): boolean {
+  const clean = String(role || '').trim().toLowerCase();
+  return clean === 'super_admin' || clean === 'admin';
+}
+
+/**
  * Verify whether the request's session cookie (refreshed from DB) allows write access to the target Sulam form menu
  * and obeys View Only / per-account transaction permissions.
+ * Edit and delete actions on Sulam transaction forms require `super_admin` or `admin` (Admin FE).
  */
 export async function isAuthorizedForSulamForm(
   request: NextRequest,
@@ -75,36 +84,21 @@ export async function isAuthorizedForSulamForm(
   fallbackBodyRole?: string | null,
   action: SulamFormAction = 'create'
 ): Promise<{ allowed: boolean; role: string }> {
-  const rawSession = extractSessionUser(request);
-  if (rawSession) {
-    let actor = rawSession;
-    if (rawSession.id || rawSession.name) {
-      const dbUser = await prisma.user.findFirst({
-        where: rawSession.id
-          ? { id: Number(rawSession.id) }
-          : { email: String(rawSession.name).toLowerCase() },
-        select: { id: true, role: true, email: true, allowedMenus: true },
-      });
-      if (dbUser) {
-        actor = {
-          id: dbUser.id,
-          name: dbUser.email,
-          role: dbUser.role,
-          allowedMenus: sanitizeAllowedMenus(dbUser.allowedMenus),
-        };
-      }
+  const actor = await resolveSulamSessionActor(request);
+  if (actor) {
+    const isAdminActor = isSulamSuperOrAdminRole(actor.role);
+
+    // Edit & Hapus transaksi form hanya diperbolehkan untuk Super Admin & Admin FE
+    if (action === 'edit' || action === 'delete') {
+      return { allowed: isAdminActor, role: actor.role };
+    }
+
+    if (isAdminActor) {
+      return { allowed: true, role: actor.role };
     }
 
     const canEditThisMenu = canEditMenu(actor, 'sulam', menuId);
     if (!canEditThisMenu) {
-      return { allowed: false, role: actor.role };
-    }
-
-    const perms = getEffectivePortalPermissions(actor, 'sulam');
-    if (action === 'edit' && !perms.canEditTransactions) {
-      return { allowed: false, role: actor.role };
-    }
-    if (action === 'delete' && !perms.canDeleteTransactions) {
       return { allowed: false, role: actor.role };
     }
 
@@ -117,13 +111,17 @@ export async function isAuthorizedForSulamForm(
   }
 
   if (fallbackBodyRole) {
+    const allowed =
+      action === 'edit' || action === 'delete'
+        ? isSulamSuperOrAdminRole(fallbackBodyRole)
+        : defaultAllowedRoles.includes(fallbackBodyRole);
     return {
-      allowed: defaultAllowedRoles.includes(fallbackBodyRole),
+      allowed,
       role: fallbackBodyRole,
     };
   }
 
-  return { allowed: true, role: '' };
+  return { allowed: action === 'create', role: '' };
 }
 
 /**

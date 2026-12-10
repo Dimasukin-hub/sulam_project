@@ -7,6 +7,7 @@ import {
   parseSulamPeriodParams,
 } from '@/lib/sulamClassOptions';
 import {
+  buildUmurForcingChartData,
   computeListSulamRows,
   filterAndSortListSulamRows,
   normalizeSulamProsesKey,
@@ -43,11 +44,22 @@ export async function GET(request: NextRequest) {
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
     const limit = Math.max(1, Math.min(500, parseInt(searchParams.get('limit') || '50', 10)));
 
+    const listSulamSelect = {
+      orderId: true,
+      spekBibit: true,
+      keteranganProses: true,
+      dropDev: true,
+      umurForcing: true,
+      dropPct: true,
+      sulamPct: true,
+      tglOrder: true,
+    } as const;
+
     // Kalkulasi baris tabel Monitoring & sinkronisasi ListSulam DB per baris Order
     const [{ allCalculatedRows, prosesList }, initialDbListRows, masterSpekRows, prioritySettings] = await Promise.all([
       computeListSulamRows(),
       prisma.listSulam.findMany({
-        select: { orderId: true, spekBibit: true, keteranganProses: true, dropDev: true },
+        select: listSulamSelect,
       }),
       prisma.masterSpekBibitSulam.findMany({
         orderBy: { id: 'asc' },
@@ -65,7 +77,7 @@ export async function GET(request: NextRequest) {
     if (needsListSync) {
       await syncAllSulamData();
       dbListRows = await prisma.listSulam.findMany({
-        select: { orderId: true, spekBibit: true, keteranganProses: true, dropDev: true },
+        select: listSulamSelect,
       });
     }
 
@@ -170,33 +182,9 @@ export async function GET(request: NextRequest) {
       pctSulam: avgPctSulam,
     };
 
-    // 5. Grafik Batang Proses Sulam berdasarkan Umur Forcing (pengelompokan pakai Math.round agar desimal tetap masuk kategori)
-    // Kategori: < 5 Bulan, 5 Bulan, 6 Bulan, 7 Bulan, > 7 Bulan
-    const roundAge = (u: number | null) => (u !== null && Number.isFinite(u) ? Math.round(u) : null);
-    const umurForcingCategories = [
-      { id: '< 5 Bulan', label: '< 5 Bulan', match: (u: number | null) => { const r = roundAge(u); return r !== null && r < 5; } },
-      { id: '5 Bulan', label: '5 Bulan', match: (u: number | null) => roundAge(u) === 5 },
-      { id: '6 Bulan', label: '6 Bulan', match: (u: number | null) => roundAge(u) === 6 },
-      { id: '7 Bulan', label: '7 Bulan', match: (u: number | null) => roundAge(u) === 7 },
-      { id: '> 7 Bulan', label: '> 7 Bulan', match: (u: number | null) => { const r = roundAge(u); return r !== null && r > 7; } },
-    ];
-
-    const umurForcingChart = umurForcingCategories.map((cat) => {
-      const catRows = filteredSummaryRows.filter((r) => cat.match(r.umurForcingNum));
-      const { order: catOrder, drop: catDrop, sulam: catSulam } = sumListSulamMetrics(catRows);
-
-      const pctDrop = catOrder > 0 ? parseFloat(((catDrop / catOrder) * 100).toFixed(1)) : 0;
-      const pctSulam = catDrop > 0 ? parseFloat(((catSulam / catDrop) * 100).toFixed(1)) : 0;
-
-      return {
-        kategori: cat.label,
-        order: catOrder,
-        drop: catDrop,
-        sulam: catSulam,
-        pctDrop,
-        pctSulam,
-      };
-    });
+    // 5. Grafik Batang & Garis Distribusi/Umur Tanaman langsung dari tabel database ListSulam
+    // Kategori umurForcing -12 s/d 0; %Drop = rata-rata dropPct (termasuk 0), %Sulam = rata-rata sulamPct ('-' bila kosong/error)
+    const umurForcingChart = buildUmurForcingChartData(dbListRows, prosesFilterKey, period);
 
     // 6. Grafik Batang %Drop vs %Sulam (Perbandingan Keseluruhan)
     const overallDropVsSulam = [

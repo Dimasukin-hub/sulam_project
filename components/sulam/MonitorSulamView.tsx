@@ -212,6 +212,44 @@ const CustomDistribusiBibitTooltip = ({ active, payload, label }: any) => {
   );
 };
 
+// Custom Tooltip Grafik Distribusi/Umur Tanaman (%Drop & %Sulam, tampil '-' jika tidak ada data)
+const CustomUmurTanamanTooltip = ({ active, payload, label, data = [], showDrop = true, showSulam = true }: any) => {
+  if (!active) return null;
+  const row =
+    payload?.[0]?.payload ||
+    (Array.isArray(data) ? data.find((d: any) => String(d.kategori) === String(label)) : null);
+  if (!row) return null;
+
+  const formatPctOrDash = (val: any) =>
+    val !== null && val !== undefined && Number.isFinite(Number(val)) ? `${val}%` : '-';
+
+  return (
+    <div className="bg-[#0f172a] text-white p-2.5 rounded-xl border border-slate-700 shadow-2xl text-xs space-y-1.5 min-w-[155px] z-50 pointer-events-none">
+      <div className="font-black text-slate-100 pb-1 border-b border-slate-700/80">
+        Umur Forcing: {row.kategori ?? label}
+      </div>
+      {showDrop && (
+        <div className="flex items-center justify-between gap-4">
+          <span className="flex items-center gap-1.5 text-slate-300 font-medium">
+            <span className="w-2 h-2 rounded-xs shrink-0 bg-[#0ea5e9]" />
+            % Drop
+          </span>
+          <span className="font-mono font-bold text-slate-100">{formatPctOrDash(row.pctDrop)}</span>
+        </div>
+      )}
+      {showSulam && (
+        <div className="flex items-center justify-between gap-4">
+          <span className="flex items-center gap-1.5 text-slate-300 font-medium">
+            <span className="w-2 h-0.5 rounded-full shrink-0 bg-[#10b981]" />
+            % Sulam
+          </span>
+          <span className="font-mono font-bold text-slate-100">{formatPctOrDash(row.pctSulam)}</span>
+        </div>
+      )}
+    </div>
+  );
+};
+
 // Label angka Btg di atas setiap batang Distribusi Kebutuhan Bibit Sulam
 const renderCustomBtgBarVal = (props: any, isDark: boolean) => {
   const { x, y, width, value } = props;
@@ -1006,7 +1044,7 @@ export default function MonitorSulamView() {
                   Distribusi/Umur Tanaman
                 </h4>
                 <p className="text-[11px] text-slate-500">
-                  Batang: %Drop • Garis: %Sulam berdasarkan tahapan umur forcing
+                  Batang: %Drop • Garis: %Sulam berdasarkan umur forcing ({selectedProses === 'ALL' ? 'Semua Proses' : selectedProses})
                 </p>
               </div>
               {/* Tombol Legenda di Atas */}
@@ -1047,26 +1085,30 @@ export default function MonitorSulamView() {
                   />
                   <XAxis
                     dataKey="kategori"
-                    tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 700 }}
+                    interval={0}
+                    tick={{ fontSize: 10.5, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 700 }}
                     tickLine={false}
                     axisLine={{ stroke: isDark ? '#475569' : '#94a3b8' }}
                   />
                   <YAxis
-                    domain={[0, 100]}
+                    domain={[
+                      0,
+                      (dataMax: number) =>
+                        Math.max(100, Math.ceil((Number.isFinite(dataMax) ? dataMax : 100) / 10) * 10),
+                    ]}
                     tick={{ fontSize: 11, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 600 }}
                     tickLine={false}
                     axisLine={false}
                     unit="%"
                   />
                   <Tooltip
-                    contentStyle={{
-                      backgroundColor: 'rgba(15, 23, 42, 0.95)',
-                      borderRadius: '12px',
-                      border: '1px solid #334155',
-                      color: '#fff',
-                      fontSize: '11px',
-                    }}
-                    formatter={(val: any, name: any) => [`${val}%`, name]}
+                    content={
+                      <CustomUmurTanamanTooltip
+                        data={umurForcingChart}
+                        showDrop={showForcingDrop}
+                        showSulam={showForcingSulam}
+                      />
+                    }
                   />
                   {showForcingDrop && (
                     <Bar
@@ -1074,7 +1116,7 @@ export default function MonitorSulamView() {
                       name="% Drop"
                       fill={isDark ? '#0ea5e9' : '#0284c7'}
                       radius={[6, 6, 0, 0]}
-                      maxBarSize={40}
+                      maxBarSize={28}
                       label={(props: any) => renderCustomBarVal(props, isDark)}
                     />
                   )}
@@ -1083,6 +1125,7 @@ export default function MonitorSulamView() {
                       type="linear"
                       dataKey="pctSulam"
                       name="% Sulam"
+                      connectNulls={false}
                       stroke={isDark ? '#10b981' : '#059669'}
                       strokeWidth={isDark ? 2.5 : 3}
                       dot={{ r: 4, fill: isDark ? '#10b981' : '#059669', stroke: isDark ? '#0f172a' : '#ffffff', strokeWidth: 1.5 }}

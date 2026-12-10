@@ -84,12 +84,13 @@ const MONTH_NAMES = [
 ];
 
 export default function FormDropSulamView() {
-  const { canEditMenuAccess, isMenuViewOnlyAccess, getPortalPermissions } = useAuth();
+  const { user, canEditMenuAccess, isMenuViewOnlyAccess } = useAuth();
   const canEditDropForm = canEditMenuAccess('sulam', 'form_drop_sulam');
   const isDropViewOnly = isMenuViewOnlyAccess('sulam', 'form_drop_sulam');
-  const sulamPerms = getPortalPermissions('sulam');
-  const canEditDrop = !isDropViewOnly && canEditDropForm && sulamPerms.canEditTransactions;
-  const canDeleteDrop = !isDropViewOnly && canEditDropForm && sulamPerms.canDeleteTransactions;
+  const userRole = String(user?.role || '').trim().toLowerCase();
+  const isSuperOrAdmin = userRole === 'super_admin' || userRole === 'admin';
+  const canEditDrop = isSuperOrAdmin;
+  const canDeleteDrop = isSuperOrAdmin;
   const canShowActionCol = canEditDrop || canDeleteDrop;
 
   const [lokasiList, setLokasiList] = useState<MasterLokasiItem[]>([]);

@@ -983,3 +983,89 @@ export function filterAndSortListSulamRows(
   return result;
 }
 
+export const UMUR_FORCING_CHART_CATEGORIES = [-12, -11, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0] as const;
+
+export interface ListSulamForcingChartRowInput {
+  umurForcing: number | null;
+  keteranganProses: string | null;
+  dropPct: number | null;
+  sulamPct: number | null;
+  tglOrder?: Date | null;
+}
+
+export interface UmurForcingChartPoint {
+  kategori: string;
+  umurForcing: number;
+  pctDrop: number | null;
+  pctSulam: number | null;
+}
+
+/**
+ * Compute Distribusi/Umur Tanaman chart series directly from ListSulam rows:
+ * - Categories: umurForcing from -12 to 0 (rounded to integer month)
+ * - %Drop: average of ListSulam.dropPct for matching umurForcing & keteranganProses (including 0; null if no rows)
+ * - %Sulam: average of valid ListSulam.sulamPct for matching umurForcing & keteranganProses (null / '-' if no valid data)
+ */
+export function buildUmurForcingChartData(
+  listSulamRows: ListSulamForcingChartRowInput[],
+  prosesFilterKey: string,
+  period?: SulamPeriodRange | null
+): UmurForcingChartPoint[] {
+  const buckets = new Map<
+    number,
+    { dropSum: number; dropCount: number; sulamSum: number; sulamCount: number }
+  >();
+
+  for (const r of listSulamRows) {
+    if (period && !isDateInSulamPeriod(r.tglOrder ?? null, period)) {
+      continue;
+    }
+    if (prosesFilterKey && normalizeSulamProsesKey(r.keteranganProses) !== prosesFilterKey) {
+      continue;
+    }
+    if (r.umurForcing === null || r.umurForcing === undefined || !Number.isFinite(r.umurForcing)) {
+      continue;
+    }
+
+    const roundedAge = Math.round(r.umurForcing);
+    if (roundedAge < -12 || roundedAge > 0) {
+      continue;
+    }
+
+    let bucket = buckets.get(roundedAge);
+    if (!bucket) {
+      bucket = { dropSum: 0, dropCount: 0, sulamSum: 0, sulamCount: 0 };
+      buckets.set(roundedAge, bucket);
+    }
+
+    if (typeof r.dropPct === 'number' && Number.isFinite(r.dropPct)) {
+      bucket.dropSum += r.dropPct;
+      bucket.dropCount += 1;
+    }
+
+    if (r.sulamPct !== null && r.sulamPct !== undefined && Number.isFinite(r.sulamPct)) {
+      bucket.sulamSum += r.sulamPct;
+      bucket.sulamCount += 1;
+    }
+  }
+
+  return UMUR_FORCING_CHART_CATEGORIES.map((age) => {
+    const bucket = buckets.get(age);
+    const pctDrop =
+      bucket && bucket.dropCount > 0 && Number.isFinite(bucket.dropSum / bucket.dropCount)
+        ? parseFloat((bucket.dropSum / bucket.dropCount).toFixed(1))
+        : null;
+    const pctSulam =
+      bucket && bucket.sulamCount > 0 && Number.isFinite(bucket.sulamSum / bucket.sulamCount)
+        ? parseFloat((bucket.sulamSum / bucket.sulamCount).toFixed(1))
+        : null;
+
+    return {
+      kategori: String(age),
+      umurForcing: age,
+      pctDrop,
+      pctSulam,
+    };
+  });
+}
+

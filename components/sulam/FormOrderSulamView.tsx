@@ -30,7 +30,11 @@ import SulamPrintFormModal, { GeneratedFormDoc } from '@/components/sulam/SulamP
 import SulamTicketItemsDisplay, { buildSulamPrintDocFromTicket } from '@/components/sulam/SulamTicketItemsDisplay';
 import SulamEditTicketModal from '@/components/sulam/SulamEditTicketModal';
 import { ALASAN_SULAM_OPTIONS, SPEK_BIBIT_STANDARD_OPTIONS } from '@/lib/sulamClassOptions';
-import { MAX_SULAM_TICKET_ITEMS, parseSulamTicketItems } from '@/lib/sulamTicketItems';
+import {
+  isSulamTicketRevisionOwner,
+  MAX_SULAM_TICKET_ITEMS,
+  parseSulamTicketItems,
+} from '@/lib/sulamTicketItems';
 
 interface LokasiLookupOption {
   lokasi: string;
@@ -87,14 +91,15 @@ export default function FormOrderSulamView() {
     isUserPlanting,
     canEditMenuAccess,
     isMenuViewOnlyAccess,
-    getPortalPermissions,
     roleDisplayName,
   } = useAuth();
   const canEditOrderForm = canEditMenuAccess('sulam', 'form_order_sulam');
   const isOrderViewOnly = isMenuViewOnlyAccess('sulam', 'form_order_sulam');
-  const sulamPerms = getPortalPermissions('sulam');
-  const canEditTicket = !isOrderViewOnly && canEditOrderForm && sulamPerms.canEditTransactions;
-  const canDeleteTicket = !isOrderViewOnly && canEditOrderForm && sulamPerms.canDeleteTransactions;
+  const userRole = String(user?.role || '').trim().toLowerCase();
+  const userWilayah = user?.wilayah ? String(user.wilayah).trim().toUpperCase() : '';
+  const isSuperOrAdmin = userRole === 'super_admin' || userRole === 'admin';
+  const canEditTicket = isSuperOrAdmin;
+  const canDeleteTicket = isSuperOrAdmin;
 
   // Multi-lokasi form states (default 3 kotak sesuai Gorong-Gorong + Tambah Lokasi)
   const [lokasiList, setLokasiList] = useState<LokasiLookupOption[]>([]);
@@ -892,6 +897,7 @@ export default function FormOrderSulamView() {
           ) : (
             tickets.map((t) => {
               const ticketItems = parseSulamTicketItems(t);
+              const isRevisionOwner = isSulamTicketRevisionOwner(t, userRole, userWilayah);
               return (
               <div
                 key={t.id}
@@ -930,7 +936,7 @@ export default function FormOrderSulamView() {
                       <span>Form Cetak</span>
                     </button>
 
-                    {canEditTicket && (
+                    {(canEditTicket || isRevisionOwner) && (
                       <button
                         type="button"
                         onClick={() => openEditModal(t)}

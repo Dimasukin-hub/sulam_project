@@ -201,7 +201,7 @@ export function getDefaultMenusForRole(role: string | null | undefined, portal: 
   }
 
   // portal === 'sulam'
-  if (r === 'super_admin') {
+  if (r === 'super_admin' || r === 'admin') {
     return [
       'monitor_sulam',
       'form_input',
@@ -275,11 +275,10 @@ export function getDefaultPortalPermissions(
   }
 
   if (portal === 'sulam') {
-    const canEditForm = isAdm || r !== 'user_planting';
     return {
       canEditAdminAccounts,
-      canEditTransactions: canEditForm,
-      canDeleteTransactions: canEditForm,
+      canEditTransactions: isAdm,
+      canDeleteTransactions: isAdm,
     };
   }
 

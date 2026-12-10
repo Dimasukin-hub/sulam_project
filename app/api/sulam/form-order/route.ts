@@ -11,6 +11,7 @@ import { canEditMenu } from '@/lib/menuAccess';
 import { parseSulamPeriodParams } from '@/lib/sulamClassOptions';
 import {
   extractTicketWilayahList,
+  isSulamTicketRevisionOwner,
   MAX_SULAM_TICKET_ITEMS,
   normalizeSulamTicketItem,
   parseMasterOrderIdList,
@@ -50,8 +51,10 @@ async function removeTicketFromMasterOrderAndSync(existing: any) {
   if (!existing?.syncedToMasterOrder) return;
 
   try {
+    const deletedMasterIds: number[] = [];
     const linkedMasterIds = parseMasterOrderIdList(existing.masterOrderIdsJson);
     if (linkedMasterIds.length > 0) {
+      deletedMasterIds.push(...linkedMasterIds);
       await prisma.masterDataOrderSulam.deleteMany({
         where: { id: { in: linkedMasterIds } },
       });
@@ -78,9 +81,31 @@ async function removeTicketFromMasterOrderAndSync(existing: any) {
           });
         }
         if (masterRow) {
+          deletedMasterIds.push(masterRow.id);
           await prisma.masterDataOrderSulam.delete({ where: { id: masterRow.id } });
         }
       }
+    }
+
+    if (deletedMasterIds.length > 0) {
+      await Promise.all([
+        prisma.formDropSulam.updateMany({
+          where: { orderId: { in: deletedMasterIds } },
+          data: { orderId: null },
+        }),
+        prisma.masterDataDropBibitSulam.updateMany({
+          where: { orderId: { in: deletedMasterIds } },
+          data: { orderId: null },
+        }),
+        prisma.formRealisasiSulam.updateMany({
+          where: { orderId: { in: deletedMasterIds } },
+          data: { orderId: null },
+        }),
+        prisma.masterDataRealSulam.updateMany({
+          where: { orderId: { in: deletedMasterIds } },
+          data: { orderId: null },
+        }),
+      ]);
     }
   } catch (e) {
     console.warn('Remove from MasterDataOrderSulam error:', e);
@@ -674,17 +699,14 @@ export async function PUT(request: NextRequest) {
     }
 
     const actor = await resolveSulamSessionActor(request);
-    const existingWilList = extractTicketWilayahList(existing);
-    const isRevisionTargetActor =
-      actor &&
-      existing.status === 'REVISI' &&
-      existing.revisionTargetRole === actor.role &&
-      (actor.role !== 'kepala_wilayah' || !actor.wilayah || existingWilList.length === 0 || existingWilList.includes(actor.wilayah));
+    const isRevisionTargetActor = actor
+      ? isSulamTicketRevisionOwner(existing, actor.role, actor.wilayah)
+      : false;
 
     const { allowed } = await isAuthorizedForSulamForm(
       request,
       'form_order_sulam',
-      ['user_wilayah', 'user', 'admin', 'super_admin', 'kepala_wilayah', 'ka_bag_planting_pg'],
+      ['admin', 'super_admin'],
       null,
       'edit'
     );
@@ -773,13 +795,13 @@ export async function DELETE(request: NextRequest) {
     const { allowed } = await isAuthorizedForSulamForm(
       request,
       'form_order_sulam',
-      ['user_wilayah', 'user', 'admin', 'super_admin'],
+      ['admin', 'super_admin'],
       null,
       'delete'
     );
     if (!allowed) {
       return NextResponse.json(
-        { success: false, message: 'Akses ditolak untuk menghapus Form Order Sulam.' },
+        { success: false, message: 'Akses ditolak. Hanya Super Admin dan Admin FE yang dapat menghapus Form Order Sulam.' },
         { status: 403 }
       );
     }
@@ -794,6 +816,7 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ success: false, message: 'Tiket order sulam tidak ditemukan.' }, { status: 404 });
     }
 
+    await prisma.sulamWaApprovalToken.deleteMany({ where: { ticketId: id } }).catch(() => null);
     await prisma.formTiketOrderSulam.delete({ where: { id } });
 
     if (existing.syncedToMasterOrder) {

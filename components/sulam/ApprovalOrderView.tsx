@@ -35,7 +35,11 @@ import {
   SPEK_BIBIT_STANDARD_OPTIONS,
   SulamPeriodRange,
 } from '@/lib/sulamClassOptions';
-import { extractTicketWilayahList, parseSulamTicketItems } from '@/lib/sulamTicketItems';
+import {
+  extractTicketWilayahList,
+  isSulamTicketRevisionOwner,
+  parseSulamTicketItems,
+} from '@/lib/sulamTicketItems';
 
 const WILAYAH_OPTIONS = ['ALL', 'AW01', 'AW02', 'AW03', 'AW04', 'AW05', 'AW06', 'AW07'];
 
@@ -80,15 +84,14 @@ interface PicUserOption {
 }
 
 export default function ApprovalOrderView() {
-  const { user, canEditMenuAccess, isMenuViewOnlyAccess, getPortalPermissions } = useAuth();
+  const { user, canEditMenuAccess, isMenuViewOnlyAccess } = useAuth();
   const canEditApproval = canEditMenuAccess('sulam', 'approval_order');
   const isApprovalViewOnly = isMenuViewOnlyAccess('sulam', 'approval_order');
-  const sulamPerms = getPortalPermissions('sulam');
-  const canEditTicket = !isApprovalViewOnly && canEditApproval && sulamPerms.canEditTransactions;
-  const canDeleteTicket = !isApprovalViewOnly && canEditApproval && sulamPerms.canDeleteTransactions;
-  const userRole = String(user?.role || '').toLowerCase();
+  const userRole = String(user?.role || '').trim().toLowerCase();
   const userWilayah = user?.wilayah ? String(user.wilayah).trim().toUpperCase() : '';
   const isSuperOrAdmin = userRole === 'super_admin' || userRole === 'admin';
+  const canEditTicket = isSuperOrAdmin;
+  const canDeleteTicket = isSuperOrAdmin;
   const isKasbunWil = userRole === 'kasbun_wil';
 
   // Data & Stats
@@ -829,15 +832,7 @@ export default function ApprovalOrderView() {
               const nextLevel = getNextApprovalLevel(t);
               const approvalCheck = canUserApproveNextLevel(t, nextLevel);
               const ticketItems = parseSulamTicketItems(t);
-              const ticketWilList = extractTicketWilayahList(t);
-              const isRevisionOwner =
-                t.status === 'REVISI' &&
-                (isSuperOrAdmin ||
-                  (t.revisionTargetRole === userRole &&
-                    (userRole !== 'kepala_wilayah' ||
-                      !userWilayah ||
-                      ticketWilList.length === 0 ||
-                      ticketWilList.includes(userWilayah))));
+              const isRevisionOwner = isSulamTicketRevisionOwner(t, userRole, userWilayah);
 
               const approvalStages = [
                 {

@@ -205,7 +205,7 @@ export async function PUT(request: NextRequest) {
     const { allowed } = await isAuthorizedForSulamForm(
       request,
       'form_realisasi_sulam',
-      ['user_wilayah', 'user', 'admin', 'super_admin', 'kepala_wilayah'],
+      ['admin', 'super_admin'],
       null,
       'edit'
     );
@@ -341,7 +341,7 @@ export async function DELETE(request: NextRequest) {
     const { allowed } = await isAuthorizedForSulamForm(
       request,
       'form_realisasi_sulam',
-      ['user_wilayah', 'user', 'admin', 'super_admin', 'kepala_wilayah'],
+      ['admin', 'super_admin'],
       null,
       'delete'
     );

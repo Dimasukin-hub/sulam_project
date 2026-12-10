@@ -137,3 +137,27 @@ export function parseMasterOrderIdList(raw?: string | null): number[] {
   }
 }
 
+/**
+ * Determine whether a non-admin actor is the active revision owner allowed to edit a REVISI ticket.
+ */
+export function isSulamTicketRevisionOwner(
+  ticket: any,
+  userRole?: string | null,
+  userWilayah?: string | null
+): boolean {
+  if (!ticket || String(ticket.status || '').toUpperCase() !== 'REVISI') return false;
+  const cleanRole = String(userRole || '').trim().toLowerCase();
+  if (!cleanRole) return false;
+  if (cleanRole === 'super_admin' || cleanRole === 'admin') return true;
+  const targetRole = String(ticket.revisionTargetRole || '').trim().toLowerCase();
+  if (!targetRole || targetRole !== cleanRole) return false;
+  if (cleanRole === 'kepala_wilayah' && userWilayah) {
+    const cleanWil = String(userWilayah).trim().toUpperCase();
+    const ticketWilList = extractTicketWilayahList(ticket);
+    if (ticketWilList.length > 0 && !ticketWilList.includes(cleanWil)) {
+      return false;
+    }
+  }
+  return true;
+}
+
