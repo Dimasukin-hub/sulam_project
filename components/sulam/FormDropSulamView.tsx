@@ -7,6 +7,7 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
+  Clock,
   AlertTriangle,
   CheckCircle2,
   RefreshCw,
@@ -23,10 +24,11 @@ import { useAuth } from '@/components/AuthProvider';
 import DeleteConfirmationModal from '@/components/DeleteConfirmationModal';
 import SulamSelectDropdown from '@/components/sulam/SulamSelectDropdown';
 import {
+  buildOrderedSpekDropdownOptions,
   buildSpekCapMap,
   computeConvertedDropRit,
   findSpekCapacity,
-  normalizeSpekBibitLabel,
+  formatShortSulamIndoDate,
   SPEK_BIBIT_STANDARD_OPTIONS,
 } from '@/lib/sulamClassOptions';
 
@@ -37,6 +39,8 @@ interface MasterLokasiItem {
   bibitOrdered?: string | null;
   dropReal?: number;
   permintaanRit?: number;
+  lastOrderDate?: string | null;
+  lastOrderRit?: number | null;
   orderedSpeks?: string[];
 }
 
@@ -48,6 +52,8 @@ interface DropSlotState {
   jenisBibitOrder: string;
   ritCD: number | '';
   ritFuso: number | '';
+  lastOrderDate?: string | null;
+  lastOrderRit?: number | null;
   orderedSpeks: string[];
   spekSummaries: Record<string, { latestOrderId: number | null; orderedRit: number }>;
   calMonth: number;
@@ -64,6 +70,8 @@ function createEmptyDropSlot(): DropSlotState {
     jenisBibitOrder: '',
     ritCD: '',
     ritFuso: '',
+    lastOrderDate: null,
+    lastOrderRit: null,
     orderedSpeks: [],
     spekSummaries: {},
     calMonth: now.getMonth(),
@@ -183,6 +191,8 @@ export default function FormDropSulamView() {
     updateSlot(slotId, {
       lokasi: lok,
       wilayah: wil || meta?.wilayah || '',
+      lastOrderDate: meta?.lastOrderDate || null,
+      lastOrderRit: meta?.lastOrderRit ?? null,
       orderedSpeks: meta?.orderedSpeks || [],
       spekSummaries: {},
     });
@@ -199,6 +209,8 @@ export default function FormDropSulamView() {
           : meta?.orderedSpeks || [];
         updateSlot(slotId, {
           wilayah: d.wilayah || wil || meta?.wilayah || '',
+          lastOrderDate: d.lastOrderDate || meta?.lastOrderDate || null,
+          lastOrderRit: d.lastOrderRit ?? meta?.lastOrderRit ?? null,
           orderedSpeks: nextOrderedSpeks,
           spekSummaries: d.spekSummaries || {},
         });
@@ -217,21 +229,6 @@ export default function FormDropSulamView() {
 
   const getDaysInMonth = (year: number, month: number) => new Date(year, month + 1, 0).getDate();
   const getFirstDayOfWeek = (year: number, month: number) => new Date(year, month, 1).getDay();
-
-  // Susun dropdown Jenis Bibit Order: yang Ada Order tampil paling atas dengan badge, sisanya di bawah
-  const buildJenisOrderOptions = (orderedSpeks: string[]) => {
-    const normOrdered = new Set(orderedSpeks.map((s) => normalizeSpekBibitLabel(s).toLowerCase()));
-    const badged: Array<{ value: string; label: string; badge?: string }> = [];
-    const regular: Array<{ value: string; label: string; badge?: string }> = [];
-    for (const opt of SPEK_BIBIT_STANDARD_OPTIONS) {
-      if (normOrdered.has(opt.toLowerCase())) {
-        badged.push({ value: opt, label: opt, badge: 'Ada Order' });
-      } else {
-        regular.push({ value: opt, label: opt });
-      }
-    }
-    return [...badged, ...regular];
-  };
 
   const getFilledSlots = () =>
     slots.filter(
@@ -484,7 +481,7 @@ export default function FormDropSulamView() {
             const isLokOpen = openLokasiSlotId === slot.id;
             const isCalOpen = openCalendarSlotId === slot.id;
 
-            const jenisOrderOpts = buildJenisOrderOptions(slot.orderedSpeks);
+            const jenisOrderOpts = buildOrderedSpekDropdownOptions(slot.orderedSpeks);
 
             // Live Fuso -> CD calculation preview
             const cap = findSpekCapacity(spekCapMap, slot.jenisBibitOrder);
@@ -529,7 +526,12 @@ export default function FormDropSulamView() {
                         value={slot.lokasi}
                         onChange={(e) => {
                           const val = e.target.value.toUpperCase();
-                          updateSlot(slot.id, { lokasi: val });
+                          updateSlot(slot.id, {
+                            lokasi: val,
+                            lastOrderDate: null,
+                            lastOrderRit: null,
+                            orderedSpeks: [],
+                          });
                           setOpenLokasiSlotId(slot.id);
                           const match = lokasiList.find(
                             (item) => item.lokasi.trim().toUpperCase() === val.trim()
@@ -547,6 +549,8 @@ export default function FormDropSulamView() {
                             updateSlot(slot.id, {
                               lokasi: '',
                               wilayah: '',
+                              lastOrderDate: null,
+                              lastOrderRit: null,
                               orderedSpeks: [],
                               spekSummaries: {},
                             });
@@ -571,13 +575,33 @@ export default function FormDropSulamView() {
                               key={item.lokasi}
                               type="button"
                               onClick={() => handleSelectLokasi(slot.id, item.lokasi, item.wilayah)}
-                              className="w-full px-3.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between cursor-pointer"
+                              className="w-full px-3.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2 cursor-pointer"
                             >
                               <span className="font-bold text-emerald-600">{item.lokasi}</span>
-                              <span className="text-[10.5px] font-mono text-slate-400">{item.wilayah || '-'}</span>
+                              <div className="flex items-center gap-1 flex-wrap justify-end">
+                                {(item.lastOrderDate || (item.lastOrderRit ?? 0) > 0) && (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-bold">
+                                    Order: {formatShortSulamIndoDate(item.lastOrderDate)} • {item.lastOrderRit ?? 0} Rit
+                                  </span>
+                                )}
+                                {item.wilayah && (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 font-semibold">
+                                    {item.wilayah}
+                                  </span>
+                                )}
+                              </div>
                             </button>
                           ))
                         )}
+                      </div>
+                    )}
+
+                    {slot.lokasi && (slot.lastOrderDate || (slot.lastOrderRit ?? 0) > 0) && (
+                      <div className="mt-1.5">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300">
+                          <Clock className="w-3 h-3 shrink-0" />
+                          Order terakhir: {formatShortSulamIndoDate(slot.lastOrderDate)} • {slot.lastOrderRit ?? 0} Rit
+                        </span>
                       </div>
                     )}
                   </div>

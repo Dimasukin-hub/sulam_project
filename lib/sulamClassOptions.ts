@@ -341,4 +341,36 @@ export function filterRowsByLocationWilayah<T extends { lokasi: string }>(
   });
 }
 
+/**
+ * Format an ISO date string into compact Indonesian short date (e.g. "08 Des 2026").
+ */
+export function formatShortSulamIndoDate(iso?: string | null): string {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '-';
+  return d.toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+/**
+ * Build standard 9-spec dropdown options sorting active `orderedSpeks` to the top with an `Ada Order` badge.
+ */
+export function buildOrderedSpekDropdownOptions(
+  orderedSpeks: string[]
+): Array<{ value: string; label: string; badge?: string }> {
+  const normOrdered = new Set(orderedSpeks.map((s) => normalizeSpekBibitLabel(s).toLowerCase()));
+  const badged: Array<{ value: string; label: string; badge?: string }> = [];
+  const regular: Array<{ value: string; label: string; badge?: string }> = [];
+  for (const opt of SPEK_BIBIT_STANDARD_OPTIONS) {
+    if (normOrdered.has(opt.toLowerCase())) {
+      badged.push({ value: opt, label: opt, badge: 'Ada Order' });
+    } else {
+      regular.push({ value: opt, label: opt });
+    }
+  }
+  return [...badged, ...regular];
+}
 

@@ -29,7 +29,11 @@ import SulamSelectDropdown from '@/components/sulam/SulamSelectDropdown';
 import SulamPrintFormModal, { GeneratedFormDoc } from '@/components/sulam/SulamPrintFormModal';
 import SulamTicketItemsDisplay, { buildSulamPrintDocFromTicket } from '@/components/sulam/SulamTicketItemsDisplay';
 import SulamEditTicketModal from '@/components/sulam/SulamEditTicketModal';
-import { ALASAN_SULAM_OPTIONS, SPEK_BIBIT_STANDARD_OPTIONS } from '@/lib/sulamClassOptions';
+import {
+  ALASAN_SULAM_OPTIONS,
+  buildOrderedSpekDropdownOptions,
+  formatShortSulamIndoDate,
+} from '@/lib/sulamClassOptions';
 import {
   isSulamTicketRevisionOwner,
   MAX_SULAM_TICKET_ITEMS,
@@ -41,6 +45,7 @@ interface LokasiLookupOption {
   wilayah: string | null;
   lastOrderDate?: string | null;
   lastOrderRit?: number | null;
+  orderedSpeks?: string[];
 }
 
 interface OrderSlotState {
@@ -55,6 +60,7 @@ interface OrderSlotState {
   keterangan: string; // Alasan Sulam -> maps ke keteranganMati
   lastOrderDate?: string | null;
   lastOrderRit?: number | null;
+  orderedSpeks: string[];
 }
 
 function createEmptyOrderSlot(): OrderSlotState {
@@ -70,18 +76,8 @@ function createEmptyOrderSlot(): OrderSlotState {
     keterangan: '',
     lastOrderDate: null,
     lastOrderRit: null,
+    orderedSpeks: [],
   };
-}
-
-function formatShortIndoDate(iso?: string | null) {
-  if (!iso) return '-';
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return '-';
-  return d.toLocaleDateString('id-ID', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
 }
 
 export default function FormOrderSulamView() {
@@ -210,6 +206,7 @@ export default function FormOrderSulamView() {
         keterangan: '',
         lastOrderDate: null,
         lastOrderRit: null,
+        orderedSpeks: [],
       });
       return;
     }
@@ -221,6 +218,7 @@ export default function FormOrderSulamView() {
       wilayah: meta?.wilayah || '',
       lastOrderDate: meta?.lastOrderDate || null,
       lastOrderRit: meta?.lastOrderRit ?? null,
+      orderedSpeks: meta?.orderedSpeks || [],
     });
 
     try {
@@ -231,12 +229,16 @@ export default function FormOrderSulamView() {
         const d = json.data;
         const usiaClean =
           d.usia !== null && d.usia !== undefined ? String(Math.round(Number(d.usia))) : '';
+        const nextOrderedSpeks: string[] = Array.isArray(d.orderedSpeks)
+          ? d.orderedSpeks
+          : meta?.orderedSpeks || [];
         updateSlot(slotId, {
           wilayah: d.wilayah || meta?.wilayah || '',
           usiaVal: d.usia !== undefined && d.usia !== null ? Math.round(Number(d.usia)) : null,
           usiaDisplay: usiaClean,
           lastOrderDate: d.lastOrderDate || meta?.lastOrderDate || null,
           lastOrderRit: d.lastOrderRit ?? meta?.lastOrderRit ?? null,
+          orderedSpeks: nextOrderedSpeks,
         });
       }
     } catch (err) {
@@ -592,6 +594,7 @@ export default function FormOrderSulamView() {
                               lokasiSearch: val,
                               lastOrderDate: null,
                               lastOrderRit: null,
+                              orderedSpeks: [],
                             });
                           }
                           setOpenLokasiSlotId(slot.id);
@@ -657,7 +660,7 @@ export default function FormOrderSulamView() {
                               <div className="flex items-center gap-1 flex-wrap justify-end">
                                 {(item.lastOrderDate || (item.lastOrderRit ?? 0) > 0) && (
                                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-bold">
-                                    Order: {formatShortIndoDate(item.lastOrderDate)} • {item.lastOrderRit ?? 0} Rit
+                                    Order: {formatShortSulamIndoDate(item.lastOrderDate)} • {item.lastOrderRit ?? 0} Rit
                                   </span>
                                 )}
                                 {item.wilayah && (
@@ -676,7 +679,7 @@ export default function FormOrderSulamView() {
                       <div className="mt-1">
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300">
                           <Clock className="w-3 h-3 shrink-0" />
-                          Order terakhir: {formatShortIndoDate(slot.lastOrderDate)} • {slot.lastOrderRit ?? 0} Rit
+                          Order terakhir: {formatShortSulamIndoDate(slot.lastOrderDate)} • {slot.lastOrderRit ?? 0} Rit
                         </span>
                       </div>
                     )}
@@ -719,14 +722,21 @@ export default function FormOrderSulamView() {
 
                 {/* Deret 2: Kelas Bibit, Rit CD, Alasan Sulam */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
-                  {/* 4. Kelas Bibit */}
+                  {/* 4. Kelas Bibit (dengan badge Ada Order di paling atas) */}
                   <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Kelas Bibit <span className="text-rose-500">*</span>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between gap-2 flex-wrap">
+                      <span>
+                        Kelas Bibit <span className="text-rose-500">*</span>
+                      </span>
+                      {slot.orderedSpeks.length > 0 && (
+                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">
+                          Ada order: {slot.orderedSpeks.join(', ')}
+                        </span>
+                      )}
                     </label>
                     <SulamSelectDropdown
                       value={slot.kelasBibit}
-                      options={SPEK_BIBIT_STANDARD_OPTIONS}
+                      options={buildOrderedSpekDropdownOptions(slot.orderedSpeks)}
                       onChange={(val) => updateSlot(slot.id, { kelasBibit: val })}
                       placeholder="Pilih Kelas Bibit"
                       triggerClassName="py-2 bg-white dark:bg-slate-800 border"
