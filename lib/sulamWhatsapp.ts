@@ -107,7 +107,11 @@ export function resolveTargetPhonesForStage(
     return normalizeFonnteTargets(process.env.FONNTE_KAWIL_TARGET);
   }
   if (stage === 'ka_bag_planting_pg') {
-    return normalizeFonnteTargets(process.env.FONNTE_KABAG_PLANTING_TARGET);
+    return normalizeFonnteTargets(
+      process.env.FONNTE_KABAG_PLANTING_TARGET ||
+        process.env.FONNTE_KABAG_PLANTING_PG_TARGET ||
+        process.env.FONNTE_KA_BAG_PLANTING_TARGET
+    );
   }
   return normalizeFonnteTargets(process.env.FONNTE_MANAGER_FE_TARGET);
 }
@@ -158,10 +162,11 @@ export async function sendFonnteWhatsApp(params: {
 
     if (!res.ok || (json && json.status === false)) {
       const reason = json?.reason || json?.detail || text || `HTTP ${res.status}`;
-      console.warn('[SulamWA] Fonnte send failed:', reason);
+      console.warn(`[SulamWA] Fonnte send failed target=${params.target}:`, reason);
       return { ok: false, error: String(reason) };
     }
 
+    console.info(`[SulamWA] Fonnte sent ok target=${params.target}:`, json?.detail || text);
     return { ok: true };
   } catch (err: any) {
     console.warn('[SulamWA] Error calling Fonnte API:', err?.message || err);
@@ -196,15 +201,12 @@ function summarizeItemsForWa(items: SulamTicketItem[], fallbackTicket: any) {
   if (totalCD > 0) ritParts.push(`${totalCD} Rit CD`);
   if (totalFuso > 0) ritParts.push(`${totalFuso} Rit Fuso`);
 
-  const lokasiText =
-    lokList.length <= 3
-      ? lokList.join(', ')
-      : `${lokList.slice(0, 3).join(', ')} (+${lokList.length - 3} lokasi lain, total ${lokList.length} lokasi)`;
+  const lokasiText = lokList.join(', ');
 
   return {
     wilayahText: wilList.length > 0 ? wilList.join(', ') : String(fallbackTicket?.wilayah || '-'),
     lokasiText: lokasiText || '-',
-    spekText: spekList.length <= 2 ? spekList.join(', ') : `${spekList[0]} (+${spekList.length - 1} spek lain)`,
+    spekText: spekList.length > 0 ? spekList.join(', ') : String(fallbackTicket?.kelasBibit || '-'),
     kebutuhanText: ritParts.length > 0 ? ritParts.join(', ') : '-',
   };
 }
@@ -225,8 +227,7 @@ function buildWaMessageText(params: {
     return [
       'SULAM Pengajuan Order Baru - Approval Kawil',
       `${greeting} ${kawilName}`,
-      `Berikut link order sulam tanaman untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}, dengan Jenis Bibit ${params.spekText}, yang berjumlah ${params.kebutuhanText}`,
-      'Mohon approval segera. Terima Kasih',
+      `Berikut link order sulam tanaman untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}, dengan Jenis Bibit ${params.spekText}, yang berjumlah ${params.kebutuhanText}. Mohon approval segera. Terima Kasih`,
       '',
       'Silakan tinjau & setujui order melalui link berikut:',
       params.linkUrl,
@@ -237,8 +238,7 @@ function buildWaMessageText(params: {
     return [
       'SULAM Menunggu Approval - Kabag Planting PG',
       `${greeting} Kabag Planting PG`,
-      `Berikut link order sulam tanaman untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}, dengan Jenis Bibit ${params.spekText}, yang berjumlah ${params.kebutuhanText}`,
-      'Mohon approval segera. Terima Kasih',
+      `Berikut link order sulam tanaman untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}, dengan Jenis Bibit ${params.spekText}, yang berjumlah ${params.kebutuhanText}. Mohon approval segera. Terima Kasih`,
       '',
       'Silakan tinjau & setujui order melalui link berikut:',
       params.linkUrl,
@@ -248,8 +248,7 @@ function buildWaMessageText(params: {
   return [
     'SULAM Order Disetujui - Mengetahui Manager FE',
     `${greeting} Manager FE`,
-    `Berikut link order sulam tanaman untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}, dengan Jenis Bibit ${params.spekText}, yang berjumlah ${params.kebutuhanText}`,
-    'Mohon segera ditinjau. Terima Kasih',
+    `Berikut link order sulam tanaman untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}, dengan Jenis Bibit ${params.spekText}, yang berjumlah ${params.kebutuhanText}. Mohon segera ditinjau. Terima Kasih`,
     '',
     'Silakan tinjau & ketahui order melalui link berikut:',
     params.linkUrl,
