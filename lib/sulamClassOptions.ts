@@ -53,8 +53,37 @@ export function splitJenisSpekPrefix(value?: string | null): { jenis: string; sp
   return { jenis: '', spek: raw };
 }
 
+const CROWN_SPEK_SET = new Set(['no. 2 / 3 crown', 'no. 4 crown']);
+const SUCKER_SPEK_SET = new Set([
+  'no. 0+ panjang',
+  'no. 0 pangkas 60cm',
+  'no. 1 panjang',
+  'no. 1 pangkas prod',
+  'no. 2 panjang',
+  'no. 2 pangkas prod',
+  'no. 3 pangkas prod',
+]);
+
 /**
- * Resolve pasangan (jenis, spek, pairKey) sehingga "CR - No. 0 Pangkas 60cm" dibedakan dari "SC - No. 0 Pangkas 60cm".
+ * Determine bibit jenis ('CR' for Crown, 'SC' for Sucker) from a standard spec name.
+ */
+export function inferJenisFromSpekBibit(spek?: string | null): 'CR' | 'SC' | '' {
+  const { jenis: prefixJenis, spek: rawSpek } = splitJenisSpekPrefix(spek);
+  const cleanSpek = normalizeSpekBibitLabel(rawSpek);
+  if (cleanSpek && cleanSpek !== '-') {
+    const lower = cleanSpek.toLowerCase();
+    if (CROWN_SPEK_SET.has(lower)) return 'CR';
+    if (SUCKER_SPEK_SET.has(lower)) return 'SC';
+  }
+  if (prefixJenis === 'CR' || prefixJenis === 'SC') return prefixJenis;
+  return '';
+}
+
+/**
+ * Resolve pasangan (jenis, spek, pairKey) dengan aturan:
+ * - Prefix eksplisit ("CR - ..." / "SC - ...") tetap dihormati jika ada.
+ * - Jika tanpa prefix: No. 2 / 3 Crown & No. 4 Crown -> CR (Crown); 7 spek lainnya -> SC (Sucker).
+ * - Fallback terakhir ke jenis lokasi (MasterStatusLokasi.jenis).
  */
 export function resolveJenisSpekPair(
   rawSpekOrKelas?: string | null,
@@ -62,7 +91,8 @@ export function resolveJenisSpekPair(
 ): { jenis: string; spek: string; pairKey: string } {
   const { jenis: prefixJenis, spek: rawSpek } = splitJenisSpekPrefix(rawSpekOrKelas);
   const cleanSpek = normalizeSpekBibitLabel(rawSpek);
-  const effectiveJenis = prefixJenis || (fallbackJenis || '').trim().toUpperCase();
+  const inferredJenis = inferJenisFromSpekBibit(cleanSpek);
+  const effectiveJenis = prefixJenis || inferredJenis || (fallbackJenis || '').trim().toUpperCase();
   const cleanJenis = effectiveJenis && effectiveJenis !== '-' ? effectiveJenis : '';
   const spekKey = cleanSpek && cleanSpek !== '-' ? cleanSpek.toLowerCase() : '';
   const pairKey = spekKey ? `${cleanJenis.toLowerCase()}||${spekKey}` : '';
@@ -89,7 +119,8 @@ export function formatSulamClassLabel(
   fallbackKelas?: string | null
 ): string {
   const parsed = splitJenisSpekPrefix(spekBibit);
-  const rawJenis = (jenisBibit || parsed.jenis || '').trim().toUpperCase();
+  const inferredJenis = inferJenisFromSpekBibit(parsed.spek);
+  const rawJenis = (jenisBibit || parsed.jenis || inferredJenis || '').trim().toUpperCase();
   const normSpek = normalizeSpekBibitLabel(parsed.spek);
 
   if (rawJenis === 'CR' || rawJenis === 'SC') {

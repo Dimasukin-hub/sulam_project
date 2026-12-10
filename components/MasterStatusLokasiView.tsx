@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/components/AuthProvider';
+import { useMobileDropdownStyle } from '@/lib/useMobileDropdownStyle';
 import {
   Search,
   ChevronLeft,
@@ -52,6 +53,16 @@ export default function MasterStatusLokasiView({
   // Custom Dropdown Open States
   const [isWilayahDropdownOpen, setIsWilayahDropdownOpen] = useState<boolean>(false);
   const [isStatusDropdownOpen, setIsStatusDropdownOpen] = useState<boolean>(false);
+  const wilayahTriggerRef = useRef<HTMLButtonElement>(null);
+  const statusTriggerRef = useRef<HTMLButtonElement>(null);
+  const wilayahMobileStyle = useMobileDropdownStyle(isWilayahDropdownOpen, wilayahTriggerRef, {
+    widthPx: 152,
+    align: 'left',
+  });
+  const statusMobileStyle = useMobileDropdownStyle(isStatusDropdownOpen, statusTriggerRef, {
+    widthPx: 176,
+    align: 'right',
+  });
 
   // Export & Upload Modal States
   const [isExporting, setIsExporting] = useState<boolean>(false);
@@ -293,10 +304,11 @@ export default function MasterStatusLokasiView({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {/* Custom Dropdown Filter Wilayah */}
           <div className="relative wilayah-dropdown-container">
             <button
+              ref={wilayahTriggerRef}
               type="button"
               onClick={() => {
                 setIsWilayahDropdownOpen((prev) => !prev);
@@ -319,7 +331,10 @@ export default function MasterStatusLokasiView({
             </button>
 
             {isWilayahDropdownOpen && (
-              <div className="absolute right-0 sm:left-0 top-full mt-1.5 w-36 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl z-50 divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in zoom-in-95 duration-100">
+              <div
+                style={wilayahMobileStyle}
+                className="absolute left-0 top-full mt-1.5 w-36 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl z-50 divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in zoom-in-95 duration-100"
+              >
                 <button
                   type="button"
                   onClick={() => {
@@ -361,6 +376,7 @@ export default function MasterStatusLokasiView({
           {/* Custom Dropdown Filter Status */}
           <div className="relative status-dropdown-container">
             <button
+              ref={statusTriggerRef}
               type="button"
               onClick={() => {
                 setIsStatusDropdownOpen((prev) => !prev);
@@ -383,7 +399,10 @@ export default function MasterStatusLokasiView({
             </button>
 
             {isStatusDropdownOpen && (
-              <div className="absolute right-0 top-full mt-1.5 w-44 max-h-64 overflow-y-auto py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl z-50 divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in zoom-in-95 duration-100">
+              <div
+                style={statusMobileStyle}
+                className="absolute right-0 top-full mt-1.5 w-44 max-h-64 overflow-y-auto py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl z-50 divide-y divide-slate-100 dark:divide-slate-800 animate-in fade-in zoom-in-95 duration-100"
+              >
                 <button
                   type="button"
                   onClick={() => {

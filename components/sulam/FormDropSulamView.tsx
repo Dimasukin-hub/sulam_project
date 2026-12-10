@@ -25,12 +25,9 @@ import SulamSelectDropdown from '@/components/sulam/SulamSelectDropdown';
 import {
   buildSpekCapMap,
   computeConvertedDropRit,
-  DROP_KELAS_BIBIT_OPTIONS,
   findSpekCapacity,
-  isSulamClassMismatch,
   normalizeSpekBibitLabel,
   SPEK_BIBIT_STANDARD_OPTIONS,
-  splitJenisSpekPrefix,
 } from '@/lib/sulamClassOptions';
 
 interface MasterLokasiItem {
@@ -49,11 +46,9 @@ interface DropSlotState {
   wilayah: string;
   tanggal: string;
   jenisBibitOrder: string;
-  kelasBibit: string;
   ritCD: number | '';
   ritFuso: number | '';
   orderedSpeks: string[];
-  locationJenisBibit: string | null;
   spekSummaries: Record<string, { latestOrderId: number | null; orderedRit: number }>;
   calMonth: number;
   calYear: number;
@@ -67,11 +62,9 @@ function createEmptyDropSlot(): DropSlotState {
     wilayah: '',
     tanggal: '',
     jenisBibitOrder: '',
-    kelasBibit: '',
     ritCD: '',
     ritFuso: '',
     orderedSpeks: [],
-    locationJenisBibit: null,
     spekSummaries: {},
     calMonth: now.getMonth(),
     calYear: now.getFullYear(),
@@ -116,7 +109,6 @@ export default function FormDropSulamView() {
   const [editJenisOrder, setEditJenisOrder] = useState('');
   const [editRitCD, setEditRitCD] = useState<number | ''>('');
   const [editRitFuso, setEditRitFuso] = useState<number | ''>('');
-  const [editKelasBibit, setEditKelasBibit] = useState('');
   const [isEditSaving, setIsEditSaving] = useState(false);
   const [deletingItem, setDeletingItem] = useState<any | null>(null);
   const [isDeletingItem, setIsDeletingItem] = useState(false);
@@ -191,7 +183,6 @@ export default function FormDropSulamView() {
     updateSlot(slotId, {
       lokasi: lok,
       wilayah: wil || meta?.wilayah || '',
-      kelasBibit: '',
       orderedSpeks: meta?.orderedSpeks || [],
       spekSummaries: {},
     });
@@ -209,7 +200,6 @@ export default function FormDropSulamView() {
         updateSlot(slotId, {
           wilayah: d.wilayah || wil || meta?.wilayah || '',
           orderedSpeks: nextOrderedSpeks,
-          locationJenisBibit: d.jenisBibit || null,
           spekSummaries: d.spekSummaries || {},
         });
       }
@@ -250,8 +240,7 @@ export default function FormDropSulamView() {
         s.tanggal.trim() !== '' ||
         s.ritCD !== '' ||
         s.ritFuso !== '' ||
-        s.jenisBibitOrder.trim() !== '' ||
-        s.kelasBibit.trim() !== ''
+        s.jenisBibitOrder.trim() !== ''
     );
 
   async function handleSubmit(e: React.FormEvent) {
@@ -293,21 +282,15 @@ export default function FormDropSulamView() {
 
     try {
       const items = filled.map((s) => {
-        const dropJenis = splitJenisSpekPrefix(s.kelasBibit).jenis;
-        const locJenis = (s.locationJenisBibit || '').trim().toUpperCase();
-        const isSameJenis = !dropJenis || !locJenis || dropJenis === locJenis;
-        const matchedSpecKey = isSameJenis
-          ? Object.keys(s.spekSummaries).find(
-              (k) => k.toLowerCase() === s.jenisBibitOrder.trim().toLowerCase()
-            )
-          : undefined;
+        const matchedSpecKey = Object.keys(s.spekSummaries).find(
+          (k) => k.toLowerCase() === s.jenisBibitOrder.trim().toLowerCase()
+        );
         return {
           lokasi: s.lokasi.trim().toUpperCase(),
           wilayah: s.wilayah.trim().toUpperCase(),
           tanggal: s.tanggal,
           cd: Number(s.ritCD) || 0,
           fuso: Number(s.ritFuso) || 0,
-          kelasBibit: s.kelasBibit.trim(),
           jenisBibitOrder: s.jenisBibitOrder.trim(),
           orderId: matchedSpecKey ? s.spekSummaries[matchedSpecKey]?.latestOrderId : null,
         };
@@ -351,7 +334,6 @@ export default function FormDropSulamView() {
     setEditJenisOrder(item.jenisBibitOrder || '');
     setEditRitCD(item.cd ?? 0);
     setEditRitFuso(item.fuso ?? 0);
-    setEditKelasBibit(item.kelasBibit || '');
   }
 
   async function handleEditLokasiChange(lok: string) {
@@ -393,7 +375,6 @@ export default function FormDropSulamView() {
           tanggal: editTanggal,
           cd: nCD,
           fuso: nFuso,
-          kelasBibit: editKelasBibit.trim(),
           jenisBibitOrder: editJenisOrder.trim(),
         }),
       });
@@ -504,14 +485,9 @@ export default function FormDropSulamView() {
             const isCalOpen = openCalendarSlotId === slot.id;
 
             const jenisOrderOpts = buildJenisOrderOptions(slot.orderedSpeks);
-            const isClassMismatch = isSulamClassMismatch(
-              slot.kelasBibit,
-              slot.jenisBibitOrder || slot.orderedSpeks[0] || null,
-              slot.locationJenisBibit
-            );
 
             // Live Fuso -> CD calculation preview
-            const cap = findSpekCapacity(spekCapMap, slot.jenisBibitOrder || slot.kelasBibit);
+            const cap = findSpekCapacity(spekCapMap, slot.jenisBibitOrder);
             const nCD = Number(slot.ritCD) || 0;
             const nFuso = Number(slot.ritFuso) || 0;
             const convertedRitTotal = computeConvertedDropRit(nCD, nFuso, cap.cd, cap.fuso);
@@ -738,51 +714,23 @@ export default function FormDropSulamView() {
                   </div>
                 </div>
 
-                {/* Row 2: Jenis Bibit Order (dengan badge Ada Order di atas) & Kelas Bibit (dinaikkan di atas Rit CD & Fuso) */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center justify-between">
-                      <span>Jenis Bibit Order</span>
-                      {slot.orderedSpeks.length > 0 && (
-                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">
-                          Ada order: {slot.orderedSpeks.join(', ')}
-                        </span>
-                      )}
-                    </label>
-                    <SulamSelectDropdown
-                      value={slot.jenisBibitOrder}
-                      options={jenisOrderOpts}
-                      onChange={(val) => updateSlot(slot.id, { jenisBibitOrder: val })}
-                      placeholder="Pilih Jenis Bibit Order"
-                      triggerClassName="py-2.5 bg-white dark:bg-slate-800 border-2 border-slate-300 dark:border-slate-600 shadow-2xs"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                      Kelas Bibit
-                    </label>
-                    <SulamSelectDropdown
-                      value={slot.kelasBibit}
-                      options={Array.from(
-                        new Set([
-                          ...(slot.kelasBibit && !DROP_KELAS_BIBIT_OPTIONS.includes(slot.kelasBibit)
-                            ? [slot.kelasBibit]
-                            : []),
-                          ...DROP_KELAS_BIBIT_OPTIONS,
-                        ])
-                      )}
-                      onChange={(val) => updateSlot(slot.id, { kelasBibit: val })}
-                      placeholder="Pilih Kelas Bibit"
-                      triggerClassName="py-2.5 bg-white dark:bg-slate-800 border-2 border-slate-300 dark:border-slate-600 shadow-2xs"
-                    />
-                    {isClassMismatch && (
-                      <div className="mt-1.5 p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 text-[11px] flex items-center gap-1.5">
-                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-600" />
-                        <span>Kelas bibit berbeda dengan jenis bibit order.</span>
-                      </div>
+                {/* Row 2: Jenis Bibit Order (dengan badge Ada Order di atas) */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center justify-between gap-2 flex-wrap">
+                    <span>Jenis Bibit Order</span>
+                    {slot.orderedSpeks.length > 0 && (
+                      <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">
+                        Ada order: {slot.orderedSpeks.join(', ')}
+                      </span>
                     )}
-                  </div>
+                  </label>
+                  <SulamSelectDropdown
+                    value={slot.jenisBibitOrder}
+                    options={jenisOrderOpts}
+                    onChange={(val) => updateSlot(slot.id, { jenisBibitOrder: val })}
+                    placeholder="Pilih Jenis Bibit Order"
+                    triggerClassName="py-2.5 bg-white dark:bg-slate-800 border-2 border-slate-300 dark:border-slate-600 shadow-2xs"
+                  />
                 </div>
 
                 {/* Row 3: Rit CD & Rit Fuso (di bawah Kelas Bibit) */}
@@ -898,7 +846,6 @@ export default function FormDropSulamView() {
                 <th className="py-2.5 px-3 text-center">Wilayah</th>
                 <th className="py-2.5 px-3 text-center">Tanggal</th>
                 <th className="py-2.5 px-3 text-center">Jenis Bibit Order</th>
-                <th className="py-2.5 px-3 text-center">Kelas Bibit</th>
                 <th className="py-2.5 px-3 text-center">CD (Rit)</th>
                 <th className="py-2.5 px-3 text-center">Fuso (Rit)</th>
                 <th className="py-2.5 px-3 text-center">Total (Rit CD)</th>
@@ -908,14 +855,14 @@ export default function FormDropSulamView() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {isHistoryLoading ? (
                 <tr>
-                  <td colSpan={canShowActionCol ? 10 : 9} className="py-8 text-center text-slate-400">
+                  <td colSpan={canShowActionCol ? 9 : 8} className="py-8 text-center text-slate-400">
                     <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-emerald-600" />
                     <span>Memuat riwayat transaksi drop...</span>
                   </td>
                 </tr>
               ) : dropHistory.length === 0 ? (
                 <tr>
-                  <td colSpan={canShowActionCol ? 10 : 9} className="py-8 text-center text-slate-400">
+                  <td colSpan={canShowActionCol ? 9 : 8} className="py-8 text-center text-slate-400">
                     Belum ada riwayat drop sulam yang tersimpan.
                   </td>
                 </tr>
@@ -938,9 +885,6 @@ export default function FormDropSulamView() {
                       </td>
                       <td className="py-2.5 px-3 text-center font-semibold text-emerald-700 dark:text-emerald-300">
                         {item.jenisBibitOrder || '-'}
-                      </td>
-                      <td className="py-2.5 px-3 text-center font-medium text-slate-700 dark:text-slate-300">
-                        {item.kelasBibit || '-'}
                       </td>
                       <td className="py-2.5 px-3 text-center font-mono font-bold text-emerald-600">{item.cd}</td>
                       <td className="py-2.5 px-3 text-center font-mono font-bold text-blue-600">{item.fuso}</td>
@@ -1054,23 +998,6 @@ export default function FormDropSulamView() {
                   options={SPEK_BIBIT_STANDARD_OPTIONS}
                   onChange={setEditJenisOrder}
                   placeholder="Pilih Jenis Bibit Order"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Kelas Bibit</label>
-                <SulamSelectDropdown
-                  value={editKelasBibit}
-                  options={Array.from(
-                    new Set([
-                      ...(editKelasBibit && !DROP_KELAS_BIBIT_OPTIONS.includes(editKelasBibit)
-                        ? [editKelasBibit]
-                        : []),
-                      ...DROP_KELAS_BIBIT_OPTIONS,
-                    ])
-                  )}
-                  onChange={(val) => setEditKelasBibit(val)}
-                  placeholder="Pilih Kelas Bibit"
                 />
               </div>
 

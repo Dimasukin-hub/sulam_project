@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { SulamPeriodRange } from '@/lib/sulamClassOptions';
+import { useMobileDropdownStyle } from '@/lib/useMobileDropdownStyle';
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
@@ -26,6 +27,8 @@ export default function SulamPeriodPicker({
   const [isOpen, setIsOpen] = useState(false);
   const [displayYear, setDisplayYear] = useState<number>(() => value?.year || new Date().getFullYear());
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const mobileStyle = useMobileDropdownStyle(isOpen, triggerRef, { widthPx: 288, align });
 
   useEffect(() => {
     if (value?.year) setDisplayYear(value.year);
@@ -93,6 +96,7 @@ export default function SulamPeriodPicker({
   return (
     <div ref={containerRef} className={`relative ${isOpen ? 'z-50' : 'z-20'}`}>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         className={triggerClasses}
@@ -112,6 +116,7 @@ export default function SulamPeriodPicker({
 
       {isOpen && (
         <div
+          style={mobileStyle}
           className={`absolute top-full mt-1.5 w-72 p-3.5 rounded-2xl bg-[#1e2330] text-white border border-slate-700/80 shadow-2xl z-[80] animate-in fade-in zoom-in-95 duration-100 ${
             align === 'left' ? 'left-0' : 'right-0'
           }`}

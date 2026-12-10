@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
 import DeleteConfirmationModal from '@/components/DeleteConfirmationModal';
-import SulamSelectDropdown from '@/components/sulam/SulamSelectDropdown';
+import SulamSelectDropdown, { SulamSelectBadge } from '@/components/sulam/SulamSelectDropdown';
 import { normalizeSpekBibitLabel, SPEK_BIBIT_STANDARD_OPTIONS } from '@/lib/sulamClassOptions';
 
 interface SpekSummaryInfo {
@@ -46,6 +46,7 @@ interface MasterLokasiItem {
   dropStdRit?: number;
   realBtgTotal?: number;
   saldoBibitBtg?: number;
+  orderedSpeks?: string[];
   droppedSpeks?: string[];
 }
 
@@ -57,6 +58,7 @@ interface RealSlotState {
   jenisBibitDrop: string;
   jumlahTk: number | '';
   jumlahBibit: number | '';
+  orderedSpeks: string[];
   droppedSpeks: string[];
   spekSummaries: Record<string, SpekSummaryInfo>;
   primarySummary: {
@@ -80,6 +82,7 @@ function createEmptyRealSlot(): RealSlotState {
     jenisBibitDrop: '',
     jumlahTk: '',
     jumlahBibit: '',
+    orderedSpeks: [],
     droppedSpeks: [],
     spekSummaries: {},
     primarySummary: null,
@@ -194,6 +197,7 @@ export default function FormRealisasiSulamView() {
     updateSlot(slotId, {
       lokasi: lok,
       wilayah: wil || meta?.wilayah || '',
+      orderedSpeks: meta?.orderedSpeks || [],
       droppedSpeks: meta?.droppedSpeks || [],
       spekSummaries: {},
       primarySummary: meta
@@ -214,11 +218,15 @@ export default function FormRealisasiSulamView() {
       const json = await res.json();
       if (json.success && json.data) {
         const d = json.data;
+        const nextOrderedSpeks: string[] = Array.isArray(d.orderedSpeks)
+          ? d.orderedSpeks
+          : meta?.orderedSpeks || [];
         const nextDroppedSpeks: string[] = Array.isArray(d.droppedSpeks)
           ? d.droppedSpeks
           : meta?.droppedSpeks || [];
         updateSlot(slotId, {
           wilayah: d.wilayah || wil || meta?.wilayah || '',
+          orderedSpeks: nextOrderedSpeks,
           droppedSpeks: nextDroppedSpeks,
           spekSummaries: d.spekSummaries || {},
           primarySummary: {
@@ -245,14 +253,19 @@ export default function FormRealisasiSulamView() {
   const getDaysInMonth = (year: number, month: number) => new Date(year, month + 1, 0).getDate();
   const getFirstDayOfWeek = (year: number, month: number) => new Date(year, month, 1).getDay();
 
-  // Dropdown Jenis Bibit Drop: opsi yang ada dropnya tampil di paling atas dengan badge Ada Drop
-  const buildJenisDropOptions = (droppedSpeks: string[]) => {
+  // Dropdown Jenis Bibit Drop: tampilkan badge Ada Order & Ada Drop (opsi bertanda di paling atas)
+  const buildJenisDropOptions = (orderedSpeks: string[], droppedSpeks: string[]) => {
+    const normOrdered = new Set(orderedSpeks.map((s) => normalizeSpekBibitLabel(s).toLowerCase()));
     const normDropped = new Set(droppedSpeks.map((s) => normalizeSpekBibitLabel(s).toLowerCase()));
-    const badged: Array<{ value: string; label: string; badge?: string }> = [];
-    const regular: Array<{ value: string; label: string; badge?: string }> = [];
+    const badged: Array<{ value: string; label: string; badges?: SulamSelectBadge[] }> = [];
+    const regular: Array<{ value: string; label: string }> = [];
     for (const opt of SPEK_BIBIT_STANDARD_OPTIONS) {
-      if (normDropped.has(opt.toLowerCase())) {
-        badged.push({ value: opt, label: opt, badge: 'Ada Drop' });
+      const lower = opt.toLowerCase();
+      const badges: SulamSelectBadge[] = [];
+      if (normOrdered.has(lower)) badges.push({ text: 'Ada Order', tone: 'emerald' });
+      if (normDropped.has(lower)) badges.push({ text: 'Ada Drop', tone: 'teal' });
+      if (badges.length > 0) {
+        badged.push({ value: opt, label: opt, badges });
       } else {
         regular.push({ value: opt, label: opt });
       }
@@ -533,7 +546,7 @@ export default function FormRealisasiSulamView() {
             );
             const isLokOpen = openLokasiSlotId === slot.id;
             const isCalOpen = openCalendarSlotId === slot.id;
-            const jenisDropOpts = buildJenisDropOptions(slot.droppedSpeks);
+            const jenisDropOpts = buildJenisDropOptions(slot.orderedSpeks, slot.droppedSpeks);
             const saldoInfo = slot.lokasi ? getSlotSaldoSummary(slot) : null;
 
             return (
@@ -591,6 +604,7 @@ export default function FormRealisasiSulamView() {
                             updateSlot(slot.id, {
                               lokasi: '',
                               wilayah: '',
+                              orderedSpeks: [],
                               droppedSpeks: [],
                               spekSummaries: {},
                               primarySummary: null,
@@ -758,13 +772,22 @@ export default function FormRealisasiSulamView() {
                     )}
                   </div>
 
-                  {/* 4. Jenis Bibit Drop (badge Ada Drop di posisi paling atas, semua 9 opsi tetap bisa dipilih) */}
+                  {/* 4. Jenis Bibit Drop (badge Ada Order & Ada Drop di posisi paling atas, semua 9 opsi tetap bisa dipilih) */}
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center justify-between">
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center justify-between gap-2 flex-wrap">
                       <span>Jenis Bibit Drop</span>
-                      {slot.droppedSpeks.length > 0 && (
-                        <span className="text-[10px] text-teal-600 dark:text-teal-400 font-bold truncate max-w-[120px]">
-                          Ada drop
+                      {(slot.orderedSpeks.length > 0 || slot.droppedSpeks.length > 0) && (
+                        <span className="inline-flex items-center gap-1.5 flex-wrap text-[10px] font-bold">
+                          {slot.orderedSpeks.length > 0 && (
+                            <span className="text-emerald-600 dark:text-emerald-400">
+                              Ada order: {slot.orderedSpeks.join(', ')}
+                            </span>
+                          )}
+                          {slot.droppedSpeks.length > 0 && (
+                            <span className="text-teal-600 dark:text-teal-400">
+                              • Ada drop
+                            </span>
+                          )}
                         </span>
                       )}
                     </label>

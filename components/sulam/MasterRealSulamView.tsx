@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
 import DeleteConfirmationModal from '@/components/DeleteConfirmationModal';
+import { useMobileDropdownStyle } from '@/lib/useMobileDropdownStyle';
 
 const MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agt', 'Sep', 'Okt', 'Nov', 'Des'];
 const WILAYAH_LIST = ['AW01', 'AW02', 'AW03', 'AW04', 'AW05', 'AW06', 'AW07'];
@@ -49,8 +50,18 @@ export default function MasterRealSulamView() {
   const [search, setSearch] = useState('');
   const [selectedWilayah, setSelectedWilayah] = useState<string[]>([]);
   const [isWilayahOpen, setIsWilayahOpen] = useState<boolean>(false);
+  const wilayahTriggerRef = useRef<HTMLButtonElement>(null);
+  const wilayahMobileStyle = useMobileDropdownStyle(isWilayahOpen, wilayahTriggerRef, {
+    widthPx: 224,
+    align: 'right',
+  });
   const [realMonthRange, setRealMonthRange] = useState<{ startMonth: number; endMonth: number; year: number } | null>(null);
   const [isMonthPickerOpen, setIsMonthPickerOpen] = useState<boolean>(false);
+  const monthTriggerRef = useRef<HTMLButtonElement>(null);
+  const monthMobileStyle = useMobileDropdownStyle(isMonthPickerOpen, monthTriggerRef, {
+    widthPx: 288,
+    align: 'right',
+  });
   const [pickerYear, setPickerYear] = useState<number>(2026);
 
   // Upload modal state
@@ -335,6 +346,7 @@ export default function MasterRealSulamView() {
           {/* Filter Wilayah Dropdown */}
           <div className="relative">
             <button
+              ref={wilayahTriggerRef}
               type="button"
               onClick={() => setIsWilayahOpen(!isWilayahOpen)}
               className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors shadow-2xs cursor-pointer"
@@ -347,7 +359,10 @@ export default function MasterRealSulamView() {
             {isWilayahOpen && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setIsWilayahOpen(false)} />
-                <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
+                <div
+                  style={wilayahMobileStyle}
+                  className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150"
+                >
                   <button
                     type="button"
                     onClick={handleSelectAllWilayah}
@@ -393,6 +408,7 @@ export default function MasterRealSulamView() {
           {/* Filter Rentang Bulan Real Sulam */}
           <div className="relative real-monthpicker-container">
           <button
+            ref={monthTriggerRef}
             type="button"
             onClick={() => setIsMonthPickerOpen((prev) => !prev)}
             className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer shadow-2xs ${
@@ -417,7 +433,10 @@ export default function MasterRealSulamView() {
           </button>
 
           {isMonthPickerOpen && (
-            <div className="absolute right-0 top-full mt-1.5 w-72 p-3.5 rounded-2xl bg-[#1e2330] text-white border border-slate-700/80 shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-100">
+            <div
+              style={monthMobileStyle}
+              className="absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 w-72 p-3.5 rounded-2xl bg-[#1e2330] text-white border border-slate-700/80 shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-100"
+            >
               {/* Header: Year Nav */}
               <div className="flex items-center justify-between px-2 mb-2">
                 <button

@@ -3,9 +3,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ChevronDown, Check, Search } from 'lucide-react';
 
+export interface SulamSelectBadge {
+  text: string;
+  tone?: 'emerald' | 'teal';
+}
+
 export type SulamSelectOption =
   | string
-  | { value: string; label: string; badge?: string };
+  | { value: string; label: string; badge?: string; badges?: SulamSelectBadge[] };
 
 interface SulamSelectDropdownProps {
   value: string;
@@ -59,9 +64,18 @@ export default function SulamSelectDropdown({
     };
   }, [isOpen]);
 
-  const normalizedOptions = options.map((opt) =>
-    typeof opt === 'string' ? { value: opt, label: opt, badge: undefined } : opt
-  );
+  const normalizedOptions = options.map((opt) => {
+    if (typeof opt === 'string') {
+      return { value: opt, label: opt, badgeList: [] as SulamSelectBadge[] };
+    }
+    const badgeList: SulamSelectBadge[] = [];
+    if (opt.badges && opt.badges.length > 0) {
+      badgeList.push(...opt.badges);
+    } else if (opt.badge) {
+      badgeList.push({ text: opt.badge, tone: accent });
+    }
+    return { value: opt.value, label: opt.label, badgeList };
+  });
 
   const selectedOption = normalizedOptions.find((opt) => opt.value === value);
 
@@ -161,11 +175,18 @@ export default function SulamSelectDropdown({
                   >
                     <span className="truncate">{opt.label}</span>
                     <span className="flex items-center gap-1.5 shrink-0">
-                      {opt.badge && (
-                        <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                          {opt.badge}
+                      {opt.badgeList.map((b, bIdx) => (
+                        <span
+                          key={`${b.text}-${bIdx}`}
+                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${
+                            b.tone === 'teal'
+                              ? 'bg-teal-100 dark:bg-teal-950/70 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
+                              : 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                          }`}
+                        >
+                          {b.text}
                         </span>
-                      )}
+                      ))}
                       {isSelected && <Check className={`w-3.5 h-3.5 shrink-0 ${activeText}`} />}
                     </span>
                   </button>

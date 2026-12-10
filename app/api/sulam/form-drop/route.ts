@@ -8,6 +8,7 @@ import {
 } from '@/lib/sulamFormSync';
 import {
   computeConvertedDropRit,
+  inferJenisFromSpekBibit,
   resolveJenisSpekPair,
   splitJenisSpekPrefix,
 } from '@/lib/sulamClassOptions';
@@ -18,8 +19,9 @@ function buildEffectiveDropClass(
   cleanJenisOrder: string | null,
   cleanKelas: string | null,
   locationJenis?: string | null
-): { matchLabel: string | null; bibitOrderedToStore: string | null } {
-  const dropPrefix = splitJenisSpekPrefix(cleanKelas).jenis;
+): { matchLabel: string | null; bibitOrderedToStore: string | null; resolvedKelasBibit: string | null } {
+  const inferredJenis = inferJenisFromSpekBibit(cleanJenisOrder || cleanKelas);
+  const dropPrefix = splitJenisSpekPrefix(cleanKelas).jenis || inferredJenis;
   const fallbackJenis = (locationJenis || '').trim().toUpperCase();
   const effectiveJenis = dropPrefix || fallbackJenis;
   const effectiveSpek = cleanJenisOrder || (cleanKelas ? splitJenisSpekPrefix(cleanKelas).spek : '');
@@ -33,7 +35,13 @@ function buildEffectiveDropClass(
     ? `${dropPrefix} - ${effectiveSpek && effectiveSpek !== '-' ? effectiveSpek : splitJenisSpekPrefix(cleanKelas).spek}`
     : cleanJenisOrder || cleanKelas || null;
 
-  return { matchLabel, bibitOrderedToStore };
+  const resolvedKelasBibit =
+    cleanKelas ||
+    (effectiveJenis && effectiveSpek && effectiveSpek !== '-'
+      ? `${effectiveJenis} - ${effectiveSpek}`
+      : cleanJenisOrder || null);
+
+  return { matchLabel, bibitOrderedToStore, resolvedKelasBibit };
 }
 
 async function resolveMatchingOrderForDrop(
@@ -176,7 +184,7 @@ export async function POST(request: NextRequest) {
         where: { lokasi: cleanLokasi },
         select: { jenis: true },
       });
-      const { matchLabel, bibitOrderedToStore } = buildEffectiveDropClass(
+      const { matchLabel, bibitOrderedToStore, resolvedKelasBibit } = buildEffectiveDropClass(
         cleanJenisOrder,
         cleanKelas,
         statusLok?.jenis
@@ -203,7 +211,7 @@ export async function POST(request: NextRequest) {
           tanggal: dropDate,
           cd: nCD,
           fuso: nFuso,
-          kelasBibit: cleanKelas,
+          kelasBibit: resolvedKelasBibit,
           jenisBibitOrder: cleanJenisOrder,
           orderId: resolvedOrderId,
         },
@@ -308,7 +316,7 @@ export async function PUT(request: NextRequest) {
       where: { lokasi: cleanLokasi },
       select: { jenis: true },
     });
-    const { matchLabel, bibitOrderedToStore } = buildEffectiveDropClass(
+    const { matchLabel, bibitOrderedToStore, resolvedKelasBibit } = buildEffectiveDropClass(
       cleanJenisOrder,
       cleanKelas,
       statusLok?.jenis
@@ -336,7 +344,7 @@ export async function PUT(request: NextRequest) {
         tanggal: newDropDate,
         cd: nCD,
         fuso: nFuso,
-        kelasBibit: cleanKelas,
+        kelasBibit: resolvedKelasBibit,
         jenisBibitOrder: cleanJenisOrder,
         orderId: resolvedOrderId,
       },

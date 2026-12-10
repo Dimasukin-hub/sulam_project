@@ -150,30 +150,30 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
         }
       `}</style>
       <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full my-auto overflow-hidden border border-slate-200">
-        <div className="no-print flex items-center justify-between px-6 py-4 bg-slate-100 border-b border-slate-200">
-          <div className="flex items-center gap-2">
-            <Printer className="w-5 h-5 text-emerald-600" />
-            <h3 className="text-sm font-bold text-slate-800">
+        <div className="no-print flex items-center justify-between gap-2.5 px-3.5 py-3 sm:px-6 sm:py-4 bg-slate-100 border-b border-slate-200">
+          <div className="flex items-center gap-2 min-w-0">
+            <Printer className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-600 shrink-0" />
+            <h3 className="text-xs sm:text-sm font-bold text-slate-800 leading-snug">
               Pratinjau Dokumen Cetak Form Order Bibit Sulam (F/NS/PLT/PL.06)
             </h3>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs shadow-xs transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 py-1.5 sm:px-4 sm:py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg sm:rounded-xl font-bold text-[10px] sm:text-xs leading-tight text-center shadow-xs transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Printer className="w-4 h-4" />
-              <span>Cetak / Simpan PDF</span>
+              <Printer className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="text-center">Cetak / Simpan PDF</span>
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+              className="p-1.5 sm:p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
               title="Tutup Pratinjau"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
           </div>
         </div>
