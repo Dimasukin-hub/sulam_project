@@ -35,7 +35,7 @@ import {
   formatShortSulamIndoDate,
 } from '@/lib/sulamClassOptions';
 import {
-  isSulamTicketRevisionOwner,
+  extractTicketWilayahList,
   MAX_SULAM_TICKET_ITEMS,
   parseSulamTicketItems,
 } from '@/lib/sulamTicketItems';
@@ -94,8 +94,10 @@ export default function FormOrderSulamView() {
   const userRole = String(user?.role || '').trim().toLowerCase();
   const userWilayah = user?.wilayah ? String(user.wilayah).trim().toUpperCase() : '';
   const isSuperOrAdmin = userRole === 'super_admin' || userRole === 'admin';
-  const canEditTicket = isSuperOrAdmin;
-  const canDeleteTicket = isSuperOrAdmin;
+  const canFormEdit = userRole === 'super_admin' || (canEditOrderForm && !isOrderViewOnly);
+  const canEditTicket = userRole === 'super_admin' || (userRole === 'admin' && canFormEdit);
+  const canDeleteTicket = canEditTicket;
+  const lockedWilayah = !isSuperOrAdmin && userWilayah && userWilayah !== 'ALL' ? userWilayah : '';
 
   // Multi-lokasi form states (default 3 kotak sesuai Gorong-Gorong + Tambah Lokasi)
   const [lokasiList, setLokasiList] = useState<LokasiLookupOption[]>([]);
@@ -114,6 +116,7 @@ export default function FormOrderSulamView() {
   const [tickets, setTickets] = useState<any[]>([]);
   const [ticketLoading, setTicketLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [ticketSearchFilter, setTicketSearchFilter] = useState('');
 
   // Physical Form Order Generator Modal State
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
@@ -142,6 +145,15 @@ export default function FormOrderSulamView() {
   }, []);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const ticketFromUrl = new URLSearchParams(window.location.search).get('ticket')?.trim();
+    if (ticketFromUrl) {
+      setTicketSearchFilter(ticketFromUrl);
+      setStatusFilter('ALL');
+    }
+  }, []);
+
+  useEffect(() => {
     async function loadLokasiOptions() {
       try {
         const res = await fetch('/api/sulam/lookup-lokasi');
@@ -165,13 +177,15 @@ export default function FormOrderSulamView() {
       window.removeEventListener('sulam_updated', handleSync);
       window.removeEventListener('master_data_updated', handleSync);
     };
-  }, []);
+  }, [lockedWilayah]);
 
   const fetchTickets = async () => {
     try {
       setTicketLoading(true);
       const params = new URLSearchParams();
       if (statusFilter && statusFilter !== 'ALL') params.set('status', statusFilter);
+      if (ticketSearchFilter.trim()) params.set('search', ticketSearchFilter.trim());
+      if (lockedWilayah) params.set('wilayah', lockedWilayah);
 
       const res = await fetch(`/api/sulam/form-order?${params.toString()}`);
       const json = await res.json();
@@ -187,7 +201,7 @@ export default function FormOrderSulamView() {
 
   useEffect(() => {
     fetchTickets();
-  }, [statusFilter]);
+  }, [statusFilter, ticketSearchFilter, lockedWilayah]);
 
   const updateSlot = (slotId: string, patch: Partial<OrderSlotState>) => {
     setSlots((prev) => prev.map((s) => (s.id === slotId ? { ...s, ...patch } : s)));
@@ -215,7 +229,7 @@ export default function FormOrderSulamView() {
     updateSlot(slotId, {
       lokasi: lok,
       lokasiSearch: lok,
-      wilayah: meta?.wilayah || '',
+      wilayah: meta?.wilayah || lockedWilayah || '',
       lastOrderDate: meta?.lastOrderDate || null,
       lastOrderRit: meta?.lastOrderRit ?? null,
       orderedSpeks: meta?.orderedSpeks || [],
@@ -233,13 +247,15 @@ export default function FormOrderSulamView() {
           ? d.orderedSpeks
           : meta?.orderedSpeks || [];
         updateSlot(slotId, {
-          wilayah: d.wilayah || meta?.wilayah || '',
+          wilayah: d.wilayah || meta?.wilayah || lockedWilayah || '',
           usiaVal: d.usia !== undefined && d.usia !== null ? Math.round(Number(d.usia)) : null,
           usiaDisplay: usiaClean,
           lastOrderDate: d.lastOrderDate || meta?.lastOrderDate || null,
           lastOrderRit: d.lastOrderRit ?? meta?.lastOrderRit ?? null,
           orderedSpeks: nextOrderedSpeks,
         });
+      } else if (!res.ok && json?.message) {
+        setFormMessage({ type: 'error', text: json.message });
       }
     } catch (err) {
       console.error('Lookup failed:', err);
@@ -259,7 +275,7 @@ export default function FormOrderSulamView() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isOrderViewOnly || !canEditOrderForm) {
+    if (!canFormEdit) {
       setFormMessage({ type: 'error', text: 'Mode View Only: Anda tidak memiliki izin mengajukan Form Order Sulam.' });
       return;
     }
@@ -278,6 +294,13 @@ export default function FormOrderSulamView() {
       }
       if (!s.kelasBibit.trim()) {
         setFormMessage({ type: 'error', text: `Lokasi ${s.lokasi}: Kelas Bibit wajib dipilih!` });
+        return;
+      }
+      if (lockedWilayah && s.wilayah.trim() && s.wilayah.trim().toUpperCase() !== lockedWilayah) {
+        setFormMessage({
+          type: 'error',
+          text: `Lokasi ${s.lokasi}: Wilayah ${s.wilayah} di luar wilayah tugas Anda (${lockedWilayah}).`,
+        });
         return;
       }
     }
@@ -425,6 +448,10 @@ export default function FormOrderSulamView() {
     }
   };
 
+  const visibleTickets = lockedWilayah
+    ? tickets.filter((t) => extractTicketWilayahList(t).includes(lockedWilayah))
+    : tickets;
+
   return (
     <div className="space-y-5 animate-in fade-in duration-300">
       {/* Header Info */}
@@ -540,7 +567,10 @@ export default function FormOrderSulamView() {
 
         <form onSubmit={handleSubmit} className="space-y-3 text-xs">
           {slots.map((slot, slotIdx) => {
-            const filteredLokasiList = lokasiList.filter(
+            const scopedLokasiList = lockedWilayah
+              ? lokasiList.filter((item) => String(item.wilayah || '').trim().toUpperCase() === lockedWilayah)
+              : lokasiList;
+            const filteredLokasiList = scopedLokasiList.filter(
               (item) =>
                 item.lokasi.toLowerCase().includes(slot.lokasiSearch.toLowerCase().trim()) ||
                 (item.wilayah && item.wilayah.toLowerCase().includes(slot.lokasiSearch.toLowerCase().trim()))
@@ -556,7 +586,7 @@ export default function FormOrderSulamView() {
                   <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                     Lokasi Order #{slotIdx + 1}
                   </span>
-                  {slots.length > 1 && (
+                  {slots.length > 1 && canFormEdit && (
                     <button
                       type="button"
                       onClick={() => setSlots((prev) => prev.filter((item) => item.id !== slot.id))}
@@ -690,13 +720,20 @@ export default function FormOrderSulamView() {
                     <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Wilayah</label>
                     <input
                       type="text"
-                      value={slot.wilayah}
-                      readOnly={lokasiList.some(
-                        (l) => l.lokasi.trim().toUpperCase() === slot.lokasi.trim().toUpperCase() && Boolean(l.wilayah)
-                      )}
-                      onChange={(e) => updateSlot(slot.id, { wilayah: e.target.value.toUpperCase() })}
+                      value={slot.wilayah || lockedWilayah}
+                      readOnly={
+                        Boolean(lockedWilayah) ||
+                        lokasiList.some(
+                          (l) => l.lokasi.trim().toUpperCase() === slot.lokasi.trim().toUpperCase() && Boolean(l.wilayah)
+                        )
+                      }
+                      onChange={(e) => {
+                        if (lockedWilayah) return;
+                        updateSlot(slot.id, { wilayah: e.target.value.toUpperCase() });
+                      }}
                       placeholder=""
                       className={`w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold text-xs ${
+                        Boolean(lockedWilayah) ||
                         lokasiList.some(
                           (l) => l.lokasi.trim().toUpperCase() === slot.lokasi.trim().toUpperCase() && Boolean(l.wilayah)
                         )
@@ -781,7 +818,7 @@ export default function FormOrderSulamView() {
           <div className="pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <button
               type="button"
-              disabled={slots.length >= MAX_SULAM_TICKET_ITEMS}
+              disabled={!canFormEdit || slots.length >= MAX_SULAM_TICKET_ITEMS}
               onClick={() =>
                 setSlots((prev) =>
                   prev.length >= MAX_SULAM_TICKET_ITEMS ? prev : [...prev, createEmptyOrderSlot()]
@@ -835,7 +872,7 @@ export default function FormOrderSulamView() {
 
               <button
                 type="submit"
-                disabled={isOrderViewOnly || !canEditOrderForm || isSubmitting || getFilledSlots().length === 0}
+                disabled={!canFormEdit || isSubmitting || getFilledSlots().length === 0}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold transition-all shadow-md shadow-emerald-600/20 cursor-pointer text-xs"
               >
                 {isSubmitting ? (
@@ -859,12 +896,23 @@ export default function FormOrderSulamView() {
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-6 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 gap-3">
           <div>
-            <h2 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+            <h2 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
               <CheckSquare className="w-5 h-5 text-emerald-600" />
               <span>Daftar Pengajuan Tiket Order Sulam</span>
+              {ticketSearchFilter && (
+                <button
+                  type="button"
+                  onClick={() => setTicketSearchFilter('')}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-200 cursor-pointer"
+                >
+                  <span>Tiket: {ticketSearchFilter}</span>
+                  <XCircle className="w-3.5 h-3.5" />
+                </button>
+              )}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Riwayat pengajuan order, cetak dokumen F/NS/PLT/PL.06, serta status approval berjenjang
+              {lockedWilayah ? ` • Terkunci wilayah ${lockedWilayah}` : ''}
             </p>
           </div>
 
@@ -899,15 +947,14 @@ export default function FormOrderSulamView() {
               <RefreshCw className="w-6 h-6 animate-spin mx-auto text-emerald-500 mb-2" />
               <p className="text-xs font-semibold">Memuat riwayat tiket...</p>
             </div>
-          ) : tickets.length === 0 ? (
+          ) : visibleTickets.length === 0 ? (
             <div className="py-14 text-center text-slate-400 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-200/60 dark:border-slate-800">
               <Info className="w-8 h-8 mx-auto opacity-30 mb-2" />
               <p className="text-xs font-semibold">Belum ada pengajuan tiket order sulam.</p>
             </div>
           ) : (
-            tickets.map((t) => {
+            visibleTickets.map((t) => {
               const ticketItems = parseSulamTicketItems(t);
-              const isRevisionOwner = isSulamTicketRevisionOwner(t, userRole, userWilayah);
               return (
               <div
                 key={t.id}
@@ -946,7 +993,7 @@ export default function FormOrderSulamView() {
                       <span>Form Cetak</span>
                     </button>
 
-                    {(canEditTicket || isRevisionOwner) && (
+                    {canEditTicket && (
                       <button
                         type="button"
                         onClick={() => openEditModal(t)}

@@ -63,6 +63,27 @@ export function normalizeExplicitStatusDrop(val?: string | null): 'V' | '-' | nu
   return null;
 }
 
+/**
+ * Resolve Tenaga Kerja (TK) count for a MasterDataRealSulam row, falling back to legacy
+ * `keterangan` ("Realisasi Sulam (TK: <n>, ...)") when `tenagaKerja` column is null.
+ */
+export function resolveRealTenagaKerja(
+  tenagaKerja?: number | null,
+  keterangan?: string | null
+): number | null {
+  if (typeof tenagaKerja === 'number' && Number.isFinite(tenagaKerja) && tenagaKerja >= 0) {
+    return Math.round(tenagaKerja);
+  }
+  if (typeof keterangan === 'string' && keterangan.trim()) {
+    const match = keterangan.match(/TK\s*:\s*(\d+)/i);
+    if (match) {
+      const parsed = parseInt(match[1], 10);
+      if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+    }
+  }
+  return null;
+}
+
 export interface DropDerivationInput {
   hasilHa?: number | null;
   hasilBtg?: number | null;

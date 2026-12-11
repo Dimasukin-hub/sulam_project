@@ -163,6 +163,7 @@ model MasterDataRealSulam {
   orderId      Int?      // Opsional tautan ke ID MasterDataOrderSulam
   hasilHa      Float?
   hasilBtg     Int       @default(0)
+  tenagaKerja  Int?      // Jumlah Tenaga Kerja (TK)
   tanggal      DateTime?
   bibitOrdered String?   // Spek BB dari List Sulam / Drop
   stdRit       Int?      // Nilai CD dari MasterSpekBibitSulam

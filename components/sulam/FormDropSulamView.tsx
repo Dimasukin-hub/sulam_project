@@ -89,10 +89,13 @@ export default function FormDropSulamView() {
   const canEditDropForm = canEditMenuAccess('sulam', 'form_drop_sulam');
   const isDropViewOnly = isMenuViewOnlyAccess('sulam', 'form_drop_sulam');
   const userRole = String(user?.role || '').trim().toLowerCase();
+  const userWilayah = user?.wilayah ? String(user.wilayah).trim().toUpperCase() : '';
   const isSuperOrAdmin = userRole === 'super_admin' || userRole === 'admin';
-  const canEditDrop = isSuperOrAdmin;
-  const canDeleteDrop = isSuperOrAdmin;
+  const canFormEdit = userRole === 'super_admin' || (canEditDropForm && !isDropViewOnly);
+  const canEditDrop = userRole === 'super_admin' || (userRole === 'admin' && canFormEdit);
+  const canDeleteDrop = canEditDrop;
   const canShowActionCol = canEditDrop || canDeleteDrop;
+  const lockedWilayah = !isSuperOrAdmin && userWilayah && userWilayah !== 'ALL' ? userWilayah : '';
 
   const [lokasiList, setLokasiList] = useState<MasterLokasiItem[]>([]);
   const [spekCapList, setSpekCapList] = useState<Array<{ spekBBSulamBtg: string; cd: number; fuso: number }>>([]);
@@ -151,7 +154,7 @@ export default function FormDropSulamView() {
       window.removeEventListener('sulam_updated', handleSync);
       window.removeEventListener('master_data_updated', handleSync);
     };
-  }, []);
+  }, [lockedWilayah]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -170,10 +173,15 @@ export default function FormDropSulamView() {
   async function fetchDropHistory() {
     setIsHistoryLoading(true);
     try {
-      const res = await fetch('/api/sulam/form-drop?limit=30');
+      const params = new URLSearchParams({ limit: '30' });
+      if (lockedWilayah) params.set('wilayah', lockedWilayah);
+      const res = await fetch(`/api/sulam/form-drop?${params.toString()}`);
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
-        setDropHistory(json.data);
+        const list = lockedWilayah
+          ? json.data.filter((d: any) => String(d.wilayah || '').trim().toUpperCase() === lockedWilayah)
+          : json.data;
+        setDropHistory(list);
       }
     } catch (e) {
       console.error('Error fetching drop history:', e);
@@ -242,7 +250,7 @@ export default function FormDropSulamView() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (isDropViewOnly || !canEditDropForm) {
+    if (!canFormEdit) {
       setFormMessage({ type: 'error', text: 'Mode View Only: Anda tidak memiliki izin menyimpan Form Drop Sulam.' });
       return;
     }
@@ -473,7 +481,10 @@ export default function FormDropSulamView() {
 
         <div className="space-y-4">
           {slots.map((slot, slotIdx) => {
-            const filteredLokasiList = lokasiList.filter(
+            const scopedLokasiList = lockedWilayah
+              ? lokasiList.filter((item) => String(item.wilayah || '').trim().toUpperCase() === lockedWilayah)
+              : lokasiList;
+            const filteredLokasiList = scopedLokasiList.filter(
               (item) =>
                 item.lokasi.toLowerCase().includes(slot.lokasi.toLowerCase()) ||
                 (item.wilayah && item.wilayah.toLowerCase().includes(slot.lokasi.toLowerCase()))
@@ -498,7 +509,7 @@ export default function FormDropSulamView() {
                   <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                     Lokasi Drop #{slotIdx + 1}
                   </span>
-                  {slots.length > 1 && (
+                  {slots.length > 1 && canFormEdit && (
                     <button
                       type="button"
                       onClick={() => setSlots((prev) => prev.filter((item) => item.id !== slot.id))}
@@ -822,8 +833,9 @@ export default function FormDropSulamView() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
           <button
             type="button"
+            disabled={!canFormEdit}
             onClick={() => setSlots((prev) => [...prev, createEmptyDropSlot()])}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-dashed border-emerald-400 dark:border-emerald-700 bg-emerald-50/60 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 font-bold text-xs cursor-pointer transition-colors"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-dashed border-emerald-400 dark:border-emerald-700 bg-emerald-50/60 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 disabled:opacity-45 disabled:cursor-not-allowed text-emerald-700 dark:text-emerald-300 font-bold text-xs cursor-pointer transition-colors"
           >
             <Plus className="w-4 h-4" />
             <span>Tambah Lokasi</span>
@@ -831,7 +843,7 @@ export default function FormDropSulamView() {
 
           <button
             type="submit"
-            disabled={isDropViewOnly || !canEditDropForm || isSubmitting || getFilledSlots().length === 0}
+            disabled={!canFormEdit || isSubmitting || getFilledSlots().length === 0}
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold text-xs transition-all shadow-md cursor-pointer hover:shadow-lg hover:-translate-y-0.5"
           >
             {isSubmitting ? (

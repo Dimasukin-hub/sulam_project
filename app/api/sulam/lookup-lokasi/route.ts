@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { formatSulamClassLabel, normalizeSpekBibitLabel } from '@/lib/sulamClassOptions';
 import { computeListSulamRows } from '@/lib/listSulamCalculator';
 import { parseSulamTicketItems } from '@/lib/sulamTicketItems';
+import { getLockedActorWilayah } from '@/lib/sulamFormSync';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,6 +11,7 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const lokasiParam = searchParams.get('lokasi');
+    const { lockedWilayah } = await getLockedActorWilayah(request);
 
     // Jika dipanggil untuk mengambil seluruh daftar lokasi & ringkasan order/drop per spek
     if (!lokasiParam) {
@@ -177,10 +179,16 @@ export async function GET(request: NextRequest) {
         }
       }
 
+      const allSorted = Array.from(lokasiMap.values()).sort((a, b) => a.lokasi.localeCompare(b.lokasi));
+      const filteredSorted = lockedWilayah
+        ? allSorted.filter((entry) => String(entry.wilayah || '').trim().toUpperCase() === lockedWilayah)
+        : allSorted;
+
       return NextResponse.json({
         success: true,
-        lokasiList: Array.from(lokasiMap.values()).sort((a, b) => a.lokasi.localeCompare(b.lokasi)),
+        lokasiList: filteredSorted,
         spekBibitList: spekBibit,
+        lockedWilayah,
       });
     }
 
@@ -219,7 +227,18 @@ export async function GET(request: NextRequest) {
     ]);
 
     const latestOrder = orders[0] || null;
-    const wilayah = statusLokasi?.strucPlant || latestOrder?.wilayah || listSulam?.wilayah || null;
+    const rawWilayah = statusLokasi?.strucPlant || latestOrder?.wilayah || listSulam?.wilayah || null;
+    const normalizedWil = rawWilayah ? rawWilayah.trim().toUpperCase() : null;
+    if (lockedWilayah && normalizedWil && normalizedWil !== lockedWilayah) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: `Akses ditolak. Akun Anda bertugas di wilayah ${lockedWilayah}, sedangkan lokasi ${cleanLokasi} berada di ${normalizedWil}.`,
+        },
+        { status: 403 }
+      );
+    }
+    const wilayah = normalizedWil || lockedWilayah || null;
     const tglFMax = listSulam?.tglFMax || null;
 
     let usia: number | null = statusLokasi?.umurFProd ?? listSulam?.umurForcing ?? null;

@@ -9,6 +9,7 @@ import {
 import {
   buildLatestOrderLookupMap,
   deriveMasterRealFields,
+  resolveRealTenagaKerja,
   syncAllSulamData,
 } from '@/lib/sulamMasterSync';
 import {
@@ -29,6 +30,7 @@ type RealColKey =
   | 'lokasi'
   | 'hasilHa'
   | 'hasilBtg'
+  | 'tenagaKerja'
   | 'tanggal'
   | 'bibitOrdered'
   | 'stdRit'
@@ -39,6 +41,7 @@ const REAL_COLUMN_RULES: ExcelColumnRule<RealColKey>[] = [
   { key: 'lokasi', exactAliases: ['lokasi', 'petak', 'kode lokasi', 'kode petak'], includesAliases: ['lokasi', 'petak'] },
   { key: 'hasilHa', exactAliases: ['hasil ha', 'hasil_ha', 'luas', 'ha'], includesAliases: ['hasil ha', 'luas'] },
   { key: 'hasilBtg', exactAliases: ['hasil btg', 'hasil_btg', 'hasil batang', 'btg', 'batang'], includesAliases: ['btg', 'batang'] },
+  { key: 'tenagaKerja', exactAliases: ['tenaga kerja', 'tenaga_kerja', 'tk', 'jumlah tk', 'jml tk', 'jml. tk'], includesAliases: ['tenaga kerja', 'jumlah tk', 'jml tk'] },
   { key: 'tanggal', exactAliases: ['tanggal', 'tgl', 'tanggal realisasi', 'tgl realisasi', 'tanggal sulam', 'date'], includesAliases: ['tgl realisasi', 'tanggal sulam'], excludes: ['order'] },
   { key: 'bibitOrdered', exactAliases: ['bibit ordered', 'bibit_ordered', 'spek bibit', 'bibit'], includesAliases: ['bibit'] },
   { key: 'stdRit', exactAliases: ['std rit (cd)', 'std rit', 'std_rit', 'std cd'], includesAliases: ['std rit', 'std'] },
@@ -140,6 +143,7 @@ export async function GET(request: NextRequest) {
         lokasi: d.lokasi,
         hasilHa: d.hasilHa,
         hasilBtg: d.hasilBtg,
+        tenagaKerja: resolveRealTenagaKerja((d as any).tenagaKerja, d.keterangan),
         tanggal: d.tanggal,
         bibitOrdered: derived.bibitOrdered || '-',
         stdRit: derived.stdRit !== null ? derived.stdRit : '-',
@@ -236,6 +240,8 @@ export async function POST(request: NextRequest) {
       const parsedHa = parseExcelNumber(getCell(row, 'hasilHa'));
       const hasilHa = parsedHa !== null && parsedHa > 0 ? parsedHa : null;
       const hasilBtg = Math.max(0, Math.round(parseExcelNumber(getCell(row, 'hasilBtg')) ?? 0));
+      const rawTk = parseExcelNumber(getCell(row, 'tenagaKerja'));
+      const tenagaKerja = rawTk !== null && rawTk >= 0 ? Math.round(rawTk) : null;
       const tgl = parseExcelDateUTC(getCell(row, 'tanggal'));
       const uploadedBibit = cleanExcelText(getCell(row, 'bibitOrdered'));
       const uploadedStd = parseExcelNumber(getCell(row, 'stdRit'));
@@ -260,6 +266,7 @@ export async function POST(request: NextRequest) {
         lokasi: lok,
         hasilHa,
         hasilBtg,
+        tenagaKerja,
         tanggal: tgl,
         bibitOrdered: derived.bibitOrdered,
         stdRit: derived.stdRit,

@@ -17,6 +17,7 @@ export async function GET() {
       { header: 'Lokasi', key: 'lokasi', width: 14 },
       { header: 'Hasil Ha', key: 'hasilHa', width: 12 },
       { header: 'Hasil Btg', key: 'hasilBtg', width: 14 },
+      { header: 'Tenaga Kerja', key: 'tenagaKerja', width: 14 },
       { header: 'Tanggal', key: 'tanggal', width: 14 },
       { header: 'Bibit Ordered', key: 'bibitOrdered', width: 22 },
       { header: 'Std Rit (CD)', key: 'stdRit', width: 14 },

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
   extractRecordId,
+  getLockedActorWilayah,
   isAuthorizedForSulamForm,
   resolveLocationRealSpec,
   syncListSulamTable,
@@ -37,9 +38,10 @@ async function resolveMatchingOrderForReal(
 // GET: Ambil daftar riwayat input form realisasi sulam
 export async function GET(request: NextRequest) {
   try {
+    const { lockedWilayah } = await getLockedActorWilayah(request);
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search')?.trim() || '';
-    const wilayah = searchParams.get('wilayah')?.trim() || '';
+    const wilayah = searchParams.get('wilayah')?.trim().toUpperCase() || '';
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
     const limit = Math.max(1, Math.min(100, parseInt(searchParams.get('limit') || '50', 10)));
     const skip = (page - 1) * limit;
@@ -52,8 +54,9 @@ export async function GET(request: NextRequest) {
         { jenisBibitDrop: { contains: search, mode: 'insensitive' } },
       ];
     }
-    if (wilayah && wilayah !== 'ALL') {
-      where.wilayah = wilayah;
+    const effectiveWilayah = lockedWilayah || (wilayah && wilayah !== 'ALL' ? wilayah : '');
+    if (effectiveWilayah) {
+      where.wilayah = { equals: effectiveWilayah, mode: 'insensitive' };
     }
 
     const [total, data] = await Promise.all([
@@ -105,12 +108,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const { lockedWilayah } = await getLockedActorWilayah(request);
+
     const body = await request.json();
     const rawItems: any[] = Array.isArray(body?.items) ? body.items : [body];
     if (rawItems.length === 0) {
       return NextResponse.json({ success: false, message: 'Minimal 1 lokasi realisasi wajib diisi!' }, { status: 400 });
     }
 
+    const masterWilByLokasi = new Map<string, string | null>();
     for (let i = 0; i < rawItems.length; i++) {
       const it = rawItems[i];
       if (!it?.lokasi || !String(it.lokasi).trim()) {
@@ -126,12 +132,39 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
+
+      const cleanLokCheck = String(it.lokasi).trim().toUpperCase();
+      if (!masterWilByLokasi.has(cleanLokCheck)) {
+        const found = await prisma.masterStatusLokasi.findFirst({
+          where: { lokasi: cleanLokCheck },
+          select: { strucPlant: true },
+        });
+        masterWilByLokasi.set(cleanLokCheck, found?.strucPlant ? found.strucPlant.trim().toUpperCase() : null);
+      }
+      if (lockedWilayah) {
+        const itemWil = it.wilayah ? String(it.wilayah).trim().toUpperCase() : '';
+        const masterWil = masterWilByLokasi.get(cleanLokCheck) || '';
+        const effectiveCheckWil = masterWil || itemWil;
+        if (effectiveCheckWil && effectiveCheckWil !== lockedWilayah) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: `Akses wilayah ditolak. Akun Anda bertugas di ${lockedWilayah}, sedangkan lokasi ${cleanLokCheck} berada di ${effectiveCheckWil}.`,
+            },
+            { status: 403 }
+          );
+        }
+      }
     }
 
     const createdList: any[] = [];
     for (const it of rawItems) {
       const cleanLokasi = String(it.lokasi).trim().toUpperCase();
-      const cleanWilayah = it.wilayah ? String(it.wilayah).trim().toUpperCase() : null;
+      const cleanWilayah =
+        masterWilByLokasi.get(cleanLokasi) ||
+        (it.wilayah ? String(it.wilayah).trim().toUpperCase() : null) ||
+        lockedWilayah ||
+        null;
       const realDate = it.tanggal ? new Date(it.tanggal) : new Date();
       const nBibit = Math.max(0, parseInt(it.jumlahBibit, 10) || 0);
       const nTK = Math.max(0, parseInt(it.jumlahTk, 10) || 0);
@@ -167,6 +200,7 @@ export async function POST(request: NextRequest) {
             orderId: resolvedOrderId,
             tanggal: realDate,
             hasilBtg: nBibit,
+            tenagaKerja: nTK,
             bibitOrdered,
             stdRit,
             ritPlanted,
@@ -291,6 +325,7 @@ export async function PUT(request: NextRequest) {
             orderId: resolvedOrderId,
             tanggal: newRealDate,
             hasilBtg: nBibit,
+            tenagaKerja: nTK,
             bibitOrdered: newSpec.bibitOrdered,
             stdRit: newSpec.stdRit,
             ritPlanted: newRitPlanted,
@@ -304,6 +339,7 @@ export async function PUT(request: NextRequest) {
             orderId: resolvedOrderId,
             tanggal: newRealDate,
             hasilBtg: nBibit,
+            tenagaKerja: nTK,
             bibitOrdered: newSpec.bibitOrdered,
             stdRit: newSpec.stdRit,
             ritPlanted: newRitPlanted,

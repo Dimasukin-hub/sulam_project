@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
   extractRecordId,
+  getLockedActorWilayah,
   isAuthorizedForSulamForm,
   resolveSulamSpekRit,
   syncListSulamTable,
@@ -77,9 +78,10 @@ async function resolveMatchingOrderForDrop(
 // GET: Ambil daftar riwayat input form drop sulam
 export async function GET(request: NextRequest) {
   try {
+    const { lockedWilayah } = await getLockedActorWilayah(request);
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search')?.trim() || '';
-    const wilayah = searchParams.get('wilayah')?.trim() || '';
+    const wilayah = searchParams.get('wilayah')?.trim().toUpperCase() || '';
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
     const limit = Math.max(1, Math.min(100, parseInt(searchParams.get('limit') || '50', 10)));
     const skip = (page - 1) * limit;
@@ -93,8 +95,9 @@ export async function GET(request: NextRequest) {
         { jenisBibitOrder: { contains: search, mode: 'insensitive' } },
       ];
     }
-    if (wilayah && wilayah !== 'ALL') {
-      where.wilayah = wilayah;
+    const effectiveWilayah = lockedWilayah || (wilayah && wilayah !== 'ALL' ? wilayah : '');
+    if (effectiveWilayah) {
+      where.wilayah = { equals: effectiveWilayah, mode: 'insensitive' };
     }
 
     const [total, data] = await Promise.all([
@@ -146,12 +149,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const { lockedWilayah } = await getLockedActorWilayah(request);
+
     const body = await request.json();
     const rawItems: any[] = Array.isArray(body?.items) ? body.items : [body];
     if (rawItems.length === 0) {
       return NextResponse.json({ success: false, message: 'Minimal 1 lokasi drop wajib diisi!' }, { status: 400 });
     }
 
+    const statusLokByLokasi = new Map<string, { jenis: string | null; strucPlant: string | null }>();
     for (let i = 0; i < rawItems.length; i++) {
       const it = rawItems[i];
       if (!it?.lokasi || !String(it.lokasi).trim()) {
@@ -168,22 +174,47 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
+
+      const cleanLokCheck = String(it.lokasi).trim().toUpperCase();
+      let statusLok = statusLokByLokasi.get(cleanLokCheck);
+      if (!statusLok) {
+        const found = await prisma.masterStatusLokasi.findFirst({
+          where: { lokasi: cleanLokCheck },
+          select: { jenis: true, strucPlant: true },
+        });
+        statusLok = { jenis: found?.jenis || null, strucPlant: found?.strucPlant || null };
+        statusLokByLokasi.set(cleanLokCheck, statusLok);
+      }
+      if (lockedWilayah) {
+        const itemWil = it.wilayah ? String(it.wilayah).trim().toUpperCase() : '';
+        const masterWil = statusLok.strucPlant ? statusLok.strucPlant.trim().toUpperCase() : '';
+        const effectiveCheckWil = masterWil || itemWil;
+        if (effectiveCheckWil && effectiveCheckWil !== lockedWilayah) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: `Akses wilayah ditolak. Akun Anda bertugas di ${lockedWilayah}, sedangkan lokasi ${cleanLokCheck} berada di ${effectiveCheckWil}.`,
+            },
+            { status: 403 }
+          );
+        }
+      }
     }
 
     const createdList: any[] = [];
     for (const it of rawItems) {
       const cleanLokasi = String(it.lokasi).trim().toUpperCase();
-      const cleanWilayah = it.wilayah ? String(it.wilayah).trim().toUpperCase() : null;
+      const statusLok = statusLokByLokasi.get(cleanLokasi);
+      const cleanWilayah =
+        (statusLok?.strucPlant ? statusLok.strucPlant.trim().toUpperCase() : null) ||
+        (it.wilayah ? String(it.wilayah).trim().toUpperCase() : null) ||
+        lockedWilayah ||
+        null;
       const dropDate = it.tanggal ? new Date(it.tanggal) : new Date();
       const nCD = Math.max(0, parseInt(it.cd, 10) || 0);
       const nFuso = Math.max(0, parseInt(it.fuso, 10) || 0);
       const cleanKelas = it.kelasBibit ? String(it.kelasBibit).trim() : null;
       const cleanJenisOrder = it.jenisBibitOrder ? String(it.jenisBibitOrder).trim() : null;
-
-      const statusLok = await prisma.masterStatusLokasi.findFirst({
-        where: { lokasi: cleanLokasi },
-        select: { jenis: true },
-      });
       const { matchLabel, bibitOrderedToStore, resolvedKelasBibit } = buildEffectiveDropClass(
         cleanJenisOrder,
         cleanKelas,

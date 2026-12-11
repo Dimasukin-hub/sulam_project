@@ -6,7 +6,7 @@ import {
   buildSpekCapMap,
   filterRowsByLocationWilayah,
 } from '@/lib/sulamClassOptions';
-import { buildLatestOrderLookupMap, deriveMasterRealFields } from '@/lib/sulamMasterSync';
+import { buildLatestOrderLookupMap, deriveMasterRealFields, resolveRealTenagaKerja } from '@/lib/sulamMasterSync';
 
 export const dynamic = 'force-dynamic';
 
@@ -81,6 +81,7 @@ export async function GET(request: NextRequest) {
       { header: 'Lokasi', key: 'lokasi', width: 12 },
       { header: 'Hasil Ha', key: 'hasilHa', width: 12 },
       { header: 'Hasil Btg', key: 'hasilBtg', width: 14 },
+      { header: 'Tenaga Kerja', key: 'tenagaKerja', width: 14 },
       { header: 'Tanggal', key: 'tanggal', width: 14 },
       { header: 'Bibit Ordered', key: 'bibitOrdered', width: 22 },
       { header: 'Std Rit (CD)', key: 'stdRit', width: 14 },
@@ -133,11 +134,13 @@ export async function GET(request: NextRequest) {
         }
       }
 
+      const tkVal = resolveRealTenagaKerja((d as any).tenagaKerja, d.keterangan);
       const row = worksheet.addRow({
         no: idx + 1,
         lokasi: d.lokasi,
         hasilHa: d.hasilHa ?? 0,
         hasilBtg: d.hasilBtg || 0,
+        tenagaKerja: tkVal !== null ? tkVal : '-',
         tanggal: tglStr,
         bibitOrdered: bibitOrdered || '-',
         stdRit: stdRit !== null && stdRit !== undefined ? stdRit : '-',

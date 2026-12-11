@@ -5,6 +5,7 @@ import { resolveTargetUserForWaToken } from '@/lib/sulamWhatsapp';
 export const dynamic = 'force-dynamic';
 
 const ROLE_DISPLAY_LABEL: Record<string, string> = {
+  kasbun_wil: 'Kasbun Wilayah',
   kepala_wilayah: 'Kepala Wilayah (Ka Wil)',
   ka_bag_planting_pg: 'Ka Bag Planting PG',
   manajer_fe: 'Manager FE',
@@ -12,8 +13,9 @@ const ROLE_DISPLAY_LABEL: Record<string, string> = {
 
 /**
  * POST /api/sulam/wa-link
- * Consumes a single-use WhatsApp approval token atomically, signs the browser in
- * as the corresponding User account from Manajemen User, and returns redirect URL.
+ * Resolves a permanent, reusable WhatsApp deep-link token (never expires and stays
+ * accessible regardless of approval/revision/rejection status), signs the browser in
+ * as the matching User account from Manajemen User, and returns the redirect URL.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -38,22 +40,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (tokenRow.usedAt) {
-      return NextResponse.json(
-        {
-          success: false,
-          code: 'TOKEN_USED',
-          message: 'Link WhatsApp ini sudah pernah digunakan (hanya berlaku 1x klik). Silakan masuk melalui halaman login.',
-          nomorTiket: tokenRow.nomorTiket,
-        },
-        { status: 410 }
-      );
-    }
+    const ticketRow =
+      tokenRow.targetRole === 'kasbun_wil'
+        ? await prisma.formTiketOrderSulam.findUnique({
+            where: { id: tokenRow.ticketId },
+            select: { pemohonName: true, wilayah: true },
+          })
+        : null;
 
     // Cari akun target secara langsung dari tabel User (otomatis aktif saat dibuat di Manajemen User)
     const targetUser = await resolveTargetUserForWaToken(
       tokenRow.targetRole,
-      tokenRow.targetWilayah
+      tokenRow.targetWilayah || ticketRow?.wilayah,
+      ticketRow?.pemohonName
     );
 
     if (!targetUser) {
@@ -69,28 +68,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Klaim token secara atomik agar strictly 1x klik (race-condition safe)
-    const claimed = await prisma.sulamWaApprovalToken.updateMany({
-      where: { id: tokenRow.id, usedAt: null },
-      data: {
-        usedAt: new Date(),
-        usedByUserId: targetUser.id,
-      },
-    });
-
-    if (claimed.count === 0) {
-      return NextResponse.json(
-        {
-          success: false,
-          code: 'TOKEN_USED',
-          message: 'Link WhatsApp ini sudah pernah digunakan (hanya berlaku 1x klik). Silakan masuk melalui halaman login.',
-          nomorTiket: tokenRow.nomorTiket,
+    // Catat akses untuk audit tanpa memblokir penggunaan ulang (link permanen tanpa batas waktu / jumlah klik)
+    await prisma.sulamWaApprovalToken
+      .update({
+        where: { id: tokenRow.id },
+        data: {
+          usedAt: tokenRow.usedAt ?? new Date(),
+          usedByUserId: targetUser.id,
         },
-        { status: 410 }
-      );
-    }
+      })
+      .catch(() => null);
 
-    const redirectTo = `/sulam/approval-order?ticket=${encodeURIComponent(tokenRow.nomorTiket)}`;
+    const targetMenuPath =
+      tokenRow.targetRole === 'kasbun_wil' ? '/sulam/form-order' : '/sulam/approval-order';
+    const redirectTo = `${targetMenuPath}?ticket=${encodeURIComponent(tokenRow.nomorTiket)}`;
     const response = NextResponse.json({
       success: true,
       user: targetUser,

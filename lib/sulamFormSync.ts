@@ -73,9 +73,31 @@ export function isSulamSuperOrAdminRole(role?: string | null): boolean {
 }
 
 /**
+ * Normalize an actor's assigned wilayah for wilayah-locking.
+ * Returns null for Super Admin, Admin FE, or users with empty/"ALL" wilayah.
+ */
+export function normalizeActorWilayah(role?: string | null, wilayah?: string | null): string | null {
+  if (isSulamSuperOrAdminRole(role)) return null;
+  const clean = String(wilayah || '').trim().toUpperCase();
+  if (!clean || clean === 'ALL') return null;
+  return clean;
+}
+
+/**
+ * Resolve the current session actor and their locked wilayah (null if unrestricted).
+ */
+export async function getLockedActorWilayah(
+  request: NextRequest
+): Promise<{ actor: ResolvedSulamActor | null; lockedWilayah: string | null }> {
+  const actor = await resolveSulamSessionActor(request);
+  const lockedWilayah = actor ? normalizeActorWilayah(actor.role, actor.wilayah) : null;
+  return { actor, lockedWilayah };
+}
+
+/**
  * Verify whether the request's session cookie (refreshed from DB) allows write access to the target Sulam form menu
  * and obeys View Only / per-account transaction permissions.
- * Edit and delete actions on Sulam transaction forms require `super_admin` or `admin` (Admin FE).
+ * Edit and delete actions on Sulam transaction forms require `super_admin` or `admin` (Admin FE) with edit permission.
  */
 export async function isAuthorizedForSulamForm(
   request: NextRequest,
@@ -86,18 +108,23 @@ export async function isAuthorizedForSulamForm(
 ): Promise<{ allowed: boolean; role: string }> {
   const actor = await resolveSulamSessionActor(request);
   if (actor) {
-    const isAdminActor = isSulamSuperOrAdminRole(actor.role);
-
-    // Edit & Hapus transaksi form hanya diperbolehkan untuk Super Admin & Admin FE
-    if (action === 'edit' || action === 'delete') {
-      return { allowed: isAdminActor, role: actor.role };
-    }
-
-    if (isAdminActor) {
+    const cleanRole = String(actor.role || '').trim().toLowerCase();
+    if (cleanRole === 'super_admin') {
       return { allowed: true, role: actor.role };
     }
 
+    const isAdminActor = isSulamSuperOrAdminRole(cleanRole);
     const canEditThisMenu = canEditMenu(actor, 'sulam', menuId);
+
+    // Edit & Hapus transaksi form hanya diperbolehkan untuk Super Admin & Admin FE (selama bukan View Only)
+    if (action === 'edit' || action === 'delete') {
+      return { allowed: isAdminActor && canEditThisMenu, role: actor.role };
+    }
+
+    if (isAdminActor) {
+      return { allowed: canEditThisMenu, role: actor.role };
+    }
+
     if (!canEditThisMenu) {
       return { allowed: false, role: actor.role };
     }

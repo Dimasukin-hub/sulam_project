@@ -101,10 +101,13 @@ export default function FormRealisasiSulamView() {
   const canEditRealForm = canEditMenuAccess('sulam', 'form_realisasi_sulam');
   const isRealViewOnly = isMenuViewOnlyAccess('sulam', 'form_realisasi_sulam');
   const userRole = String(user?.role || '').trim().toLowerCase();
+  const userWilayah = user?.wilayah ? String(user.wilayah).trim().toUpperCase() : '';
   const isSuperOrAdmin = userRole === 'super_admin' || userRole === 'admin';
-  const canEditReal = isSuperOrAdmin;
-  const canDeleteReal = isSuperOrAdmin;
+  const canFormEdit = userRole === 'super_admin' || (canEditRealForm && !isRealViewOnly);
+  const canEditReal = userRole === 'super_admin' || (userRole === 'admin' && canFormEdit);
+  const canDeleteReal = canEditReal;
   const canShowActionCol = canEditReal || canDeleteReal;
+  const lockedWilayah = !isSuperOrAdmin && userWilayah && userWilayah !== 'ALL' ? userWilayah : '';
 
   const [lokasiList, setLokasiList] = useState<MasterLokasiItem[]>([]);
   const [slots, setSlots] = useState<RealSlotState[]>(() => [
@@ -157,7 +160,7 @@ export default function FormRealisasiSulamView() {
       window.removeEventListener('sulam_updated', handleSync);
       window.removeEventListener('master_data_updated', handleSync);
     };
-  }, []);
+  }, [lockedWilayah]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -176,10 +179,15 @@ export default function FormRealisasiSulamView() {
   async function fetchRealHistory() {
     setIsHistoryLoading(true);
     try {
-      const res = await fetch('/api/sulam/form-realisasi?limit=30');
+      const params = new URLSearchParams({ limit: '30' });
+      if (lockedWilayah) params.set('wilayah', lockedWilayah);
+      const res = await fetch(`/api/sulam/form-realisasi?${params.toString()}`);
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
-        setRealHistory(json.data);
+        const list = lockedWilayah
+          ? json.data.filter((d: any) => String(d.wilayah || '').trim().toUpperCase() === lockedWilayah)
+          : json.data;
+        setRealHistory(list);
       }
     } catch (e) {
       console.error('Error fetching real history:', e);
@@ -313,7 +321,7 @@ export default function FormRealisasiSulamView() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (isRealViewOnly || !canEditRealForm) {
+    if (!canFormEdit) {
       setFormMessage({ type: 'error', text: 'Mode View Only: Anda tidak memiliki izin menyimpan Form Realisasi Sulam.' });
       return;
     }
@@ -539,7 +547,10 @@ export default function FormRealisasiSulamView() {
 
         <div className="space-y-4">
           {slots.map((slot, slotIdx) => {
-            const filteredLokasiList = lokasiList.filter(
+            const scopedLokasiList = lockedWilayah
+              ? lokasiList.filter((item) => String(item.wilayah || '').trim().toUpperCase() === lockedWilayah)
+              : lokasiList;
+            const filteredLokasiList = scopedLokasiList.filter(
               (item) =>
                 item.lokasi.toLowerCase().includes(slot.lokasi.toLowerCase()) ||
                 (item.wilayah && item.wilayah.toLowerCase().includes(slot.lokasi.toLowerCase()))
@@ -558,7 +569,7 @@ export default function FormRealisasiSulamView() {
                   <span className="text-[11px] font-black uppercase tracking-wider text-teal-700 dark:text-teal-400">
                     Lokasi Realisasi #{slotIdx + 1}
                   </span>
-                  {slots.length > 1 && (
+                  {slots.length > 1 && canFormEdit && (
                     <button
                       type="button"
                       onClick={() => setSlots((prev) => prev.filter((item) => item.id !== slot.id))}
@@ -897,8 +908,9 @@ export default function FormRealisasiSulamView() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
           <button
             type="button"
+            disabled={!canFormEdit}
             onClick={() => setSlots((prev) => [...prev, createEmptyRealSlot()])}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-dashed border-teal-400 dark:border-teal-700 bg-teal-50/60 dark:bg-teal-950/30 hover:bg-teal-100 dark:hover:bg-teal-900/50 text-teal-700 dark:text-teal-300 font-bold text-xs cursor-pointer transition-colors"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-dashed border-teal-400 dark:border-teal-700 bg-teal-50/60 dark:bg-teal-950/30 hover:bg-teal-100 dark:hover:bg-teal-900/50 disabled:opacity-45 disabled:cursor-not-allowed text-teal-700 dark:text-teal-300 font-bold text-xs cursor-pointer transition-colors"
           >
             <Plus className="w-4 h-4" />
             <span>Tambah Lokasi</span>
@@ -906,7 +918,7 @@ export default function FormRealisasiSulamView() {
 
           <button
             type="submit"
-            disabled={isRealViewOnly || !canEditRealForm || isSubmitting || getFilledSlots().length === 0}
+            disabled={!canFormEdit || isSubmitting || getFilledSlots().length === 0}
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold text-xs transition-all shadow-md cursor-pointer hover:shadow-lg hover:-translate-y-0.5"
           >
             {isSubmitting ? (

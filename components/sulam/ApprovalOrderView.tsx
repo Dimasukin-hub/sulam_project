@@ -37,7 +37,6 @@ import {
 } from '@/lib/sulamClassOptions';
 import {
   extractTicketWilayahList,
-  isSulamTicketRevisionOwner,
   parseSulamTicketItems,
 } from '@/lib/sulamTicketItems';
 
@@ -90,9 +89,11 @@ export default function ApprovalOrderView() {
   const userRole = String(user?.role || '').trim().toLowerCase();
   const userWilayah = user?.wilayah ? String(user.wilayah).trim().toUpperCase() : '';
   const isSuperOrAdmin = userRole === 'super_admin' || userRole === 'admin';
-  const canEditTicket = isSuperOrAdmin;
-  const canDeleteTicket = isSuperOrAdmin;
+  const canActApproval = userRole === 'super_admin' || (canEditApproval && !isApprovalViewOnly);
+  const canEditTicket = userRole === 'super_admin' || (userRole === 'admin' && canActApproval);
+  const canDeleteTicket = canEditTicket;
   const isKasbunWil = userRole === 'kasbun_wil';
+  const lockedWilayah = !isSuperOrAdmin && userWilayah && userWilayah !== 'ALL' ? userWilayah : '';
 
   // Data & Stats
   const [tickets, setTickets] = useState<any[]>([]);
@@ -219,13 +220,15 @@ export default function ApprovalOrderView() {
     return parts.length > 0 ? parts.join(', ') : '-';
   };
 
+  const effectiveWilayahFilter = lockedWilayah || wilayahFilter;
+
   const fetchTickets = useCallback(async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.append('search', search.trim());
       if (statusFilter && statusFilter !== 'ALL') params.append('status', statusFilter);
-      if (wilayahFilter && wilayahFilter !== 'ALL') params.append('wilayah', wilayahFilter);
+      if (effectiveWilayahFilter && effectiveWilayahFilter !== 'ALL') params.append('wilayah', effectiveWilayahFilter);
       if (periodRange) {
         params.append('year', String(periodRange.year));
         params.append('startMonth', String(periodRange.startMonth));
@@ -233,7 +236,11 @@ export default function ApprovalOrderView() {
       }
       if (picRoleFilter) {
         params.append('picRole', picRoleFilter);
-        if (picWilayahFilter) params.append('picWilayah', picWilayahFilter);
+        if (lockedWilayah) {
+          params.append('picWilayah', lockedWilayah);
+        } else if (picWilayahFilter) {
+          params.append('picWilayah', picWilayahFilter);
+        }
         params.append('unapprovedOnly', unapprovedOnly ? 'true' : 'false');
       }
       params.append('limit', '150');
@@ -261,7 +268,7 @@ export default function ApprovalOrderView() {
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter, periodRange, wilayahFilter, picRoleFilter, picWilayahFilter, unapprovedOnly]);
+  }, [search, statusFilter, periodRange, effectiveWilayahFilter, lockedWilayah, picRoleFilter, picWilayahFilter, unapprovedOnly]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -362,8 +369,15 @@ export default function ApprovalOrderView() {
   };
 
   const canUserApproveNextLevel = (t: any, nextLevel: 1 | 2 | 3 | null) => {
-    if (!nextLevel || isKasbunWil || isApprovalViewOnly || !canEditApproval) {
-      return { allowed: false, reason: isKasbunWil ? 'Kasbun Wil hanya lihat progres' : '' };
+    if (!nextLevel || isKasbunWil || !canActApproval) {
+      return {
+        allowed: false,
+        reason: isKasbunWil
+          ? 'Kasbun Wil hanya lihat progres'
+          : isApprovalViewOnly
+          ? 'Mode View Only'
+          : '',
+      };
     }
     if (isSuperOrAdmin) return { allowed: true, reason: '' };
 
@@ -640,6 +654,13 @@ export default function ApprovalOrderView() {
         </div>
       )}
 
+      {/* VIEW ONLY BANNER */}
+      {isApprovalViewOnly && !isKasbunWil && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300/70 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 text-xs font-semibold">
+          Mode View Only — Anda hanya dapat memantau daftar order dan mencetak dokumen, tidak dapat melakukan Approve, Tolak, atau Revisi.
+        </div>
+      )}
+
       {/* FILTER BAR: STATUS + PERIODE + WILAYAH + PIC ROLE & NAMA SIGNATURE */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
@@ -711,15 +732,18 @@ export default function ApprovalOrderView() {
 
           <div>
             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-              Wilayah Order
+              Wilayah Order{lockedWilayah ? ' (Terkunci)' : ''}
             </label>
             <SulamSelectDropdown
-              value={wilayahFilter}
-              options={WILAYAH_OPTIONS.map((w) => ({
+              value={effectiveWilayahFilter}
+              options={(lockedWilayah ? [lockedWilayah] : WILAYAH_OPTIONS).map((w) => ({
                 value: w,
                 label: w === 'ALL' ? 'Semua Wilayah' : w,
               }))}
-              onChange={setWilayahFilter}
+              onChange={(val) => {
+                if (lockedWilayah) return;
+                setWilayahFilter(val);
+              }}
             />
           </div>
 
@@ -761,12 +785,15 @@ export default function ApprovalOrderView() {
               <div className="flex items-center gap-1.5 text-xs">
                 <span className="font-bold text-slate-600 dark:text-slate-400">Wilayah Ka Wil:</span>
                 <SulamSelectDropdown
-                  value={picWilayahFilter || 'ALL'}
-                  options={WILAYAH_OPTIONS.map((w) => ({
+                  value={lockedWilayah || picWilayahFilter || 'ALL'}
+                  options={(lockedWilayah ? [lockedWilayah] : WILAYAH_OPTIONS).map((w) => ({
                     value: w,
                     label: w === 'ALL' ? 'Semua Wilayah' : w,
                   }))}
-                  onChange={(val) => setPicWilayahFilter(val === 'ALL' ? '' : val)}
+                  onChange={(val) => {
+                    if (lockedWilayah) return;
+                    setPicWilayahFilter(val === 'ALL' ? '' : val);
+                  }}
                   triggerClassName="py-1.5 bg-slate-50 dark:bg-slate-800 border min-w-[155px]"
                 />
               </div>
@@ -822,17 +849,24 @@ export default function ApprovalOrderView() {
               <RefreshCw className="w-6 h-6 animate-spin mx-auto text-emerald-500 mb-2" />
               <p className="text-xs font-semibold">Memuat daftar order approval...</p>
             </div>
-          ) : tickets.length === 0 ? (
-            <div className="py-16 text-center text-slate-400 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-200/60 dark:border-slate-800">
-              <Info className="w-8 h-8 mx-auto opacity-30 mb-2" />
-              <p className="text-xs font-semibold">Tidak ada order sulam yang cocok dengan filter saat ini.</p>
-            </div>
-          ) : (
-            tickets.map((t) => {
+          ) : (() => {
+            const visibleTickets = lockedWilayah
+              ? tickets.filter((t) => extractTicketWilayahList(t).includes(lockedWilayah))
+              : tickets;
+            return visibleTickets.length === 0 ? (
+              <div className="py-16 text-center text-slate-400 bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-200/60 dark:border-slate-800">
+                <Info className="w-8 h-8 mx-auto opacity-30 mb-2" />
+                <p className="text-xs font-semibold">Tidak ada order sulam yang cocok dengan filter saat ini.</p>
+              </div>
+            ) : null;
+          })() ||
+            (lockedWilayah
+              ? tickets.filter((t) => extractTicketWilayahList(t).includes(lockedWilayah))
+              : tickets
+            ).map((t) => {
               const nextLevel = getNextApprovalLevel(t);
               const approvalCheck = canUserApproveNextLevel(t, nextLevel);
               const ticketItems = parseSulamTicketItems(t);
-              const isRevisionOwner = isSulamTicketRevisionOwner(t, userRole, userWilayah);
 
               const approvalStages = [
                 {
@@ -892,7 +926,7 @@ export default function ApprovalOrderView() {
                         <Printer className="w-3 h-3" /> Form Cetak
                       </button>
 
-                      {(canEditTicket || isRevisionOwner) && (
+                      {canEditTicket && (
                         <button
                           type="button"
                           onClick={() => openEditModal(t)}
@@ -1131,8 +1165,7 @@ export default function ApprovalOrderView() {
                   </div>
                 </div>
               );
-            })
-          )}
+            })}
         </div>
       </div>
 

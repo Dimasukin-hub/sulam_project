@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
   extractRecordId,
+  getLockedActorWilayah,
   isAuthorizedForSulamForm,
+  normalizeActorWilayah,
   resolveSulamSessionActor,
   resolveSulamSpekRit,
   syncListSulamTable,
@@ -11,7 +13,6 @@ import { canEditMenu } from '@/lib/menuAccess';
 import { parseSulamPeriodParams } from '@/lib/sulamClassOptions';
 import {
   extractTicketWilayahList,
-  isSulamTicketRevisionOwner,
   MAX_SULAM_TICKET_ITEMS,
   normalizeSulamTicketItem,
   parseMasterOrderIdList,
@@ -21,7 +22,9 @@ import {
 } from '@/lib/sulamTicketItems';
 import {
   notifySulamApprovalStage,
+  notifySulamDecision,
   resolveSulamBaseUrl,
+  SulamWaStage,
 } from '@/lib/sulamWhatsapp';
 
 export const dynamic = 'force-dynamic';
@@ -183,6 +186,7 @@ const APPROVAL_LEVEL_LABEL: Record<1 | 2 | 3, string> = {
 // GET: Ambil daftar tiket order sulam (dengan periode tahun/bulan, pencarian, filter status, wilayah, & PIC approval)
 export async function GET(request: NextRequest) {
   try {
+    const { lockedWilayah } = await getLockedActorWilayah(request);
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search')?.trim() || '';
     const status = searchParams.get('status')?.trim() || '';
@@ -203,6 +207,9 @@ export async function GET(request: NextRequest) {
       const endDate = new Date(Date.UTC(period.year, period.endMonth + 1, 0, 23, 59, 59, 999) - wibOffsetMs);
       periodConditions.push({ createdAt: { gte: startDate, lte: endDate } });
     }
+    if (lockedWilayah) {
+      periodConditions.push({ wilayah: { contains: lockedWilayah, mode: 'insensitive' } });
+    }
 
     const whereConditions: any[] = [...periodConditions];
     if (search) {
@@ -220,7 +227,7 @@ export async function GET(request: NextRequest) {
     if (status && status !== 'ALL') {
       whereConditions.push({ status });
     }
-    if (wilayah && wilayah !== 'ALL') {
+    if (!lockedWilayah && wilayah && wilayah !== 'ALL') {
       whereConditions.push({ wilayah: { contains: wilayah, mode: 'insensitive' } });
     }
     if (picRole && unapprovedOnly) {
@@ -314,10 +321,14 @@ export async function GET(request: NextRequest) {
 // POST: Buat 1 atau banyak form order sulam sekaligus oleh User Wilayah
 export async function POST(request: NextRequest) {
   try {
+    const actor = await resolveSulamSessionActor(request);
+    const lockedWilayah = actor ? normalizeActorWilayah(actor.role, actor.wilayah) : null;
     const body = await request.json();
     const rawItems: any[] = Array.isArray(body?.items) ? body.items : [body];
-    const sharedPemohonName = body?.pemohonName || rawItems[0]?.pemohonName || 'User Wilayah';
-    const sharedPemohonRole = body?.pemohonRole || rawItems[0]?.pemohonRole || 'user_wilayah';
+    const sharedPemohonName =
+      actor?.displayName || body?.pemohonName || rawItems[0]?.pemohonName || 'User Wilayah';
+    const sharedPemohonRole =
+      actor?.role || body?.pemohonRole || rawItems[0]?.pemohonRole || 'user_wilayah';
 
     const { allowed } = await isAuthorizedForSulamForm(
       request,
@@ -370,6 +381,19 @@ export async function POST(request: NextRequest) {
         });
         if (masterLok?.strucPlant) {
           norm.wilayah = masterLok.strucPlant.trim().toUpperCase();
+        }
+      }
+      if (lockedWilayah) {
+        if (!norm.wilayah) {
+          norm.wilayah = lockedWilayah;
+        } else if (norm.wilayah !== lockedWilayah) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: `Akses wilayah ditolak. Akun Anda bertugas di ${lockedWilayah}, sedangkan lokasi ${norm.lokasi} berada di ${norm.wilayah}.`,
+            },
+            { status: 403 }
+          );
         }
       }
       normalizedItems.push(norm);
@@ -453,12 +477,11 @@ export async function PATCH(request: NextRequest) {
 
     const hasApprovalEditAccess =
       actor.role === 'super_admin' ||
-      actor.role === 'admin' ||
       canEditMenu(actor, 'sulam', 'approval_order');
 
     if (!hasApprovalEditAccess) {
       return NextResponse.json(
-        { success: false, message: 'Akses ditolak. Anda tidak memiliki izin memproses approval order sulam.' },
+        { success: false, message: 'Akses ditolak. Anda hanya memiliki izin View Only pada Approval Order Sulam.' },
         { status: 403 }
       );
     }
@@ -554,6 +577,22 @@ export async function PATCH(request: NextRequest) {
           rejectReason: cleanReason || 'Ditolak saat proses approval',
         } as any,
       });
+
+      const decisionTargetStage: SulamWaStage =
+        nextLevel === 3
+          ? 'ka_bag_planting_pg'
+          : nextLevel === 2
+          ? 'kepala_wilayah'
+          : 'kasbun_wil';
+      await notifySulamDecision({
+        ticket: updated,
+        decision: 'TOLAK',
+        targetStage: decisionTargetStage,
+        reason: updated.rejectReason,
+        actorName: actor.displayName,
+        baseUrl: resolveSulamBaseUrl(request),
+      });
+
       return NextResponse.json({
         success: true,
         message: `Tiket ${updated.nomorTiket} telah ditolak oleh ${APPROVAL_LEVEL_LABEL[nextLevel]}.`,
@@ -575,28 +614,42 @@ export async function PATCH(request: NextRequest) {
         revisionAt: now,
       };
       let targetLabel = '';
+      let decisionTargetStage: SulamWaStage = 'kasbun_wil';
       if (nextLevel === 3) {
         // Manager FE meminta revisi -> kembali ke Ka Bag Planting PG (Level 2)
         revisiData.kaBagPlantingApprovedByName = null;
         revisiData.kaBagPlantingApprovedAt = null;
         revisiData.revisionTargetRole = 'ka_bag_planting_pg';
         targetLabel = 'Ka Bag Planting PG (Level 2)';
+        decisionTargetStage = 'ka_bag_planting_pg';
       } else if (nextLevel === 2) {
         // Ka Bag Planting PG meminta revisi -> kembali ke Ka Wil (Level 1)
         revisiData.kaDivApprovedByName = null;
         revisiData.kaDivApprovedAt = null;
         revisiData.revisionTargetRole = 'kepala_wilayah';
         targetLabel = 'Ka Wil (Level 1)';
+        decisionTargetStage = 'kepala_wilayah';
       } else {
-        // Level 1 Ka Wil meminta revisi
-        revisiData.revisionTargetRole = 'kepala_wilayah';
-        targetLabel = 'Ka Wil / Pemohon (Level 1)';
+        // Level 1 Ka Wil meminta revisi -> kembali ke Kasbun Wil (Pemohon)
+        revisiData.revisionTargetRole = 'kasbun_wil';
+        targetLabel = 'Kasbun Wil (Pemohon)';
+        decisionTargetStage = 'kasbun_wil';
       }
 
       const updated = await prisma.formTiketOrderSulam.update({
         where: { id: existing.id },
         data: revisiData,
       });
+
+      await notifySulamDecision({
+        ticket: updated,
+        decision: 'REVISI',
+        targetStage: decisionTargetStage,
+        reason: updated.revisionNote,
+        actorName: actor.displayName,
+        baseUrl: resolveSulamBaseUrl(request),
+      });
+
       return NextResponse.json({
         success: true,
         message: `Tiket ${updated.nomorTiket} dikembalikan untuk Revisi ke ${targetLabel}.`,
@@ -698,11 +751,6 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ success: false, message: 'Tiket order sulam tidak ditemukan.' }, { status: 404 });
     }
 
-    const actor = await resolveSulamSessionActor(request);
-    const isRevisionTargetActor = actor
-      ? isSulamTicketRevisionOwner(existing, actor.role, actor.wilayah)
-      : false;
-
     const { allowed } = await isAuthorizedForSulamForm(
       request,
       'form_order_sulam',
@@ -710,9 +758,12 @@ export async function PUT(request: NextRequest) {
       null,
       'edit'
     );
-    if (!allowed && !isRevisionTargetActor) {
+    if (!allowed) {
       return NextResponse.json(
-        { success: false, message: 'Akses ditolak untuk mengubah Form Order Sulam.' },
+        {
+          success: false,
+          message: 'Akses ditolak. Hanya Super Admin dan Admin FE yang dapat mengubah Form Order Sulam.',
+        },
         { status: 403 }
       );
     }
