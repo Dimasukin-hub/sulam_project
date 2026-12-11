@@ -98,20 +98,20 @@ const CustomSebaranBibitTooltip = ({ active, payload }: any) => {
   const color = item.color || data.fill || '#10b981';
 
   return (
-    <div className="bg-[#0f172a] text-white p-2.5 rounded-xl border border-slate-700 shadow-2xl text-xs space-y-1.5 min-w-[175px] z-50 pointer-events-none">
+    <div className="bg-[#0f172a] text-white p-2.5 sm:p-3 rounded-xl border border-slate-700 shadow-2xl text-[11px] sm:text-xs space-y-1.5 w-max min-w-[195px] sm:min-w-[215px] max-w-[calc(100vw-2rem)] z-50 pointer-events-none">
       <div className="flex items-center gap-2 font-bold pb-1 border-b border-slate-700/80">
         <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
-        <span className="text-sm font-black text-slate-100">{label}</span>
+        <span className="text-xs sm:text-sm font-black text-slate-100 whitespace-nowrap truncate">{label}</span>
       </div>
-      <div className="flex items-center justify-between gap-3 pt-0.5 font-bold">
-        <span className="text-slate-400 font-medium">Sisa Kebutuhan:</span>
-        <span className="font-mono text-emerald-400 font-black text-sm">
+      <div className="flex items-center justify-between gap-4 pt-0.5 font-bold whitespace-nowrap">
+        <span className="text-slate-400 font-medium shrink-0">Sisa Kebutuhan:</span>
+        <span className="font-mono text-emerald-400 font-black text-xs sm:text-sm shrink-0">
           {rit.toLocaleString('id-ID', { maximumFractionDigits: 2 })} Rit
         </span>
       </div>
-      <div className="flex items-center justify-between gap-3 font-bold">
-        <span className="text-slate-400 font-medium">Persentase:</span>
-        <span className="font-mono text-sky-400 font-black text-sm">
+      <div className="flex items-center justify-between gap-4 font-bold whitespace-nowrap">
+        <span className="text-slate-400 font-medium shrink-0">Persentase:</span>
+        <span className="font-mono text-sky-400 font-black text-xs sm:text-sm shrink-0">
           {pct.toLocaleString('id-ID', { maximumFractionDigits: 1 })}%
         </span>
       </div>
@@ -954,17 +954,18 @@ export default function MonitorSulamView() {
                         </Pie>
                         <Tooltip
                           content={<CustomSebaranBibitTooltip />}
-                          wrapperStyle={{ zIndex: 9999, outline: 'none' }}
+                          allowEscapeViewBox={{ x: true, y: true }}
+                          wrapperStyle={{ zIndex: 9999, outline: 'none', width: 'max-content', maxWidth: 'calc(100vw - 2rem)' }}
                         />
                       </PieChart>
                     </ResponsiveContainer>
-                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                      <span className="text-xl font-black text-slate-900 dark:text-white tracking-tight">
+                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-3 text-center">
+                      <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight leading-none">
                         {Number(
                           sebaranBibitChart.reduce((acc, d) => acc + Number(d.value || 0), 0).toFixed(2)
                         ).toLocaleString('id-ID', { maximumFractionDigits: 2 })}
                       </span>
-                      <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wider mt-0.5 text-center leading-tight">
+                      <span className="text-[7.5px] sm:text-[8px] font-extrabold text-slate-400 uppercase tracking-wide mt-1 text-center leading-tight">
                         Sisa Kebutuhan
                       </span>
                     </div>
