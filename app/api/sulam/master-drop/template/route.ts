@@ -23,6 +23,7 @@ export async function GET() {
       { header: 'Jumlah Rit', key: 'jumlahRit', width: 12 },
       { header: 'Jenis Unit', key: 'jenisUnit', width: 12 },
       { header: 'Tanggal Order', key: 'tanggalOrder', width: 14 },
+      { header: 'Nama Penginput', key: 'namaPenginput', width: 18 },
       { header: 'Status Drop', key: 'statusDrop', width: 14 },
     ];
 

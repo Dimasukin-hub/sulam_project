@@ -127,6 +127,8 @@ model MasterDataOrderSulam {
   keteranganProses String?   // 7. Keterangan Proses
   keteranganMati   String?   // 8. Keterangan Mati
   keteranganRitase String?   // 9. Keterangan Ritase
+  tanggalMasukSistem DateTime? @default(now()) // Tanggal Masuk Sistem
+  namaPenginput    String?   // Nama Penginput
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -148,6 +150,8 @@ model MasterDataDropBibitSulam {
   jenisUnit    String?   // 8. Jenis Unit
   tanggalOrder DateTime? // 9. Tanggal Order
   statusDrop   String?   // 10. Status Drop
+  tanggalMasukSistem DateTime? @default(now()) // Tanggal Masuk Sistem
+  namaPenginput String?  // Nama Penginput
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
@@ -170,6 +174,8 @@ model MasterDataRealSulam {
   ritPlanted   Float?    // hasilBtg / stdRit
   sulamManual  Float     @default(0)
   keterangan   String?
+  tanggalMasukSistem DateTime? @default(now()) // Tanggal Masuk Sistem
+  namaPenginput String?  // Nama Penginput
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 

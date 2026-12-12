@@ -42,9 +42,12 @@ export interface ListSulamCalculatedRow {
   sulamPctNum: number;
   sulamLastDate: string;
   spekBibit: string;
+  namaPenginput?: string;
   keteranganProses: string;
   keteranganMati: string;
   keteranganRitase: string;
+  dropDates?: string[];
+  realDates?: string[];
 }
 
 function formatToDDMMYYYY(dt: Date | string | null | undefined, emptyVal = '-'): string {
@@ -55,6 +58,20 @@ function formatToDDMMYYYY(dt: Date | string | null | undefined, emptyVal = '-'):
   const month = String(dObj.getUTCMonth() + 1).padStart(2, '0');
   const year = dObj.getUTCFullYear();
   return `${day}-${month}-${year}`;
+}
+
+function extractChronologicalDates(
+  records: Array<{ id: number; tanggal?: Date | null }>
+): string[] {
+  return [...records]
+    .filter((r) => Boolean(r?.tanggal))
+    .sort((a, b) => {
+      const ta = a.tanggal ? a.tanggal.getTime() : 0;
+      const tb = b.tanggal ? b.tanggal.getTime() : 0;
+      return ta !== tb ? ta - tb : a.id - b.id;
+    })
+    .map((r) => formatToDDMMYYYY(r.tanggal))
+    .filter((s) => s !== '-');
 }
 
 function cleanOptionalText(val: string | null | undefined): string | null {
@@ -494,8 +511,12 @@ async function computeListSulamInternal(): Promise<{
 
     for (let ordIdx = 0; ordIdx < lokOrders.length; ordIdx++) {
       const ord = lokOrders[ordIdx];
-      const drpBucketRit = summarizeDropBucket(dropBuckets[ordIdx] || []);
-      const { sulamReal, lastDate: rowLastDate } = summarizeRealBucket(realBuckets[ordIdx] || []);
+      const ordDrops = dropBuckets[ordIdx] || [];
+      const ordReals = realBuckets[ordIdx] || [];
+      const drpBucketRit = summarizeDropBucket(ordDrops);
+      const { sulamReal, lastDate: rowLastDate } = summarizeRealBucket(ordReals);
+      const dropDates = extractChronologicalDates(ordDrops);
+      const realDates = extractChronologicalDates(ordReals);
       const sulamLastDateStr = formatToDDMMYYYY(rowLastDate);
       const tglOrderStr = formatToDDMMYYYY(ord?.tanggalOrder);
       const permintaanJumlah = ord?.jumlah ?? 0;
@@ -557,9 +578,12 @@ async function computeListSulamInternal(): Promise<{
         sulamPctNum,
         sulamLastDate: sulamLastDateStr,
         spekBibit: ordSpekDisplay,
+        namaPenginput: ord?.namaPenginput ? String(ord.namaPenginput).trim() : '-',
         keteranganProses: canonicalKp,
         keteranganMati: ord?.keteranganMati || '-',
         keteranganRitase: ord?.keteranganRitase || '-',
+        dropDates,
+        realDates,
       });
 
       // Simpan 1 baris per baris Order di tabel database ListSulam agar tidak menggabungkan permintaanRealRit antar order di lokasi sama
@@ -630,9 +654,15 @@ async function computeListSulamInternal(): Promise<{
         sulamPctNum,
         sulamLastDate: sulamLastDateStr,
         spekBibit: grp.spekLabel,
+        namaPenginput:
+          grp.drops.find((d) => d.namaPenginput && d.namaPenginput.trim())?.namaPenginput?.trim() ||
+          grp.reals.find((r) => r.namaPenginput && r.namaPenginput.trim())?.namaPenginput?.trim() ||
+          '-',
         keteranganProses: '-',
         keteranganMati: '-',
         keteranganRitase: '-',
+        dropDates: extractChronologicalDates(grp.drops),
+        realDates: extractChronologicalDates(grp.reals),
       });
 
       dbSyncRows.push({

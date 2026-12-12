@@ -32,6 +32,7 @@ type DropColKey =
   | 'jumlahRit'
   | 'jenisUnit'
   | 'tanggalOrder'
+  | 'namaPenginput'
   | 'statusDrop';
 
 const DROP_COLUMN_RULES: ExcelColumnRule<DropColKey>[] = [
@@ -44,6 +45,7 @@ const DROP_COLUMN_RULES: ExcelColumnRule<DropColKey>[] = [
   { key: 'stdRit', exactAliases: ['std rit', 'std_rit', 'std rit (cd)', 'std cd'], includesAliases: ['std rit'] },
   { key: 'jumlahRit', exactAliases: ['jumlah rit', 'jml rit', 'jml. rit', 'rit'], includesAliases: ['jumlah rit', 'jml rit', 'jml. rit'], excludes: ['std'] },
   { key: 'jenisUnit', exactAliases: ['jenis unit', 'unit', 'kendaraan'], includesAliases: ['unit', 'kendaraan'] },
+  { key: 'namaPenginput', exactAliases: ['nama penginput', 'penginput', 'created by'], includesAliases: ['penginput'] },
   { key: 'statusDrop', exactAliases: ['status drop', 'sts drop', 'sts. drop', 'status_drop'], includesAliases: ['status drop', 'sts drop'] },
 ];
 
@@ -124,11 +126,13 @@ export async function GET(request: NextRequest) {
         hasilHa: d.hasilHa,
         hasilBtg: d.hasilBtg,
         tanggal: d.tanggal,
+        tanggalMasukSistem: (d as any).tanggalMasukSistem || d.createdAt,
         bibitOrdered: derived.bibitOrdered || 'data tidak ditemukan',
         stdRit: derived.stdRit !== null ? derived.stdRit : '-',
         jumlahRit: derived.jumlahRit !== null ? derived.jumlahRit : '-',
         jenisUnit: d.jenisUnit || 'CD',
         tanggalOrder: derived.tanggalOrder,
+        namaPenginput: (d as any).namaPenginput || null,
         statusDrop: derived.statusDrop,
       };
     });
@@ -219,6 +223,8 @@ export async function POST(request: NextRequest) {
       const uploadedStd = parseExcelNumber(getCell(row, 'stdRit'));
       const uploadedRit = parseExcelNumber(getCell(row, 'jumlahRit'));
       const uploadedTglOrder = parseExcelDateUTC(getCell(row, 'tanggalOrder'));
+      const rawPenginput = cleanExcelText(getCell(row, 'namaPenginput'));
+      const namaPenginput = rawPenginput && rawPenginput !== '-' ? rawPenginput : null;
       const explicitStatusDrop = normalizeExplicitStatusDrop(cleanExcelText(getCell(row, 'statusDrop')));
 
       const matchedOrder = orderMap.get(lok);
@@ -242,11 +248,13 @@ export async function POST(request: NextRequest) {
         hasilHa,
         hasilBtg,
         tanggal: tglDrop,
+        tanggalMasukSistem: new Date(),
         bibitOrdered: derived.bibitOrdered,
         stdRit: derived.stdRit,
         jumlahRit: derived.jumlahRit,
         jenisUnit,
         tanggalOrder: derived.tanggalOrder,
+        namaPenginput,
         statusDrop: derived.statusDrop,
       });
     }

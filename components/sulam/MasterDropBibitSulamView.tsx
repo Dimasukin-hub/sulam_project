@@ -22,6 +22,7 @@ import {
 import { useAuth } from '@/components/AuthProvider';
 import DeleteConfirmationModal from '@/components/DeleteConfirmationModal';
 import { useMobileDropdownStyle } from '@/lib/useMobileDropdownStyle';
+import { formatWibDateDDMMYYYY } from '@/lib/sulamClassOptions';
 
 const WILAYAH_LIST = ['AW01', 'AW02', 'AW03', 'AW04', 'AW05', 'AW06', 'AW07'];
 const MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agt', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -540,11 +541,13 @@ export default function MasterDropBibitSulamView() {
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[80px]">Hasil Ha</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[100px]">Hasil Btg</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[100px]">Tanggal</th>
+                <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[130px]">Tanggal Masuk Sistem</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[160px]">Bibit Ordered</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[80px]">Std Rit</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[90px]">Jumlah Rit</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[80px]">Jenis Unit</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[110px]">Tanggal Order</th>
+                <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[140px]">Nama Penginput</th>
                 <th className={`py-3 px-3 text-center ${canDeleteMaster ? 'border-r ' : ''}border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[90px]`}>Status Drop</th>
                 {canDeleteMaster && (
                   <th className="py-3 px-3 text-center border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[70px]">Aksi</th>
@@ -554,7 +557,7 @@ export default function MasterDropBibitSulamView() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
               {loading ? (
                 <tr>
-                  <td colSpan={canDeleteMaster ? 12 : 11} className="py-16 text-center text-slate-400">
+                  <td colSpan={canDeleteMaster ? 14 : 13} className="py-16 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <RefreshCw className="w-6 h-6 animate-spin text-emerald-500" />
                       <p className="text-xs font-semibold">Memuat master drop bibit sulam...</p>
@@ -563,7 +566,7 @@ export default function MasterDropBibitSulamView() {
                 </tr>
               ) : dataList.length === 0 ? (
                 <tr>
-                  <td colSpan={canDeleteMaster ? 12 : 11} className="py-16 text-center text-slate-400">
+                  <td colSpan={canDeleteMaster ? 14 : 13} className="py-16 text-center text-slate-400">
                     <p className="text-xs font-semibold">Tidak ada data drop bibit yang cocok.</p>
                   </td>
                 </tr>
@@ -588,6 +591,9 @@ export default function MasterDropBibitSulamView() {
                     <td className="py-2.5 px-3 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70">
                       {formatToDDMMYYYY(row.tanggal)}
                     </td>
+                    <td className="py-2.5 px-3 text-center font-mono text-slate-500 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70">
+                      {formatWibDateDDMMYYYY(row.tanggalMasukSistem || row.createdAt)}
+                    </td>
                     <td className="py-2.5 px-3 text-center font-bold text-emerald-700 dark:text-emerald-300 border-r border-slate-200/70 dark:border-slate-800/70">
                       {row.bibitOrdered || '-'}
                     </td>
@@ -602,6 +608,9 @@ export default function MasterDropBibitSulamView() {
                     </td>
                     <td className="py-2.5 px-3 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70">
                       {formatToDDMMYYYY(row.tanggalOrder)}
+                    </td>
+                    <td className="py-2.5 px-3 text-center font-semibold text-slate-700 dark:text-slate-300 border-r border-slate-200/70 dark:border-slate-800/70">
+                      {row.namaPenginput || '-'}
                     </td>
                     <td className={`py-2.5 px-3 text-center${canDeleteMaster ? ' border-r border-slate-200/70 dark:border-slate-800/70' : ''}`}>
                       <span className={`px-2.5 py-0.5 rounded-md font-extrabold text-xs ${

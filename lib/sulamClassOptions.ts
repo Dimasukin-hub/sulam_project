@@ -3,6 +3,23 @@
  * and normalization helpers for Excel/DB spec variants.
  */
 
+/**
+ * Format a timestamp into `DD-MM-YYYY` in Asia/Jakarta (WIB) timezone.
+ */
+export function formatWibDateDDMMYYYY(dt: Date | string | null | undefined): string {
+  if (!dt || dt === '-') return '-';
+  const d = typeof dt === 'string' ? new Date(dt) : dt;
+  if (isNaN(d.getTime())) return String(dt);
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  })
+    .format(d)
+    .replace(/\//g, '-');
+}
+
 export const DROP_KELAS_BIBIT_OPTIONS: string[] = [
   'CR - No. 0+ Panjang',
   'CR - No. 0 Pangkas 60cm',

@@ -4,6 +4,7 @@ import {
   extractRecordId,
   getLockedActorWilayah,
   isAuthorizedForSulamForm,
+  resolveSulamSessionActor,
   resolveSulamSpekRit,
   syncListSulamTable,
 } from '@/lib/sulamFormSync';
@@ -78,7 +79,8 @@ async function resolveMatchingOrderForDrop(
 // GET: Ambil daftar riwayat input form drop sulam
 export async function GET(request: NextRequest) {
   try {
-    const { lockedWilayah } = await getLockedActorWilayah(request);
+    const { actor, lockedWilayah } = await getLockedActorWilayah(request);
+    const namaPenginput = actor?.displayName ? actor.displayName.trim() : null;
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search')?.trim() || '';
     const wilayah = searchParams.get('wilayah')?.trim().toUpperCase() || '';
@@ -149,7 +151,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { lockedWilayah } = await getLockedActorWilayah(request);
+    const { actor, lockedWilayah } = await getLockedActorWilayah(request);
+    const namaPenginput = actor?.displayName ? actor.displayName.trim() : null;
 
     const body = await request.json();
     const rawItems: any[] = Array.isArray(body?.items) ? body.items : [body];
@@ -262,6 +265,8 @@ export async function POST(request: NextRequest) {
             jenisUnit,
             tanggalOrder: matchedOrder?.tanggalOrder || null,
             statusDrop: 'V',
+            tanggalMasukSistem: new Date(),
+            namaPenginput,
           },
         });
       } catch (e) {
@@ -381,6 +386,9 @@ export async function PUT(request: NextRequest) {
       },
     });
 
+    const editActor = await resolveSulamSessionActor(request);
+    const fallbackPenginput = editActor?.displayName ? editActor.displayName.trim() : null;
+
     try {
       let masterRow = await prisma.masterDataDropBibitSulam.findFirst({
         where: {
@@ -413,6 +421,7 @@ export async function PUT(request: NextRequest) {
             jenisUnit: newJenisUnit,
             tanggalOrder: matchedOrder?.tanggalOrder ?? null,
             statusDrop: 'V',
+            namaPenginput: masterRow.namaPenginput || fallbackPenginput,
           },
         });
       } else {
@@ -428,6 +437,8 @@ export async function PUT(request: NextRequest) {
             jenisUnit: newJenisUnit,
             tanggalOrder: matchedOrder?.tanggalOrder || null,
             statusDrop: 'V',
+            tanggalMasukSistem: existing.createdAt || new Date(),
+            namaPenginput: fallbackPenginput,
           },
         });
       }

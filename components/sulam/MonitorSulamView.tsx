@@ -21,6 +21,7 @@ import {
 } from '@/lib/sulamPriorityConfig';
 import SulamPeriodPicker from '@/components/sulam/SulamPeriodPicker';
 import SulamSelectDropdown from '@/components/sulam/SulamSelectDropdown';
+import SulamLokasiDetailDrawer from '@/components/sulam/SulamLokasiDetailDrawer';
 import UmurForcingSlider from '@/components/sulam/UmurForcingSlider';
 import { useMobileDropdownStyle } from '@/lib/useMobileDropdownStyle';
 import {
@@ -50,6 +51,7 @@ import {
   ArrowUp,
   ArrowDown,
   X,
+  MapPin,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -344,6 +346,7 @@ export default function MonitorSulamView() {
   const [totalCount, setTotalCount] = useState(0);
   const [openRowProsesLokasi, setOpenRowProsesLokasi] = useState<string | null>(null);
   const [updatingProsesLokasi, setUpdatingProsesLokasi] = useState<string | null>(null);
+  const [selectedDetailRow, setSelectedDetailRow] = useState<any | null>(null);
 
   // Summary & Charts State
   const [summaryCards, setSummaryCards] = useState<any>({
@@ -2045,8 +2048,18 @@ export default function MonitorSulamView() {
                     </td>
 
                     {/* 2. Lokasi */}
-                    <td className="sticky left-[102px] z-20 py-2 px-1 text-center font-black text-slate-900 dark:text-white border-r-2 lg:border-r border-slate-300 lg:border-slate-200 dark:border-slate-600 lg:dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[68px] min-w-[68px] max-w-[68px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.18)] lg:shadow-none">
-                      {row.lokasi}
+                    <td className="sticky left-[102px] z-20 py-1.5 px-1 text-center font-black border-r-2 lg:border-r border-slate-300 lg:border-slate-200 dark:border-slate-600 lg:dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 w-[68px] min-w-[68px] max-w-[68px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.18)] lg:shadow-none">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDetailRow(row)}
+                        className="inline-flex items-center justify-center gap-0.5 w-full py-1 px-0.5 rounded-md text-[#00873D] hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-emerald-700 dark:hover:text-emerald-400 font-bold transition-all cursor-pointer group/btn"
+                        title={`Klik untuk melihat detail lokasi ${row.lokasi}`}
+                      >
+                        <MapPin className="w-3 h-3 shrink-0 text-[#00873D] group-hover/btn:scale-110 transition-transform" />
+                        <span className="underline decoration-dotted underline-offset-2 hover:decoration-solid truncate">
+                          {row.lokasi}
+                        </span>
+                      </button>
                     </td>
 
                     {/* 3. Sts Saat Ini */}
@@ -2803,6 +2816,14 @@ export default function MonitorSulamView() {
           </div>
         </div>
       )}
+
+      {/* Drawer Detail Lokasi List Sulam */}
+      <SulamLokasiDetailDrawer
+        isOpen={Boolean(selectedDetailRow)}
+        onClose={() => setSelectedDetailRow(null)}
+        lokasi={selectedDetailRow?.lokasi || null}
+        rowData={selectedDetailRow}
+      />
     </div>
   );
 }

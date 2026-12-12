@@ -23,6 +23,7 @@ export async function GET() {
       { header: 'Std Rit (CD)', key: 'stdRit', width: 14 },
       { header: 'Rit Planted', key: 'ritPlanted', width: 14 },
       { header: 'Sulam Manual', key: 'sulamManual', width: 14 },
+      { header: 'Nama Penginput', key: 'namaPenginput', width: 18 },
     ];
 
     const headerRow = worksheet.getRow(1);

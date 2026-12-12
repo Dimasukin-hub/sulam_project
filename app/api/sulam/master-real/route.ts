@@ -35,7 +35,8 @@ type RealColKey =
   | 'bibitOrdered'
   | 'stdRit'
   | 'ritPlanted'
-  | 'sulamManual';
+  | 'sulamManual'
+  | 'namaPenginput';
 
 const REAL_COLUMN_RULES: ExcelColumnRule<RealColKey>[] = [
   { key: 'lokasi', exactAliases: ['lokasi', 'petak', 'kode lokasi', 'kode petak'], includesAliases: ['lokasi', 'petak'] },
@@ -47,6 +48,7 @@ const REAL_COLUMN_RULES: ExcelColumnRule<RealColKey>[] = [
   { key: 'stdRit', exactAliases: ['std rit (cd)', 'std rit', 'std_rit', 'std cd'], includesAliases: ['std rit', 'std'] },
   { key: 'sulamManual', exactAliases: ['sulam manual', 'sulam_manual', 'manual', 'sulammanual'], includesAliases: ['manual'] },
   { key: 'ritPlanted', exactAliases: ['rit planted', 'rit_planted', 'planted', 'rit'], includesAliases: ['planted'], excludes: ['std', 'manual'] },
+  { key: 'namaPenginput', exactAliases: ['nama penginput', 'penginput', 'created by'], includesAliases: ['penginput'] },
 ];
 
 // GET: Ambil data master real sulam
@@ -145,10 +147,12 @@ export async function GET(request: NextRequest) {
         hasilBtg: d.hasilBtg,
         tenagaKerja: resolveRealTenagaKerja((d as any).tenagaKerja, d.keterangan),
         tanggal: d.tanggal,
+        tanggalMasukSistem: (d as any).tanggalMasukSistem || d.createdAt,
         bibitOrdered: derived.bibitOrdered || '-',
         stdRit: derived.stdRit !== null ? derived.stdRit : '-',
         ritPlanted: derived.ritPlanted !== null ? derived.ritPlanted : '-',
         sulamManual: d.sulamManual ?? 0,
+        namaPenginput: (d as any).namaPenginput || null,
       };
     });
 
@@ -247,6 +251,8 @@ export async function POST(request: NextRequest) {
       const uploadedStd = parseExcelNumber(getCell(row, 'stdRit'));
       const uploadedPlanted = parseExcelNumber(getCell(row, 'ritPlanted'));
       const sulamManual = Math.max(0, parseExcelNumber(getCell(row, 'sulamManual')) ?? 0);
+      const rawPenginput = cleanExcelText(getCell(row, 'namaPenginput'));
+      const namaPenginput = rawPenginput && rawPenginput !== '-' ? rawPenginput : null;
 
       const matchedOrder = orderMap.get(lok);
       const derived = deriveMasterRealFields(
@@ -268,10 +274,12 @@ export async function POST(request: NextRequest) {
         hasilBtg,
         tenagaKerja,
         tanggal: tgl,
+        tanggalMasukSistem: new Date(),
         bibitOrdered: derived.bibitOrdered,
         stdRit: derived.stdRit,
         ritPlanted: derived.ritPlanted,
         sulamManual,
+        namaPenginput,
       });
     }
 

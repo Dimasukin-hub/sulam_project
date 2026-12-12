@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import ExcelJS from 'exceljs';
-import { buildSpekCapMap, normalizeSulamWilayah } from '@/lib/sulamClassOptions';
+import { buildSpekCapMap, formatWibDateDDMMYYYY, normalizeSulamWilayah } from '@/lib/sulamClassOptions';
 import { buildLatestOrderLookupMap, deriveMasterDropFields } from '@/lib/sulamMasterSync';
 
 export const dynamic = 'force-dynamic';
@@ -77,11 +77,13 @@ export async function GET(request: NextRequest) {
       { header: 'Hasil Ha', key: 'hasilHa', width: 12 },
       { header: 'Hasil Btg', key: 'hasilBtg', width: 14 },
       { header: 'Tanggal', key: 'tanggal', width: 14 },
+      { header: 'Tanggal Masuk Sistem', key: 'tanggalMasukSistem', width: 20 },
       { header: 'Bibit Ordered', key: 'bibitOrdered', width: 22 },
       { header: 'Std Rit', key: 'stdRit', width: 12 },
       { header: 'Jumlah Rit', key: 'jumlahRit', width: 12 },
       { header: 'Jenis Unit', key: 'jenisUnit', width: 12 },
       { header: 'Tanggal Order', key: 'tanggalOrder', width: 14 },
+      { header: 'Nama Penginput', key: 'namaPenginput', width: 18 },
       { header: 'Status Drop', key: 'statusDrop', width: 14 },
     ];
 
@@ -148,11 +150,13 @@ export async function GET(request: NextRequest) {
         hasilHa: d.hasilHa ?? 0,
         hasilBtg: d.hasilBtg ?? 0,
         tanggal: tglStr,
+        tanggalMasukSistem: formatWibDateDDMMYYYY((d as any).tanggalMasukSistem || d.createdAt),
         bibitOrdered: bibitOrdered,
         stdRit: stdRit !== null ? stdRit : '-',
         jumlahRit: jumlahRit,
         jenisUnit: d.jenisUnit || 'CD',
         tanggalOrder: tglOrderStr,
+        namaPenginput: (d as any).namaPenginput || '-',
         statusDrop: statusDrop,
       });
 

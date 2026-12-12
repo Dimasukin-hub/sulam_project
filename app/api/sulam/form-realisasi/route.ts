@@ -5,6 +5,7 @@ import {
   getLockedActorWilayah,
   isAuthorizedForSulamForm,
   resolveLocationRealSpec,
+  resolveSulamSessionActor,
   syncListSulamTable,
 } from '@/lib/sulamFormSync';
 import { normalizeSpekBibitLabel } from '@/lib/sulamClassOptions';
@@ -38,7 +39,8 @@ async function resolveMatchingOrderForReal(
 // GET: Ambil daftar riwayat input form realisasi sulam
 export async function GET(request: NextRequest) {
   try {
-    const { lockedWilayah } = await getLockedActorWilayah(request);
+    const { actor, lockedWilayah } = await getLockedActorWilayah(request);
+    const namaPenginput = actor?.displayName ? actor.displayName.trim() : null;
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search')?.trim() || '';
     const wilayah = searchParams.get('wilayah')?.trim().toUpperCase() || '';
@@ -108,7 +110,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { lockedWilayah } = await getLockedActorWilayah(request);
+    const { actor, lockedWilayah } = await getLockedActorWilayah(request);
+    const namaPenginput = actor?.displayName ? actor.displayName.trim() : null;
 
     const body = await request.json();
     const rawItems: any[] = Array.isArray(body?.items) ? body.items : [body];
@@ -205,6 +208,8 @@ export async function POST(request: NextRequest) {
             stdRit,
             ritPlanted,
             keterangan: `Realisasi Sulam (TK: ${nTK}, Bibit: ${nBibit})`,
+            tanggalMasukSistem: new Date(),
+            namaPenginput,
           },
         });
       } catch (e) {
@@ -302,6 +307,9 @@ export async function PUT(request: NextRequest) {
       },
     });
 
+    const editActor = await resolveSulamSessionActor(request);
+    const fallbackPenginput = editActor?.displayName ? editActor.displayName.trim() : null;
+
     try {
       let masterRow = await prisma.masterDataRealSulam.findFirst({
         where: {
@@ -330,6 +338,7 @@ export async function PUT(request: NextRequest) {
             stdRit: newSpec.stdRit,
             ritPlanted: newRitPlanted,
             keterangan: `Realisasi Sulam (TK: ${nTK}, Bibit: ${nBibit})`,
+            namaPenginput: masterRow.namaPenginput || fallbackPenginput,
           },
         });
       } else {
@@ -344,6 +353,8 @@ export async function PUT(request: NextRequest) {
             stdRit: newSpec.stdRit,
             ritPlanted: newRitPlanted,
             keterangan: `Realisasi Sulam (TK: ${nTK}, Bibit: ${nBibit})`,
+            tanggalMasukSistem: existing.createdAt || new Date(),
+            namaPenginput: fallbackPenginput,
           },
         });
       }

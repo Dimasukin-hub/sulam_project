@@ -23,6 +23,7 @@ import {
 import { useAuth } from '@/components/AuthProvider';
 import DeleteConfirmationModal from '@/components/DeleteConfirmationModal';
 import { useMobileDropdownStyle } from '@/lib/useMobileDropdownStyle';
+import { formatWibDateDDMMYYYY } from '@/lib/sulamClassOptions';
 
 const WILAYAH_LIST = ['AW01', 'AW02', 'AW03', 'AW04', 'AW05', 'AW06', 'AW07'];
 const MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agt', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -540,13 +541,15 @@ export default function MasterOrderSulamView() {
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[90px]">Lokasi</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[80px]">Wilayah</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[110px]">Tanggal Order</th>
+                <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[130px]">Tanggal Masuk Sistem</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[100px]">Jumlah</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[80px]">Rit</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[90px]">Real Rit</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[150px]">Spek Bibit</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[140px]">Keterangan Proses</th>
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[130px]">Alasan Sulam</th>
-                <th className={`py-3 px-3 text-center ${canDeleteMaster ? 'border-r ' : ''}border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[140px]`}>Keterangan Ritase</th>
+                <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[140px]">Keterangan Ritase</th>
+                <th className={`py-3 px-3 text-center ${canDeleteMaster ? 'border-r ' : ''}border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[140px]`}>Nama Penginput</th>
                 {canDeleteMaster && (
                   <th className="py-3 px-3 text-center border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[70px]">Aksi</th>
                 )}
@@ -555,7 +558,7 @@ export default function MasterOrderSulamView() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
               {loading ? (
                 <tr>
-                  <td colSpan={canDeleteMaster ? 12 : 11} className="py-16 text-center text-slate-400">
+                  <td colSpan={canDeleteMaster ? 14 : 13} className="py-16 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <RefreshCw className="w-6 h-6 animate-spin text-emerald-500" />
                       <p className="text-xs font-semibold">Memuat master data order sulam...</p>
@@ -564,7 +567,7 @@ export default function MasterOrderSulamView() {
                 </tr>
               ) : dataList.length === 0 ? (
                 <tr>
-                  <td colSpan={canDeleteMaster ? 12 : 11} className="py-16 text-center text-slate-400">
+                  <td colSpan={canDeleteMaster ? 14 : 13} className="py-16 text-center text-slate-400">
                     <p className="text-xs font-semibold">Tidak ada data order sulam yang cocok.</p>
                   </td>
                 </tr>
@@ -586,6 +589,9 @@ export default function MasterOrderSulamView() {
                     <td className="py-2.5 px-3 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70">
                       {formatToDDMMYYYY(row.tanggalOrder)}
                     </td>
+                    <td className="py-2.5 px-3 text-center font-mono text-slate-500 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70">
+                      {formatWibDateDDMMYYYY(row.tanggalMasukSistem || row.createdAt)}
+                    </td>
                     <td className="py-2.5 px-3 text-center font-bold text-slate-800 dark:text-slate-200 border-r border-slate-200/70 dark:border-slate-800/70">
                       {row.jumlah !== undefined && row.jumlah !== null ? Number(row.jumlah).toLocaleString('id-ID') : 0}
                     </td>
@@ -604,8 +610,11 @@ export default function MasterOrderSulamView() {
                     <td className="py-2.5 px-3 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70">
                       {row.keteranganMati || '-'}
                     </td>
-                    <td className={`py-2.5 px-3 text-center text-slate-600 dark:text-slate-400${canDeleteMaster ? ' border-r border-slate-200/70 dark:border-slate-800/70' : ''}`}>
+                    <td className="py-2.5 px-3 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70">
                       {row.keteranganRitase || '-'}
+                    </td>
+                    <td className={`py-2.5 px-3 text-center font-semibold text-slate-700 dark:text-slate-300${canDeleteMaster ? ' border-r border-slate-200/70 dark:border-slate-800/70' : ''}`}>
+                      {row.namaPenginput || '-'}
                     </td>
                     {canDeleteMaster && (
                       <td className="py-2.5 px-3 text-center">

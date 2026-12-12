@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import ExcelJS from 'exceljs';
-import { buildSpekCapMap, findSpekCapacity, normalizeSulamWilayah } from '@/lib/sulamClassOptions';
+import { buildSpekCapMap, findSpekCapacity, formatWibDateDDMMYYYY, normalizeSulamWilayah } from '@/lib/sulamClassOptions';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,6 +67,7 @@ export async function GET(request: NextRequest) {
       { header: 'Lokasi', key: 'lokasi', width: 12 },
       { header: 'Wilayah', key: 'wilayah', width: 12 },
       { header: 'Tanggal Order', key: 'tanggalOrder', width: 16 },
+      { header: 'Tanggal Masuk Sistem', key: 'tanggalMasukSistem', width: 20 },
       { header: 'Jumlah', key: 'jumlah', width: 12 },
       { header: 'Rit', key: 'rit', width: 10 },
       { header: 'Real Rit', key: 'permintaanRealRit', width: 12 },
@@ -74,6 +75,7 @@ export async function GET(request: NextRequest) {
       { header: 'Keterangan Proses', key: 'keteranganProses', width: 22 },
       { header: 'Keterangan Mati', key: 'keteranganMati', width: 20 },
       { header: 'Keterangan Ritase', key: 'keteranganRitase', width: 20 },
+      { header: 'Nama Penginput', key: 'namaPenginput', width: 18 },
     ];
 
     const headerRow = worksheet.getRow(1);
@@ -114,6 +116,7 @@ export async function GET(request: NextRequest) {
         lokasi: rec.lokasi,
         wilayah: rec.wilayah || '-',
         tanggalOrder: tglStr,
+        tanggalMasukSistem: formatWibDateDDMMYYYY((rec as any).tanggalMasukSistem || rec.createdAt),
         jumlah: jumlahVal,
         rit: rec.rit ?? 0,
         permintaanRealRit: rec.permintaanRealRit ?? 0,
@@ -121,6 +124,7 @@ export async function GET(request: NextRequest) {
         keteranganProses: rec.keteranganProses || '-',
         keteranganMati: rec.keteranganMati || '-',
         keteranganRitase: rec.keteranganRitase || '-',
+        namaPenginput: (rec as any).namaPenginput || '-',
       });
 
       row.height = 20;

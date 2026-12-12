@@ -146,6 +146,8 @@ async function insertTicketIntoMasterOrderAndSync(ticket: any) {
         lokasi: cleanLok,
         wilayah: resolvedWil,
         tanggalOrder: ticket.createdAt,
+        tanggalMasukSistem: new Date(),
+        namaPenginput: ticket.pemohonName ? String(ticket.pemohonName).trim() : null,
         spekBibit: item.kelasBibit.trim(),
         jumlah: totalBatang,
         rit: totalRit,

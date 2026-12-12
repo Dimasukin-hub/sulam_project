@@ -5,6 +5,7 @@ import {
   buildLocationWilayahMap,
   buildSpekCapMap,
   filterRowsByLocationWilayah,
+  formatWibDateDDMMYYYY,
 } from '@/lib/sulamClassOptions';
 import { buildLatestOrderLookupMap, deriveMasterRealFields, resolveRealTenagaKerja } from '@/lib/sulamMasterSync';
 
@@ -83,10 +84,12 @@ export async function GET(request: NextRequest) {
       { header: 'Hasil Btg', key: 'hasilBtg', width: 14 },
       { header: 'Tenaga Kerja', key: 'tenagaKerja', width: 14 },
       { header: 'Tanggal', key: 'tanggal', width: 14 },
+      { header: 'Tanggal Masuk Sistem', key: 'tanggalMasukSistem', width: 20 },
       { header: 'Bibit Ordered', key: 'bibitOrdered', width: 22 },
       { header: 'Std Rit (CD)', key: 'stdRit', width: 14 },
       { header: 'Rit Planted', key: 'ritPlanted', width: 14 },
       { header: 'Sulam Manual', key: 'sulamManual', width: 14 },
+      { header: 'Nama Penginput', key: 'namaPenginput', width: 18 },
     ];
 
     const headerRow = worksheet.getRow(1);
@@ -142,10 +145,12 @@ export async function GET(request: NextRequest) {
         hasilBtg: d.hasilBtg || 0,
         tenagaKerja: tkVal !== null ? tkVal : '-',
         tanggal: tglStr,
+        tanggalMasukSistem: formatWibDateDDMMYYYY((d as any).tanggalMasukSistem || d.createdAt),
         bibitOrdered: bibitOrdered || '-',
         stdRit: stdRit !== null && stdRit !== undefined ? stdRit : '-',
         ritPlanted: ritPlanted !== null && ritPlanted !== undefined ? ritPlanted : '-',
         sulamManual: d.sulamManual ?? 0,
+        namaPenginput: (d as any).namaPenginput || '-',
       });
 
       row.height = 20;

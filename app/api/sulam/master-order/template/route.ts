@@ -24,6 +24,7 @@ export async function GET() {
       { header: 'Keterangan Proses', key: 'keteranganProses', width: 22 },
       { header: 'Keterangan Mati', key: 'keteranganMati', width: 20 },
       { header: 'Keterangan Ritase', key: 'keteranganRitase', width: 20 },
+      { header: 'Nama Penginput', key: 'namaPenginput', width: 18 },
     ];
 
     const headerRow = worksheet.getRow(1);

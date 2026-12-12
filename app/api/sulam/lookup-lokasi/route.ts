@@ -194,11 +194,11 @@ export async function GET(request: NextRequest) {
 
     const cleanLokasi = lokasiParam.trim().toUpperCase();
 
-    const [statusLokasi, listSulam, orders, candidateTickets, allSpek, dropRows, realRows, calcRes] = await Promise.all([
+    const [statusLokasi, listSulamRows, orders, candidateTickets, allSpek, dropRows, realRows, calcRes] = await Promise.all([
       prisma.masterStatusLokasi.findFirst({
         where: { lokasi: cleanLokasi },
       }),
-      prisma.listSulam.findFirst({
+      prisma.listSulam.findMany({
         where: { lokasi: cleanLokasi },
         orderBy: [{ tglOrder: 'desc' }, { id: 'desc' }],
       }),
@@ -225,6 +225,7 @@ export async function GET(request: NextRequest) {
       }),
       computeListSulamRows(),
     ]);
+    const listSulam = listSulamRows[0] || null;
 
     const latestOrder = orders[0] || null;
     const rawWilayah = statusLokasi?.strucPlant || latestOrder?.wilayah || listSulam?.wilayah || null;
@@ -460,6 +461,39 @@ export async function GET(request: NextRequest) {
         droppedSpeks,
         orders: locationCalculatedOrders,
         spekSummaries,
+        listSulamDetailRows: calcRes.allCalculatedRows
+          .filter((r) => r.lokasi.trim().toUpperCase() === cleanLokasi)
+          .map((r) => {
+            const dbRow = listSulamRows.find(
+              (db) =>
+                (r.orderId !== null && db.orderId === r.orderId) ||
+                (r.orderId === null &&
+                  db.orderId === null &&
+                  String(db.spekBibit || '').trim().toLowerCase() === String(r.spekBibit || '').trim().toLowerCase())
+            );
+            return {
+              orderId: dbRow?.orderId ?? r.orderId,
+              wilayah: dbRow?.wilayah || r.wilayah || wilayah,
+              stsSaatIni: dbRow?.stsSaatIni || r.stsSaatIni || statusLokasi?.statusLengkap || '-',
+              jenisBibit: dbRow?.jenisBibit || r.jenisBibit || '-',
+              kelasBibit: dbRow?.kelasBibit || r.kelasBibit || '-',
+              umurForcing:
+                dbRow?.umurForcing !== null && dbRow?.umurForcing !== undefined
+                  ? String(dbRow.umurForcing)
+                  : r.umurForcing,
+              spekBibit: dbRow?.spekBibit || r.spekBibit || '-',
+              permintaanRit: dbRow?.permintaanRit ?? r.permintaanRit ?? 0,
+              dropReal: dbRow?.dropReal ?? r.dropReal ?? 0,
+              sulamReal: dbRow?.sulamReal ?? r.sulamReal ?? 0,
+              tglOrder: dbRow?.tglOrder ? new Date(dbRow.tglOrder).toISOString() : r.tglOrder,
+              namaPenginput: r.namaPenginput || '-',
+              keteranganProses: dbRow?.keteranganProses || r.keteranganProses || '-',
+              keteranganMati: dbRow?.keteranganMati || r.keteranganMati || '-',
+              keteranganRitase: dbRow?.keteranganRitase || r.keteranganRitase || '-',
+              dropDates: r.dropDates || [],
+              realDates: r.realDates || [],
+            };
+          }),
       },
     });
   } catch (error: any) {

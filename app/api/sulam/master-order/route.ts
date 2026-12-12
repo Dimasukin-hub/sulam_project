@@ -29,7 +29,8 @@ type OrderColKey =
   | 'spek'
   | 'ketProses'
   | 'ketMati'
-  | 'ketRitase';
+  | 'ketRitase'
+  | 'namaPenginput';
 
 const ORDER_COLUMN_RULES: ExcelColumnRule<OrderColKey>[] = [
   { key: 'lokasi', exactAliases: ['lokasi', 'petak', 'kode lokasi', 'kode petak'], includesAliases: ['lokasi', 'petak'] },
@@ -44,6 +45,7 @@ const ORDER_COLUMN_RULES: ExcelColumnRule<OrderColKey>[] = [
   { key: 'ketProses', exactAliases: ['keterangan proses', 'ket proses', 'ket. proses', 'keterangan', 'ket'], includesAliases: ['ket proses', 'keterangan proses'] },
   { key: 'ketMati', exactAliases: ['keterangan mati', 'ket mati', 'ket. mati'], includesAliases: ['mati'] },
   { key: 'ketRitase', exactAliases: ['keterangan ritase', 'ket ritase', 'ket. ritase'], includesAliases: ['ket ritase', 'keterangan ritase'] },
+  { key: 'namaPenginput', exactAliases: ['nama penginput', 'penginput', 'created by'], includesAliases: ['penginput'] },
 ];
 
 // GET: Ambil data master order sulam (11 kolom)
@@ -102,11 +104,16 @@ export async function GET(request: NextRequest) {
 
     const spekMap = buildSpekCapMap(speks);
     const data = rawData.map((rec) => {
+      const base = {
+        ...rec,
+        tanggalMasukSistem: (rec as any).tanggalMasukSistem || rec.createdAt,
+        namaPenginput: (rec as any).namaPenginput || null,
+      };
       if ((rec.jumlah ?? 0) <= 0 && (rec.rit ?? 0) > 0 && rec.spekBibit) {
         const { cd } = findSpekCapacity(spekMap, rec.spekBibit);
-        return { ...rec, jumlah: Math.round(rec.rit * cd) };
+        return { ...base, jumlah: Math.round(rec.rit * cd) };
       }
-      return rec;
+      return base;
     });
 
     return NextResponse.json({
@@ -202,11 +209,14 @@ export async function POST(request: NextRequest) {
       const ketProses = cleanExcelText(getCell(row, 'ketProses'));
       const ketMati = cleanExcelText(getCell(row, 'ketMati'));
       const ketRitase = cleanExcelText(getCell(row, 'ketRitase'));
+      const rawPenginput = cleanExcelText(getCell(row, 'namaPenginput'));
+      const namaPenginput = rawPenginput && rawPenginput !== '-' ? rawPenginput : null;
 
       records.push({
         lokasi: lok,
         wilayah: wil,
         tanggalOrder: tgl,
+        tanggalMasukSistem: new Date(),
         jumlah: jml,
         rit,
         permintaanRealRit: realRit,
@@ -214,6 +224,7 @@ export async function POST(request: NextRequest) {
         keteranganProses: ketProses,
         keteranganMati: ketMati,
         keteranganRitase: ketRitase,
+        namaPenginput,
       });
     }
 
