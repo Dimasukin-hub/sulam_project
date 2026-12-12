@@ -9,6 +9,7 @@ import FormOrderSulamView from '@/components/sulam/FormOrderSulamView';
 import FormDropSulamView from '@/components/sulam/FormDropSulamView';
 import FormRealisasiSulamView from '@/components/sulam/FormRealisasiSulamView';
 import ApprovalOrderView from '@/components/sulam/ApprovalOrderView';
+import PlantingMonitoringView from '@/components/sulam/PlantingMonitoringView';
 import MasterStatusLokasiView from '@/components/MasterStatusLokasiView';
 import MasterOrderSulamView from '@/components/sulam/MasterOrderSulamView';
 import MasterDropBibitSulamView from '@/components/sulam/MasterDropBibitSulamView';
@@ -66,6 +67,7 @@ export default function SulamPage() {
   const canAccessDropSulam = canAccessFormInput || hasMenuAccess(user, 'sulam', 'form_drop_sulam');
   const canAccessRealisasiSulam = canAccessFormInput || hasMenuAccess(user, 'sulam', 'form_realisasi_sulam');
   const canAccessApprovalOrder = hasMenuAccess(user, 'sulam', 'approval_order');
+  const canAccessPlantingMonitoring = hasMenuAccess(user, 'sulam', 'planting_monitoring');
   const canAccessMasterSulam = hasMenuAccess(user, 'sulam', 'master_data');
   const canAccessUserMgmtSulam = hasMenuAccess(user, 'sulam', 'user_management');
 
@@ -312,6 +314,11 @@ export default function SulamPage() {
         {canAccessApprovalOrder && (
           <div className={activeTab === 'approval_order' ? 'space-y-6 animate-in fade-in duration-150' : 'hidden'}>
             <ApprovalOrderView />
+          </div>
+        )}
+        {canAccessPlantingMonitoring && (
+          <div className={activeTab === 'planting_monitoring' ? 'space-y-6 animate-in fade-in duration-150' : 'hidden'}>
+            <PlantingMonitoringView />
           </div>
         )}
         {canAccessMasterSulam && (

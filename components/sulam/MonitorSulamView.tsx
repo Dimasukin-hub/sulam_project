@@ -356,6 +356,7 @@ export default function MonitorSulamView() {
     sulam: 0,
     pctDrop: 0,
     pctSulam: 0,
+    bibitPerTk: 0,
   });
   const [wilayahSummary, setWilayahSummary] = useState<any[]>([]);
   const [umurForcingChart, setUmurForcingChart] = useState<any[]>([]);
@@ -821,10 +822,10 @@ export default function MonitorSulamView() {
         </div>
       </div>
 
-      {/* 2. 5 KPI Summary Cards (Order, Drop, Real Sulam, % Drop & % Sulam lebih lebar dengan Progress Bar) */}
-      <div className="grid grid-cols-2 md:grid-cols-6 lg:grid-cols-12 gap-3">
+      {/* 2. 6 KPI Summary Cards (Order, Drop, Real Sulam, % Drop, % Sulam, Jumlah Bibit/TK) */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         {/* Card 1: Order */}
-        <div className="md:col-span-2 lg:col-span-2 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
+        <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Order</span>
             <span className="p-1 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
@@ -840,7 +841,7 @@ export default function MonitorSulamView() {
         </div>
 
         {/* Card 2: Drop */}
-        <div className="md:col-span-2 lg:col-span-2 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
+        <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Drop</span>
             <span className="p-1 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
@@ -855,8 +856,8 @@ export default function MonitorSulamView() {
           </div>
         </div>
 
-        {/* Card 3: Real Sulam (digeser ke posisi ke-3 menggantikan Deviasi) */}
-        <div className="col-span-2 md:col-span-2 lg:col-span-2 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
+        {/* Card 3: Real Sulam */}
+        <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Real Sulam</span>
             <span className="p-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
@@ -871,8 +872,8 @@ export default function MonitorSulamView() {
           </div>
         </div>
 
-        {/* Card 4: % Drop (lebih lebar dengan Progress Bar) */}
-        <div className="col-span-1 md:col-span-3 lg:col-span-3 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
+        {/* Card 4: % Drop */}
+        <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">% Drop</span>
             <span className="p-1 rounded-lg bg-cyan-500/10 text-cyan-600 dark:text-cyan-400">
@@ -893,8 +894,8 @@ export default function MonitorSulamView() {
           </div>
         </div>
 
-        {/* Card 5: % Sulam (lebih lebar dengan Progress Bar) */}
-        <div className="col-span-1 md:col-span-3 lg:col-span-3 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
+        {/* Card 5: % Sulam */}
+        <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">% Sulam</span>
             <span className="p-1 rounded-lg bg-teal-500/10 text-teal-600 dark:text-teal-400">
@@ -912,6 +913,26 @@ export default function MonitorSulamView() {
               />
             </div>
             <div className="text-[10px] text-slate-400 mt-1.5">Rata-rata (Total % / 7)</div>
+          </div>
+        </div>
+
+        {/* Card 6: Jumlah Bibit/TK */}
+        <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Jumlah Bibit/TK</span>
+            <span className="p-1 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+              <Sprout className="w-3.5 h-3.5" />
+            </span>
+          </div>
+          <div>
+            <div className="text-xl font-black text-indigo-600 dark:text-indigo-400 font-mono">
+              {Number(summaryCards.bibitPerTk ?? 0).toLocaleString('id-ID', {
+                minimumFractionDigits: 1,
+                maximumFractionDigits: 1,
+              })}{' '}
+              <span className="text-[11px] font-normal text-slate-400 font-sans">Btg/TK</span>
+            </div>
+            <div className="text-[10px] text-slate-400 mt-1.5">Rata-rata (Total / 7)</div>
           </div>
         </div>
       </div>
@@ -1882,7 +1903,7 @@ export default function MonitorSulamView() {
                 <th colSpan={3} className="py-2 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 font-extrabold">
                   Monitor Drop
                 </th>
-                <th colSpan={4} className="py-2 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-100 dark:bg-emerald-950 text-emerald-900 dark:text-emerald-200 font-extrabold">
+                <th colSpan={5} className="py-2 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-100 dark:bg-emerald-950 text-emerald-900 dark:text-emerald-200 font-extrabold">
                   Monitor Sulam
                 </th>
                 <th
@@ -1997,11 +2018,20 @@ export default function MonitorSulamView() {
                 </th>
                 <th
                   onClick={() => handleSort('sulamLastDate')}
-                  className="py-1.5 px-2 text-center border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-50 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-bold min-w-[98px] cursor-pointer select-none"
+                  className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-50 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-bold min-w-[98px] cursor-pointer select-none"
                 >
                   <div className="inline-flex items-center justify-center gap-0.5">
                     <span>Last Sulam</span>
                     {renderSortArrows('sulamLastDate')}
+                  </div>
+                </th>
+                <th
+                  onClick={() => handleSort('jumlahBibitPerTk')}
+                  className="py-1.5 px-2 text-center border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-50 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-bold min-w-[116px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>Jumlah Bibit/TK</span>
+                    {renderSortArrows('jumlahBibitPerTk')}
                   </div>
                 </th>
               </tr>
@@ -2187,6 +2217,14 @@ export default function MonitorSulamView() {
                     </td>
                     <td className="py-2 px-2 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70 font-mono text-[11px] bg-emerald-50/20 dark:bg-emerald-950/10">
                       {formatUiDateDDMMYYYY(row.sulamLastDate)}
+                    </td>
+                    <td className="py-2 px-2 text-center font-bold text-indigo-700 dark:text-indigo-300 border-r border-slate-200/70 dark:border-slate-800/70 font-mono text-[11px] bg-emerald-50/20 dark:bg-emerald-950/10">
+                      {row.jumlahBibitPerTk !== null && row.jumlahBibitPerTk !== undefined
+                        ? Number(row.jumlahBibitPerTk).toLocaleString('id-ID', {
+                            minimumFractionDigits: 1,
+                            maximumFractionDigits: 1,
+                          })
+                        : '-'}
                     </td>
 
                     {/* 15. Keterangan Proses (Dropdown Proses / Selesai untuk lokasi yang punya order) */}

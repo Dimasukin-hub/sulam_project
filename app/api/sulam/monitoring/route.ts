@@ -104,33 +104,42 @@ export async function GET(request: NextRequest) {
     // 7) Total Card: Jumlah masing-masing, untuk %drop dan %sulam dijumlahkan lalu dibagi 7
     let sumPctDrop = 0;
     let sumPctSulam = 0;
+    let sumBibitPerTk = 0;
 
     const sumListSulamMetrics = (rows: typeof filteredSummaryRows) => {
       let order = 0;
       let drop = 0;
       let sulam = 0;
+      let hasilBtg = 0;
+      let tenagaKerja = 0;
       for (const r of rows) {
         order += r.permintaanRit || 0;
         drop += r.dropReal || 0;
         sulam += r.sulamReal || 0;
+        hasilBtg += r.totalHasilBtg || 0;
+        tenagaKerja += r.totalTenagaKerja || 0;
       }
       return {
         order: parseFloat(order.toFixed(2)),
         drop: parseFloat(drop.toFixed(2)),
         sulam: parseFloat(sulam.toFixed(2)),
+        hasilBtg,
+        tenagaKerja,
       };
     };
 
     const wilayahSummary = WILAYAH_DEFAULT.map((wil) => {
       const wilRows = filteredSummaryRows.filter((r) => normalizeSulamWilayah(r.wilayah) === wil);
-      const { order, drop, sulam } = sumListSulamMetrics(wilRows);
+      const { order, drop, sulam, hasilBtg, tenagaKerja } = sumListSulamMetrics(wilRows);
       const deviasi = parseFloat((order - drop).toFixed(1));
 
       const pctDrop = order > 0 ? parseFloat(((drop / order) * 100).toFixed(1)) : 0;
       const pctSulam = drop > 0 ? parseFloat(((sulam / drop) * 100).toFixed(1)) : 0;
+      const bibitPerTk = tenagaKerja > 0 ? parseFloat((hasilBtg / tenagaKerja).toFixed(1)) : 0;
 
       sumPctDrop += pctDrop;
       sumPctSulam += pctSulam;
+      sumBibitPerTk += bibitPerTk;
 
       return {
         wilayah: wil,
@@ -140,6 +149,7 @@ export async function GET(request: NextRequest) {
         sulam,
         pctDrop,
         pctSulam,
+        bibitPerTk,
       };
     });
 
@@ -157,6 +167,10 @@ export async function GET(request: NextRequest) {
         unmappedMetrics.drop > 0
           ? parseFloat(((unmappedMetrics.sulam / unmappedMetrics.drop) * 100).toFixed(1))
           : 0;
+      const bibitPerTk =
+        unmappedMetrics.tenagaKerja > 0
+          ? parseFloat((unmappedMetrics.hasilBtg / unmappedMetrics.tenagaKerja).toFixed(1))
+          : 0;
       wilayahSummary.push({
         wilayah: 'Lainnya',
         order: unmappedMetrics.order,
@@ -165,6 +179,7 @@ export async function GET(request: NextRequest) {
         sulam: unmappedMetrics.sulam,
         pctDrop,
         pctSulam,
+        bibitPerTk,
       });
     }
 
@@ -172,6 +187,7 @@ export async function GET(request: NextRequest) {
     const totalDeviasi = parseFloat((overallTotals.order - overallTotals.drop).toFixed(1));
     const avgPctDrop = parseFloat((sumPctDrop / WILAYAH_DEFAULT.length).toFixed(1));
     const avgPctSulam = parseFloat((sumPctSulam / WILAYAH_DEFAULT.length).toFixed(1));
+    const avgBibitPerTk = parseFloat((sumBibitPerTk / WILAYAH_DEFAULT.length).toFixed(1));
 
     const summaryCards = {
       order: overallTotals.order,
@@ -180,6 +196,7 @@ export async function GET(request: NextRequest) {
       sulam: overallTotals.sulam,
       pctDrop: avgPctDrop,
       pctSulam: avgPctSulam,
+      bibitPerTk: avgBibitPerTk,
     };
 
     // 5. Grafik Batang & Garis Distribusi/Umur Tanaman langsung dari tabel database ListSulam

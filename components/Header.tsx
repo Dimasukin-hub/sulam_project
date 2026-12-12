@@ -57,6 +57,7 @@ export const SULAM_MAIN_MENU_ITEMS: MainMenuItem[] = [
   { id: 'monitor_sulam', label: 'Monitoring Sulam' },
   { id: 'form_input', label: 'Form Input' },
   { id: 'approval_order', label: 'Approval Order' },
+  { id: 'planting_monitoring', label: 'Planting Monitoring' },
   { id: 'master_data', label: 'Master Data' },
   { id: 'user_management', label: 'Manajemen User' },
 ];
@@ -181,6 +182,11 @@ const MENU_META: Record<string, MenuVisualMeta> = {
     subtitle: 'Persetujuan Tiket',
     description: 'Approval berjenjang 4 level order bibit sulam PG 1',
     icon: ShieldCheck,
+  },
+  planting_monitoring: {
+    subtitle: 'Summary Timur & Barat',
+    description: 'Ringkasan progress drop, kebutuhan bibit & realisasi per wilayah',
+    icon: Activity,
   },
   master_data: {
     subtitle: 'Tabel Referensi',

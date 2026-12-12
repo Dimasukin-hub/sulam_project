@@ -100,6 +100,7 @@ model ListSulam {
   sulamSaldo         Float     @default(0) // Saldo
   sulamPct           Float?    // %Sulam
   sulamLastDate      DateTime? // Last Sulam
+  jumlahBibitPerTk   Float?    // Jumlah Bibit/TK (hasilBtg / tenagaKerja)
 
   // 14-17. Spek & Keterangan
   spekBibit          String?   // 14. Spek Bibit

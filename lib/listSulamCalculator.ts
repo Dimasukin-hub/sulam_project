@@ -41,6 +41,9 @@ export interface ListSulamCalculatedRow {
   sulamPct: number | string;
   sulamPctNum: number;
   sulamLastDate: string;
+  totalHasilBtg: number;
+  totalTenagaKerja: number;
+  jumlahBibitPerTk: number | null;
   spekBibit: string;
   namaPenginput?: string;
   keteranganProses: string;
@@ -104,6 +107,7 @@ interface ListSulamDbSyncRow {
   sulamSaldo: number;
   sulamPct: number | null;
   sulamLastDate: Date | null;
+  jumlahBibitPerTk: number | null;
   spekBibit: string | null;
   keteranganProses: string | null;
   keteranganMati: string | null;
@@ -362,20 +366,46 @@ async function computeListSulamInternal(): Promise<{
     return Number(total.toFixed(2));
   };
 
+  const parseRealTkCount = (tenagaKerja?: number | null, keterangan?: string | null): number | null => {
+    if (typeof tenagaKerja === 'number' && Number.isFinite(tenagaKerja) && tenagaKerja >= 0) {
+      return Math.round(tenagaKerja);
+    }
+    if (typeof keterangan === 'string' && keterangan.trim()) {
+      const match = keterangan.match(/TK\s*:\s*(\d+)/i);
+      if (match) {
+        const parsed = parseInt(match[1], 10);
+        if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+      }
+    }
+    return null;
+  };
+
   const summarizeRealBucket = (bucket: typeof allReals) => {
     let bucketManual = 0;
     let bucketPlanted = 0;
+    let bucketHasilBtg = 0;
+    let bucketTenagaKerja = 0;
     let lastDate: Date | null = null;
     for (const rel of bucket) {
       bucketManual += rel.sulamManual || 0;
       bucketPlanted += rel.ritPlanted || 0;
+      bucketHasilBtg += rel.hasilBtg || 0;
+      const tk = parseRealTkCount((rel as any).tenagaKerja, rel.keterangan);
+      if (tk !== null && tk > 0) {
+        bucketTenagaKerja += tk;
+      }
       if (rel.tanggal && (!lastDate || rel.tanggal > lastDate)) {
         lastDate = rel.tanggal;
       }
     }
     const raw = bucketManual > 0 ? bucketManual : bucketPlanted;
+    const jumlahBibitPerTk =
+      bucketTenagaKerja > 0 ? Number((bucketHasilBtg / bucketTenagaKerja).toFixed(1)) : null;
     return {
       sulamReal: Number(raw.toFixed(2)),
+      totalHasilBtg: Math.round(bucketHasilBtg),
+      totalTenagaKerja: Math.round(bucketTenagaKerja),
+      jumlahBibitPerTk,
       lastDate,
     };
   };
@@ -514,7 +544,13 @@ async function computeListSulamInternal(): Promise<{
       const ordDrops = dropBuckets[ordIdx] || [];
       const ordReals = realBuckets[ordIdx] || [];
       const drpBucketRit = summarizeDropBucket(ordDrops);
-      const { sulamReal, lastDate: rowLastDate } = summarizeRealBucket(ordReals);
+      const {
+        sulamReal,
+        totalHasilBtg,
+        totalTenagaKerja,
+        jumlahBibitPerTk,
+        lastDate: rowLastDate,
+      } = summarizeRealBucket(ordReals);
       const dropDates = extractChronologicalDates(ordDrops);
       const realDates = extractChronologicalDates(ordReals);
       const sulamLastDateStr = formatToDDMMYYYY(rowLastDate);
@@ -577,6 +613,9 @@ async function computeListSulamInternal(): Promise<{
         sulamPct,
         sulamPctNum,
         sulamLastDate: sulamLastDateStr,
+        totalHasilBtg,
+        totalTenagaKerja,
+        jumlahBibitPerTk,
         spekBibit: ordSpekDisplay,
         namaPenginput: ord?.namaPenginput ? String(ord.namaPenginput).trim() : '-',
         keteranganProses: canonicalKp,
@@ -607,6 +646,7 @@ async function computeListSulamInternal(): Promise<{
         sulamSaldo,
         sulamPct: sulamPct === '-' ? null : sulamPctNum,
         sulamLastDate: rowLastDate,
+        jumlahBibitPerTk,
         spekBibit: cleanOptionalText(ordSpekDisplay),
         keteranganProses: cleanOptionalText(canonicalKp),
         keteranganMati: cleanOptionalText(ord?.keteranganMati),
@@ -617,7 +657,13 @@ async function computeListSulamInternal(): Promise<{
     // Emit baris tambahan di ListSulam untuk transaksi Drop (Form Drop) dengan kelas bibit berbeda / belum ada Order-nya
     for (const grp of extraDropGroupMap.values()) {
       const dropReal = summarizeDropBucket(grp.drops);
-      const { sulamReal, lastDate: rowLastDate } = summarizeRealBucket(grp.reals);
+      const {
+        sulamReal,
+        totalHasilBtg,
+        totalTenagaKerja,
+        jumlahBibitPerTk,
+        lastDate: rowLastDate,
+      } = summarizeRealBucket(grp.reals);
       const sulamLastDateStr = formatToDDMMYYYY(rowLastDate);
       const dropDev = Number((0 - dropReal).toFixed(2));
       const sulamSaldo = Number((dropReal - sulamReal).toFixed(2));
@@ -653,6 +699,9 @@ async function computeListSulamInternal(): Promise<{
         sulamPct,
         sulamPctNum,
         sulamLastDate: sulamLastDateStr,
+        totalHasilBtg,
+        totalTenagaKerja,
+        jumlahBibitPerTk,
         spekBibit: grp.spekLabel,
         namaPenginput:
           grp.drops.find((d) => d.namaPenginput && d.namaPenginput.trim())?.namaPenginput?.trim() ||
@@ -685,6 +734,7 @@ async function computeListSulamInternal(): Promise<{
         sulamSaldo,
         sulamPct: sulamPct === '-' ? null : sulamPctNum,
         sulamLastDate: rowLastDate,
+        jumlahBibitPerTk,
         spekBibit: cleanOptionalText(grp.spekLabel),
         keteranganProses: null,
         keteranganMati: null,
@@ -987,6 +1037,9 @@ export function filterAndSortListSulamRows(
           break;
         case 'sulamLastDate':
           cmp = compareDates(a.sulamLastDate, b.sulamLastDate, sortOrder);
+          break;
+        case 'jumlahBibitPerTk':
+          cmp = compareNumbers(a.jumlahBibitPerTk, b.jumlahBibitPerTk, sortOrder);
           break;
         case 'keteranganProses':
           cmp = compareStrings(
