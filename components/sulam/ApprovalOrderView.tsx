@@ -867,6 +867,14 @@ export default function ApprovalOrderView() {
               const nextLevel = getNextApprovalLevel(t);
               const approvalCheck = canUserApproveNextLevel(t, nextLevel);
               const ticketItems = parseSulamTicketItems(t);
+              const ticketWilList = extractTicketWilayahList(t);
+              const isKawilRevisionEditable =
+                userRole === 'kepala_wilayah' &&
+                canActApproval &&
+                String(t.status || '').toUpperCase() === 'REVISI' &&
+                !t.kaDivApprovedAt &&
+                (!lockedWilayah || ticketWilList.length === 0 || ticketWilList.includes(lockedWilayah));
+              const canShowEditButton = canEditTicket || isKawilRevisionEditable;
 
               const approvalStages = [
                 {
@@ -926,7 +934,7 @@ export default function ApprovalOrderView() {
                         <Printer className="w-3 h-3" /> Form Cetak
                       </button>
 
-                      {canEditTicket && (
+                      {canShowEditButton && (
                         <button
                           type="button"
                           onClick={() => openEditModal(t)}
@@ -1099,35 +1107,36 @@ export default function ApprovalOrderView() {
                       <div className="flex flex-wrap items-center gap-2">
                         {approvalCheck.allowed ? (
                           <>
-                            {/* Tombol Tolak untuk Ka Wil, Ka Bag Planting PG, dan Manager FE */}
-                            {(nextLevel === 1 || nextLevel === 2 || nextLevel === 3 || isSuperOrAdmin) && (
-                              <button
-                                type="button"
-                                disabled={actionLoadingId === t.id}
-                                onClick={() => {
-                                  setDecisionModal({ ticket: t, level: nextLevel, action: 'TOLAK' });
-                                  setDecisionReason('');
-                                }}
-                                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 dark:text-rose-300 dark:border-rose-800 text-xs font-extrabold cursor-pointer transition-all"
-                              >
-                                <Ban className="w-3.5 h-3.5" />
-                                <span>Tolak</span>
-                              </button>
-                            )}
+                            {/* Tombol Tolak & Revisi hanya untuk Level 2 (Ka Bag Planting PG) */}
+                            {nextLevel === 2 && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={actionLoadingId === t.id}
+                                  onClick={() => {
+                                    setDecisionModal({ ticket: t, level: nextLevel, action: 'TOLAK' });
+                                    setDecisionReason('');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 dark:text-rose-300 dark:border-rose-800 text-xs font-extrabold cursor-pointer transition-all"
+                                >
+                                  <Ban className="w-3.5 h-3.5" />
+                                  <span>Tolak</span>
+                                </button>
 
-                            {/* Tombol Revisi untuk Ka Wil, Ka Bag Planting PG, dan Manager FE (mengembalikan ke tahap sebelumnya) */}
-                            <button
-                              type="button"
-                              disabled={actionLoadingId === t.id}
-                              onClick={() => {
-                                setDecisionModal({ ticket: t, level: nextLevel, action: 'REVISI' });
-                                setDecisionReason('');
-                              }}
-                              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 dark:bg-orange-950/40 dark:hover:bg-orange-900/50 dark:text-orange-300 dark:border-orange-800 text-xs font-extrabold cursor-pointer transition-all"
-                            >
-                              <RotateCcw className="w-3.5 h-3.5" />
-                              <span>Revisi</span>
-                            </button>
+                                <button
+                                  type="button"
+                                  disabled={actionLoadingId === t.id}
+                                  onClick={() => {
+                                    setDecisionModal({ ticket: t, level: nextLevel, action: 'REVISI' });
+                                    setDecisionReason('');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 dark:bg-orange-950/40 dark:hover:bg-orange-900/50 dark:text-orange-300 dark:border-orange-800 text-xs font-extrabold cursor-pointer transition-all"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                  <span>Revisi</span>
+                                </button>
+                              </>
+                            )}
 
                             <button
                               type="button"
@@ -1213,11 +1222,7 @@ export default function ApprovalOrderView() {
               <p className="text-slate-600 dark:text-slate-300">
                 {decisionModal.action === 'TOLAK'
                   ? `Menolak order untuk lokasi ${decisionModal.ticket.lokasi} (${decisionModal.ticket.wilayah || '-'}).`
-                  : decisionModal.level === 3
-                  ? 'Order akan dikembalikan ke Ka Bag Planting PG (Level 2) untuk direvisi.'
-                  : decisionModal.level === 2
-                  ? 'Order akan dikembalikan ke Ka Wil (Level 1) untuk direvisi.'
-                  : 'Order ditandai Revisi pada tahap Level 1 (Ka Wil).'}
+                  : 'Order akan dikembalikan ke Ka Wil (Level 1) untuk direvisi.'}
               </p>
               <label className="block font-bold text-slate-700 dark:text-slate-300">
                 Catatan / Alasan {decisionModal.action === 'TOLAK' ? 'Penolakan' : 'Revisi'}

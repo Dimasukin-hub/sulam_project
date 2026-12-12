@@ -8,7 +8,7 @@ import {
   SulamTicketItem,
 } from '@/lib/sulamTicketItems';
 
-export type SulamWaStage = 'kasbun_wil' | 'kepala_wilayah' | 'ka_bag_planting_pg' | 'manajer_fe';
+export type SulamWaStage = 'kepala_wilayah' | 'ka_bag_planting_pg' | 'manajer_fe';
 
 export interface NotifySulamApprovalParams {
   ticket: any;
@@ -27,7 +27,6 @@ export interface NotifySulamDecisionParams {
 }
 
 const STAGE_LABEL: Record<SulamWaStage, string> = {
-  kasbun_wil: 'Kasbun Wil',
   kepala_wilayah: 'Kawil',
   ka_bag_planting_pg: 'Kabag Planting PG',
   manajer_fe: 'Manager FE',
@@ -88,17 +87,6 @@ export function formatKawilRecipientLabel(wilayah?: string | null): string {
   return 'Kawil';
 }
 
-export function formatKasbunRecipientLabel(
-  wilayah?: string | null,
-  recipientName?: string | null
-): string {
-  const clean = String(wilayah || '').trim().toUpperCase();
-  const match = clean.match(/AW0?(\d+)/i);
-  const base = match ? `Kasbun Wil ${parseInt(match[1], 10)}` : 'Kasbun Wil';
-  const cleanName = String(recipientName || '').trim();
-  return cleanName ? `${base} (${cleanName})` : base;
-}
-
 export function formatIndonesianList(parts: string[]): string {
   const cleaned = parts.map((p) => String(p || '').trim()).filter(Boolean);
   if (cleaned.length === 0) return '';
@@ -126,14 +114,6 @@ export function resolveTargetPhonesForStage(
   stage: SulamWaStage,
   targetWilayah?: string | null
 ): string {
-  if (stage === 'kasbun_wil') {
-    return parseNamedFonnteTargets(
-      targetWilayah
-        ? process.env[`FONNTE_KASBUN_${String(targetWilayah).trim().toUpperCase()}_TARGET`] ||
-            process.env.FONNTE_KASBUN_TARGET
-        : process.env.FONNTE_KASBUN_TARGET
-    );
-  }
   if (stage === 'kepala_wilayah') {
     const cleanWil = targetWilayah ? String(targetWilayah).trim().toUpperCase() : '';
     if (cleanWil) {
@@ -151,111 +131,6 @@ export function resolveTargetPhonesForStage(
     );
   }
   return normalizeFonnteTargets(process.env.FONNTE_MANAGER_FE_TARGET);
-}
-
-/**
- * Parse env entries supporting both plain numbers and `Nama:NomorWA` pairs separated by commas/semicolons/newlines.
- * When `preferredNames` are provided, returns only numbers whose name matches one of them (case-insensitive),
- * falling back to unlabeled plain numbers if no named match exists.
- */
-export function parseNamedFonnteTargets(
-  raw?: string | null,
-  preferredNames?: Array<string | null | undefined>
-): string {
-  if (!raw) return '';
-  const entries = String(raw)
-    .split(/[,;\n]+/)
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .map((part) => {
-      const colonIdx = part.lastIndexOf(':');
-      const pipeIdx = part.lastIndexOf('|');
-      const sepIdx = Math.max(colonIdx, pipeIdx);
-      if (sepIdx > 0) {
-        const left = part.slice(0, sepIdx).trim();
-        const right = part.slice(sepIdx + 1).trim();
-        const num = normalizeFonnteTargets(right);
-        if (left && num) {
-          return { name: left, number: num };
-        }
-      }
-      const num = normalizeFonnteTargets(part);
-      return num ? { name: null as string | null, number: num } : null;
-    })
-    .filter((entry): entry is { name: string | null; number: string } => Boolean(entry));
-
-  if (entries.length === 0) return '';
-
-  const normalizeName = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
-  const cleanPreferred = (preferredNames || [])
-    .filter((n): n is string => Boolean(n && n.trim()))
-    .map(normalizeName);
-
-  if (cleanPreferred.length > 0) {
-    const preferredSet = new Set(cleanPreferred);
-    const matched = entries.filter((e) => e.name && preferredSet.has(normalizeName(e.name)));
-    if (matched.length > 0) {
-      return Array.from(new Set(matched.map((m) => m.number))).join(',');
-    }
-    const unnamed = entries.filter((e) => !e.name).map((e) => e.number);
-    return Array.from(new Set(unnamed)).join(',');
-  }
-
-  return Array.from(new Set(entries.map((e) => e.number))).join(',');
-}
-
-async function resolveKasbunTargetForTicket(
-  ticket: any,
-  wilayah?: string | null
-): Promise<{ phoneTarget: string; recipientName: string }> {
-  const cleanWil = wilayah ? String(wilayah).trim().toUpperCase() : '';
-  const rawPemohonName = String(ticket?.pemohonName || '').trim();
-  const norm = (v?: string | null) => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
-
-  const candidateUsers = await prisma.user.findMany({
-    where: {
-      OR: [
-        { role: 'kasbun_wil' },
-        ...(rawPemohonName ? [{ name: { equals: rawPemohonName, mode: 'insensitive' as const } }] : []),
-      ],
-    },
-    select: { id: true, name: true, email: true, role: true, wilayah: true },
-  });
-
-  const matchedUser =
-    candidateUsers.find(
-      (u) =>
-        u.role === 'kasbun_wil' &&
-        (!cleanWil || String(u.wilayah || '').trim().toUpperCase() === cleanWil) &&
-        Boolean(rawPemohonName) &&
-        (norm(u.name) === norm(rawPemohonName) || norm(u.email) === norm(rawPemohonName))
-    ) ||
-    candidateUsers.find(
-      (u) =>
-        Boolean(rawPemohonName) &&
-        (norm(u.name) === norm(rawPemohonName) || norm(u.email) === norm(rawPemohonName))
-    ) ||
-    candidateUsers.find(
-      (u) =>
-        u.role === 'kasbun_wil' &&
-        (!cleanWil || String(u.wilayah || '').trim().toUpperCase() === cleanWil)
-    );
-
-  const canonicalName = matchedUser?.name || rawPemohonName || 'Kasbun Wil';
-  const envVal =
-    (cleanWil ? process.env[`FONNTE_KASBUN_${cleanWil}_TARGET`] : undefined) ||
-    process.env.FONNTE_KASBUN_TARGET;
-
-  const phoneTarget = parseNamedFonnteTargets(envVal, [
-    matchedUser?.name,
-    rawPemohonName,
-    matchedUser?.email,
-  ]);
-
-  return {
-    phoneTarget,
-    recipientName: canonicalName,
-  };
 }
 
 /**
@@ -573,8 +448,6 @@ export function buildWaDecisionMessageText(params: {
   let recipientLabel = roleHeading;
   if (params.targetStage === 'kepala_wilayah') {
     recipientLabel = formatKawilRecipientLabel(params.wilayahText);
-  } else if (params.targetStage === 'kasbun_wil') {
-    recipientLabel = formatKasbunRecipientLabel(params.wilayahText, params.recipientName);
   }
 
   const bodySentence = isRevisi
@@ -616,9 +489,9 @@ export async function notifySulamDecision({
       String(reason || '').trim() ||
       (decision === 'REVISI' ? 'Diminta revisi oleh approver' : 'Ditolak saat proses approval');
     const cleanActor = String(actorName || '').trim() || 'Approver';
-    const routePath = targetStage === 'kasbun_wil' ? '/sulam/form-order' : '/sulam/approval-order';
+    const routePath = '/sulam/approval-order';
 
-    if (targetStage === 'kepala_wilayah' || targetStage === 'kasbun_wil') {
+    if (targetStage === 'kepala_wilayah') {
       const wilayahList = extractTicketWilayahList(ticket);
       const targets: Array<{ wil: string | null; items: SulamTicketItem[] }> =
         wilayahList.length > 0
@@ -629,27 +502,12 @@ export async function notifySulamDecision({
           : [{ wil: null, items: allItems }];
 
       for (const entry of targets) {
-        let phoneTarget = '';
-        let recipientName: string | null = null;
-
-        if (targetStage === 'kasbun_wil') {
-          const resolved = await resolveKasbunTargetForTicket(ticket, entry.wil);
-          phoneTarget = resolved.phoneTarget;
-          recipientName = resolved.recipientName;
-          if (!phoneTarget) {
-            console.warn(
-              `[SulamWA] Nomor WA Kasbun "${recipientName}" untuk wilayah ${entry.wil || 'DEFAULT'} belum ditemukan di .env FONNTE_KASBUN_${entry.wil || 'DEFAULT'}_TARGET.`
-            );
-            continue;
-          }
-        } else {
-          phoneTarget = resolveTargetPhonesForStage('kepala_wilayah', entry.wil);
-          if (!phoneTarget) {
-            console.warn(
-              `[SulamWA] Nomor WA Kawil untuk wilayah ${entry.wil || 'DEFAULT'} belum diatur di .env.`
-            );
-            continue;
-          }
+        const phoneTarget = resolveTargetPhonesForStage('kepala_wilayah', entry.wil);
+        if (!phoneTarget) {
+          console.warn(
+            `[SulamWA] Nomor WA Kawil untuk wilayah ${entry.wil || 'DEFAULT'} belum diatur di .env.`
+          );
+          continue;
         }
 
         const token = crypto.randomBytes(24).toString('hex');
@@ -672,7 +530,6 @@ export async function notifySulamDecision({
         const message = buildWaDecisionMessageText({
           targetStage,
           decision,
-          recipientName,
           nomorTiket: String(ticket.nomorTiket),
           wilayahText: entry.wil || summary.wilayahText,
           lokasiText: summary.lokasiText,

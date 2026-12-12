@@ -558,9 +558,9 @@ export async function PATCH(request: NextRequest) {
     const cleanReason = reason ? String(reason).trim() : catatan ? String(catatan).trim() : '';
 
     if (actionType === 'TOLAK') {
-      if (!isSuperOrAdmin && nextLevel !== 1 && nextLevel !== 2 && nextLevel !== 3) {
+      if (nextLevel !== 2) {
         return NextResponse.json(
-          { success: false, message: 'Tombol Tolak tersedia untuk Ka Wil, Ka Bag Planting PG, dan Manager FE.' },
+          { success: false, message: 'Tombol Tolak hanya tersedia pada tahap Level 2 (Ka Bag Planting PG).' },
           { status: 403 }
         );
       }
@@ -580,16 +580,10 @@ export async function PATCH(request: NextRequest) {
         } as any,
       });
 
-      const decisionTargetStage: SulamWaStage =
-        nextLevel === 3
-          ? 'ka_bag_planting_pg'
-          : nextLevel === 2
-          ? 'kepala_wilayah'
-          : 'kasbun_wil';
       await notifySulamDecision({
         ticket: updated,
         decision: 'TOLAK',
-        targetStage: decisionTargetStage,
+        targetStage: 'kepala_wilayah',
         reason: updated.rejectReason,
         actorName: actor.displayName,
         baseUrl: resolveSulamBaseUrl(request),
@@ -603,6 +597,12 @@ export async function PATCH(request: NextRequest) {
     }
 
     if (actionType === 'REVISI') {
+      if (nextLevel !== 2) {
+        return NextResponse.json(
+          { success: false, message: 'Tombol Revisi hanya tersedia pada tahap Level 2 (Ka Bag Planting PG).' },
+          { status: 403 }
+        );
+      }
       if (existing.syncedToMasterOrder) {
         await removeTicketFromMasterOrderAndSync(existing);
       }
@@ -614,29 +614,11 @@ export async function PATCH(request: NextRequest) {
         revisionByName: actor.displayName,
         revisionByRole: actor.role,
         revisionAt: now,
+        kaDivApprovedByName: null,
+        kaDivApprovedAt: null,
+        revisionTargetRole: 'kepala_wilayah',
       };
-      let targetLabel = '';
-      let decisionTargetStage: SulamWaStage = 'kasbun_wil';
-      if (nextLevel === 3) {
-        // Manager FE meminta revisi -> kembali ke Ka Bag Planting PG (Level 2)
-        revisiData.kaBagPlantingApprovedByName = null;
-        revisiData.kaBagPlantingApprovedAt = null;
-        revisiData.revisionTargetRole = 'ka_bag_planting_pg';
-        targetLabel = 'Ka Bag Planting PG (Level 2)';
-        decisionTargetStage = 'ka_bag_planting_pg';
-      } else if (nextLevel === 2) {
-        // Ka Bag Planting PG meminta revisi -> kembali ke Ka Wil (Level 1)
-        revisiData.kaDivApprovedByName = null;
-        revisiData.kaDivApprovedAt = null;
-        revisiData.revisionTargetRole = 'kepala_wilayah';
-        targetLabel = 'Ka Wil (Level 1)';
-        decisionTargetStage = 'kepala_wilayah';
-      } else {
-        // Level 1 Ka Wil meminta revisi -> kembali ke Kasbun Wil (Pemohon)
-        revisiData.revisionTargetRole = 'kasbun_wil';
-        targetLabel = 'Kasbun Wil (Pemohon)';
-        decisionTargetStage = 'kasbun_wil';
-      }
+      const targetLabel = 'Ka Wil (Level 1)';
 
       const updated = await prisma.formTiketOrderSulam.update({
         where: { id: existing.id },
@@ -646,7 +628,7 @@ export async function PATCH(request: NextRequest) {
       await notifySulamDecision({
         ticket: updated,
         decision: 'REVISI',
-        targetStage: decisionTargetStage,
+        targetStage: 'kepala_wilayah',
         reason: updated.revisionNote,
         actorName: actor.displayName,
         baseUrl: resolveSulamBaseUrl(request),
@@ -760,14 +742,42 @@ export async function PUT(request: NextRequest) {
       null,
       'edit'
     );
-    if (!allowed) {
+    const actor = await resolveSulamSessionActor(request);
+    const cleanRole = String(actor?.role || '').trim().toLowerCase();
+    const isKawilRevisionEdit =
+      cleanRole === 'kepala_wilayah' &&
+      String(existing.status || '').toUpperCase() === 'REVISI' &&
+      !existing.kaDivApprovedAt &&
+      canEditMenu(actor, 'sulam', 'approval_order');
+
+    if (!allowed && !isKawilRevisionEdit) {
       return NextResponse.json(
         {
           success: false,
-          message: 'Akses ditolak. Hanya Super Admin dan Admin FE yang dapat mengubah Form Order Sulam.',
+          message:
+            cleanRole === 'kepala_wilayah'
+              ? 'Ka Wil hanya dapat mengedit order berstatus Revisi pada menu Approval Order.'
+              : 'Akses ditolak. Hanya Super Admin dan Admin FE (atau Ka Wil pada tahap Revisi) yang dapat mengubah Form Order Sulam.',
         },
         { status: 403 }
       );
+    }
+
+    const kawilLockedWilayah =
+      !allowed && isKawilRevisionEdit && actor?.wilayah && actor.wilayah !== 'ALL'
+        ? actor.wilayah
+        : null;
+    if (kawilLockedWilayah) {
+      const existingWilList = extractTicketWilayahList(existing);
+      if (existingWilList.length > 0 && !existingWilList.includes(kawilLockedWilayah)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `Akses wilayah ditolak. Akun Ka Wil Anda bertugas di ${kawilLockedWilayah}, sedangkan order ini untuk ${existingWilList.join(', ')}.`,
+          },
+          { status: 403 }
+        );
+      }
     }
 
     const rawEditItems: any[] =
@@ -801,6 +811,15 @@ export async function PUT(request: NextRequest) {
         if (masterLok?.strucPlant) {
           norm.wilayah = masterLok.strucPlant.trim().toUpperCase();
         }
+      }
+      if (kawilLockedWilayah && norm.wilayah && norm.wilayah !== kawilLockedWilayah) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `Baris ${i + 1}: Lokasi ${norm.lokasi} berada di wilayah ${norm.wilayah}, tidak sesuai wilayah tugas Anda (${kawilLockedWilayah}).`,
+          },
+          { status: 403 }
+        );
       }
       normalizedEditItems.push(norm);
     }
