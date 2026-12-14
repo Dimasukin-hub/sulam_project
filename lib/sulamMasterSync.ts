@@ -302,27 +302,7 @@ export async function syncAllSulamData(): Promise<{ syncedCount: number }> {
   for (const d of drops) {
     const lok = d.lokasi.trim().toUpperCase();
     const locJenis = lokJenisMap.get(lok) || '';
-
-    // Pulihkan informasi prefix CR/SC dari FormDropSulam jika drop lama tersimpan tanpa prefix jenis
-    let effectiveStoredBibit = d.bibitOrdered;
-    if (isValidSulamSpekName(effectiveStoredBibit) && !splitJenisSpekPrefix(effectiveStoredBibit).jenis) {
-      const lokFds = formDropsByLokMap.get(lok) || [];
-      const matchingFd = lokFds.find((fd) => {
-        const fdJenis = splitJenisSpekPrefix(fd.kelasBibit).jenis;
-        if (!fdJenis || fdJenis === locJenis) return false;
-        const fdSpek = (fd.jenisBibitOrder || splitJenisSpekPrefix(fd.kelasBibit).spek || '').trim().toLowerCase();
-        const storedLower = effectiveStoredBibit!.trim().toLowerCase();
-        const sameDate = !d.tanggal || !fd.tanggal || compareUtcCalendarDates(d.tanggal, fd.tanggal) === 0;
-        return sameDate && (fdSpek === storedLower || !fdSpek);
-      });
-      if (matchingFd) {
-        const fdPrefix = splitJenisSpekPrefix(matchingFd.kelasBibit).jenis;
-        const fdSpek = (matchingFd.jenisBibitOrder || splitJenisSpekPrefix(matchingFd.kelasBibit).spek || '').trim();
-        if (fdPrefix && fdSpek && fdSpek !== '-') {
-          effectiveStoredBibit = `${fdPrefix} - ${fdSpek}`;
-        }
-      }
-    }
+    const effectiveStoredBibit = d.bibitOrdered;
 
     const explicitOrder = d.orderId ? orderByIdMap.get(d.orderId) : undefined;
     const storedPair = isValidSulamSpekName(effectiveStoredBibit)

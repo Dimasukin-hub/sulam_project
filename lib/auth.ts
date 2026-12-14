@@ -8,6 +8,7 @@ export type UserRole =
   | 'user_fe'
   | 'user_wilayah'
   | 'user_planting'
+  | 'senior_manager'
   | 'kepala_bagian_fe'
   | 'manajer_fe'
   | 'manajer_fm'

@@ -15,6 +15,7 @@ import {
 export type UserRole =
   | 'super_admin'
   | 'admin'
+  | 'senior_manager'
   | 'kepala_bagian_fe'
   | 'manajer_fe'
   | 'manajer_fm'
@@ -44,6 +45,8 @@ export function getRoleDisplayName(role: UserRole | string | null | undefined): 
       return 'Super Admin';
     case 'admin':
       return 'Admin FE';
+    case 'senior_manager':
+      return 'Senior Manager';
     case 'kepala_bagian_fe':
       return 'Kepala Bagian FE';
     case 'manajer_fe':
@@ -224,7 +227,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isSuperAdmin = role === 'super_admin';
   const isAdminFE = role === 'admin';
   const isAdmin = role === 'admin' || role === 'super_admin';
-  const isManagement = ['kepala_bagian_fe', 'manajer_fe', 'manajer_fm', 'manajer_osd'].includes(role || '');
+  const isManagement = ['senior_manager', 'kepala_bagian_fe', 'manajer_fe', 'manajer_fm', 'manajer_osd'].includes(role || '');
   const isKepalaWilayah = role === 'kepala_wilayah';
   const isTKVerifikatorFE = role === 'user_fe';
   const isMandorWilayah = role === 'user_wilayah' || role === 'user';

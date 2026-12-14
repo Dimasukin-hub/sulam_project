@@ -62,6 +62,7 @@ export interface UserItem {
 const ALL_ASSIGNABLE_ROLES: { role: UserRole; label: string; requireSuperAdmin?: boolean }[] = [
   { role: 'super_admin', label: 'Super Admin', requireSuperAdmin: true },
   { role: 'admin', label: 'Admin FE', requireSuperAdmin: true },
+  { role: 'senior_manager', label: 'Senior Manager' },
   { role: 'kepala_bagian_fe', label: 'Kepala Bagian FE' },
   { role: 'manajer_fe', label: 'Manajer FE' },
   { role: 'manajer_fm', label: 'Manajer FM' },
@@ -532,6 +533,7 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
             <span>{getRoleDisplayName(role)}</span>
           </span>
         );
+      case 'senior_manager':
       case 'kepala_bagian_fe':
       case 'manajer_fe':
       case 'manajer_fm':

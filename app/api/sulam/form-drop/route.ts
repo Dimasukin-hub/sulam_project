@@ -32,10 +32,16 @@ function buildEffectiveDropClass(
       ? `${effectiveJenis} - ${effectiveSpek}`
       : cleanJenisOrder || cleanKelas || null;
 
-  const isDifferentJenis = Boolean(dropPrefix && (!fallbackJenis || dropPrefix !== fallbackJenis));
-  const bibitOrderedToStore = isDifferentJenis
-    ? `${dropPrefix} - ${effectiveSpek && effectiveSpek !== '-' ? effectiveSpek : splitJenisSpekPrefix(cleanKelas).spek}`
-    : cleanJenisOrder || cleanKelas || null;
+  const cleanEffectiveSpek =
+    effectiveSpek && effectiveSpek !== '-'
+      ? effectiveSpek
+      : cleanKelas
+      ? splitJenisSpekPrefix(cleanKelas).spek
+      : '';
+  const bibitOrderedToStore =
+    cleanEffectiveSpek && cleanEffectiveSpek !== '-'
+      ? cleanEffectiveSpek
+      : cleanJenisOrder || cleanKelas || null;
 
   const resolvedKelasBibit =
     cleanKelas ||
@@ -107,12 +113,9 @@ async function buildMasterDropUnitPayloads(params: {
     matchedOrder?.spekBibit || bibitOrderedToStore || cleanJenisOrder || cleanKelas;
   const { stdRitCD, stdRitFuso, canonicalSpek } = await resolveSulamSpekRit(spekLookupKey);
   const rawBaseBibit = matchedOrder?.spekBibit || bibitOrderedToStore;
-  const basePrefix = splitJenisSpekPrefix(rawBaseBibit).jenis;
-  const finalBibitOrdered = canonicalSpek
-    ? basePrefix
-      ? `${basePrefix} - ${canonicalSpek}`
-      : canonicalSpek
-    : rawBaseBibit;
+  const strippedBase = rawBaseBibit ? splitJenisSpekPrefix(rawBaseBibit).spek : null;
+  const finalBibitOrdered =
+    canonicalSpek || (strippedBase && strippedBase !== '-' ? strippedBase : rawBaseBibit);
 
   const payloads: any[] = [];
   if (nCD > 0) {

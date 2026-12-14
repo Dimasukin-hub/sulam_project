@@ -302,8 +302,8 @@ export function findSpekCapacity(
 }
 
 /**
- * Canonicalize a spec label against MasterSpekBibitSulam.spekBBSulamBtg while preserving
- * an explicit `CR - ` / `SC - ` prefix when present.
+ * Canonicalize a spec label against MasterSpekBibitSulam.spekBBSulamBtg without any
+ * leading `CR - ` / `SC - ` prefix so `MasterDataDropBibitSulam.bibitOrdered` stores clean spec names.
  */
 export function resolveCanonicalDropSpekLabel(
   spekMap: Map<string, SulamSpekCap>,
@@ -311,13 +311,13 @@ export function resolveCanonicalDropSpekLabel(
 ): string | null {
   const trimmed = (rawSpek || '').trim();
   if (!trimmed || trimmed === '-') return null;
-  const { jenis, spek } = splitJenisSpekPrefix(trimmed);
+  const { spek } = splitJenisSpekPrefix(trimmed);
   const cap = findSpekCapacity(spekMap, spek);
   const resolvedSpek =
     cap.canonicalName ||
     (normalizeSpekBibitLabel(spek) !== '-' ? normalizeSpekBibitLabel(spek) : spek);
   if (!resolvedSpek || resolvedSpek === '-') return null;
-  return jenis ? `${jenis} - ${resolvedSpek}` : resolvedSpek;
+  return resolvedSpek;
 }
 
 /**
