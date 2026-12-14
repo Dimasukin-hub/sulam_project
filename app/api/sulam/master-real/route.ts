@@ -261,7 +261,10 @@ export async function POST(request: NextRequest) {
           hasilBtg,
           bibitOrdered: uploadedBibit,
           stdRit: uploadedStd !== null && uploadedStd > 0 ? Math.round(uploadedStd) : null,
-          explicitRitPlanted: uploadedPlanted !== null && uploadedPlanted > 0 ? Math.round(uploadedPlanted) : null,
+          explicitRitPlanted:
+            uploadedPlanted !== null && uploadedPlanted > 0
+              ? Number(uploadedPlanted.toFixed(1))
+              : null,
         },
         matchedOrder?.spekBibit,
         listSulamMap.get(lok),

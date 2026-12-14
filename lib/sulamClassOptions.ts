@@ -187,6 +187,7 @@ export function isSulamClassMismatch(
 export interface SulamSpekCap {
   cd: number;
   fuso: number;
+  canonicalName?: string;
 }
 
 /**
@@ -197,9 +198,10 @@ export function buildSpekCapMap(
 ): Map<string, SulamSpekCap> {
   const map = new Map<string, SulamSpekCap>();
   for (const sp of speks) {
-    const key = sp.spekBBSulamBtg.trim().toLowerCase();
+    const trimmed = sp.spekBBSulamBtg.trim();
+    const key = trimmed.toLowerCase();
     if (key) {
-      map.set(key, { cd: sp.cd, fuso: sp.fuso ?? 0 });
+      map.set(key, { cd: sp.cd, fuso: sp.fuso ?? 0, canonicalName: trimmed });
     }
   }
   return map;
@@ -295,7 +297,27 @@ export function findSpekCapacity(
   return {
     cd: cap && cap.cd > 0 ? cap.cd : 2000,
     fuso: cap && cap.fuso > 0 ? cap.fuso : 3500,
+    canonicalName: cap?.canonicalName,
   };
+}
+
+/**
+ * Canonicalize a spec label against MasterSpekBibitSulam.spekBBSulamBtg while preserving
+ * an explicit `CR - ` / `SC - ` prefix when present.
+ */
+export function resolveCanonicalDropSpekLabel(
+  spekMap: Map<string, SulamSpekCap>,
+  rawSpek?: string | null
+): string | null {
+  const trimmed = (rawSpek || '').trim();
+  if (!trimmed || trimmed === '-') return null;
+  const { jenis, spek } = splitJenisSpekPrefix(trimmed);
+  const cap = findSpekCapacity(spekMap, spek);
+  const resolvedSpek =
+    cap.canonicalName ||
+    (normalizeSpekBibitLabel(spek) !== '-' ? normalizeSpekBibitLabel(spek) : spek);
+  if (!resolvedSpek || resolvedSpek === '-') return null;
+  return jenis ? `${jenis} - ${resolvedSpek}` : resolvedSpek;
 }
 
 /**

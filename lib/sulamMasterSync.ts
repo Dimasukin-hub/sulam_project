@@ -3,6 +3,7 @@ import {
   buildSpekCapMap,
   findSpekCapacity,
   normalizeSulamWilayah,
+  resolveCanonicalDropSpekLabel,
   resolveJenisSpekPair,
   splitJenisSpekPrefix,
   SulamSpekCap,
@@ -91,6 +92,7 @@ export interface DropDerivationInput {
   bibitOrdered?: string | null;
   stdRit?: number | null;
   jumlahRit?: number | null;
+  jenisUnit?: string | null;
   tanggalOrder?: Date | null;
   statusDrop?: string | null;
   explicitStatusDrop?: 'V' | '-' | null;
@@ -110,12 +112,19 @@ export function deriveMasterDropFields(
   spekCapMap: Map<string, SulamSpekCap>
 ): DerivedDropFields {
   const fileOrStoredBibit = isValidSulamSpekName(input.bibitOrdered) ? input.bibitOrdered!.trim() : null;
-  const bibitOrdered = matchedOrder?.spekBibit || fileOrStoredBibit || null;
+  const rawBibit = matchedOrder?.spekBibit || fileOrStoredBibit || null;
+  const bibitOrdered = rawBibit
+    ? resolveCanonicalDropSpekLabel(spekCapMap, rawBibit) || rawBibit
+    : null;
+
+  const cleanUnit = (input.jenisUnit || 'CD').trim().toUpperCase();
+  const isFusoUnit = cleanUnit.includes('FUSO') && !cleanUnit.includes('CD');
 
   let stdRit: number | null = null;
   if (bibitOrdered) {
     const cap = findSpekCapacity(spekCapMap, bibitOrdered);
-    if (cap.cd > 0) stdRit = cap.cd;
+    const unitCap = isFusoUnit ? (cap.fuso > 0 ? cap.fuso : cap.cd) : cap.cd;
+    if (unitCap > 0) stdRit = unitCap;
   }
   if (stdRit === null && input.stdRit && input.stdRit > 0) {
     stdRit = Math.round(input.stdRit);
@@ -207,13 +216,13 @@ export function deriveMasterRealFields(
 
   let ritPlanted: number | null = null;
   if (input.explicitRitPlanted !== undefined && input.explicitRitPlanted !== null && input.explicitRitPlanted > 0) {
-    ritPlanted = Math.round(input.explicitRitPlanted);
+    ritPlanted = Number(Number(input.explicitRitPlanted).toFixed(1));
   } else if (stdRit && stdRit > 0 && hasilBtg > 0) {
-    ritPlanted = Math.ceil(hasilBtg / stdRit);
+    ritPlanted = Number((hasilBtg / stdRit).toFixed(1));
   } else if (stdRit && stdRit > 0 && hasilHa) {
-    ritPlanted = Math.ceil((hasilHa * 73423) / stdRit);
+    ritPlanted = Number(((hasilHa * 73423) / stdRit).toFixed(1));
   } else if (input.ritPlanted !== null && input.ritPlanted !== undefined && input.ritPlanted > 0) {
-    ritPlanted = Math.round(input.ritPlanted);
+    ritPlanted = Number(Number(input.ritPlanted).toFixed(1));
   }
 
   return {
@@ -359,6 +368,7 @@ export async function syncAllSulamData(): Promise<{ syncedCount: number }> {
         bibitOrdered: effectiveStoredBibit,
         stdRit: d.stdRit,
         jumlahRit: d.jumlahRit,
+        jenisUnit: d.jenisUnit,
         tanggalOrder: nextOrderId === null ? null : d.tanggalOrder,
         statusDrop: d.statusDrop,
       },

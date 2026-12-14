@@ -76,6 +76,138 @@ async function resolveMatchingOrderForDrop(
   return orders[0];
 }
 
+async function buildMasterDropUnitPayloads(params: {
+  cleanLokasi: string;
+  resolvedOrderId: number | null;
+  dropDate: Date;
+  matchedOrder: { spekBibit?: string | null; tanggalOrder?: Date | null } | null;
+  bibitOrderedToStore: string | null;
+  cleanJenisOrder: string | null;
+  cleanKelas: string | null;
+  nCD: number;
+  nFuso: number;
+  tanggalMasukSistem: Date;
+  namaPenginput: string | null;
+}) {
+  const {
+    cleanLokasi,
+    resolvedOrderId,
+    dropDate,
+    matchedOrder,
+    bibitOrderedToStore,
+    cleanJenisOrder,
+    cleanKelas,
+    nCD,
+    nFuso,
+    tanggalMasukSistem,
+    namaPenginput,
+  } = params;
+
+  const spekLookupKey =
+    matchedOrder?.spekBibit || bibitOrderedToStore || cleanJenisOrder || cleanKelas;
+  const { stdRitCD, stdRitFuso, canonicalSpek } = await resolveSulamSpekRit(spekLookupKey);
+  const rawBaseBibit = matchedOrder?.spekBibit || bibitOrderedToStore;
+  const basePrefix = splitJenisSpekPrefix(rawBaseBibit).jenis;
+  const finalBibitOrdered = canonicalSpek
+    ? basePrefix
+      ? `${basePrefix} - ${canonicalSpek}`
+      : canonicalSpek
+    : rawBaseBibit;
+
+  const payloads: any[] = [];
+  if (nCD > 0) {
+    payloads.push({
+      lokasi: cleanLokasi,
+      orderId: resolvedOrderId,
+      tanggal: dropDate,
+      bibitOrdered: finalBibitOrdered,
+      stdRit: stdRitCD,
+      jumlahRit: Number(nCD.toFixed(2)),
+      hasilBtg: nCD * stdRitCD,
+      jenisUnit: 'CD',
+      tanggalOrder: matchedOrder?.tanggalOrder || null,
+      statusDrop: 'V',
+      tanggalMasukSistem,
+      namaPenginput,
+    });
+  }
+  if (nFuso > 0) {
+    payloads.push({
+      lokasi: cleanLokasi,
+      orderId: resolvedOrderId,
+      tanggal: dropDate,
+      bibitOrdered: finalBibitOrdered,
+      stdRit: stdRitFuso,
+      jumlahRit: computeConvertedDropRit(0, nFuso, stdRitCD, stdRitFuso),
+      hasilBtg: nFuso * stdRitFuso,
+      jenisUnit: 'FUSO',
+      tanggalOrder: matchedOrder?.tanggalOrder || null,
+      statusDrop: 'V',
+      tanggalMasukSistem,
+      namaPenginput,
+    });
+  }
+
+  const convertedTotalRit = computeConvertedDropRit(nCD, nFuso, stdRitCD, stdRitFuso);
+  return { payloads, convertedTotalRit };
+}
+
+async function findLinkedMasterDropRows(existing: {
+  lokasi: string;
+  tanggal: Date | null;
+  cd: number;
+  fuso: number;
+  kelasBibit: string | null;
+  jenisBibitOrder: string | null;
+}) {
+  const oldCap = await resolveSulamSpekRit(existing.jenisBibitOrder || existing.kelasBibit);
+  const oldConvertedRit = computeConvertedDropRit(
+    existing.cd || 0,
+    existing.fuso || 0,
+    oldCap.stdRitCD,
+    oldCap.stdRitFuso
+  );
+  const dateFilter = existing.tanggal ? { tanggal: existing.tanggal } : {};
+
+  if ((existing.cd || 0) > 0 && (existing.fuso || 0) > 0) {
+    const fusoConverted = computeConvertedDropRit(0, existing.fuso, oldCap.stdRitCD, oldCap.stdRitFuso);
+    const [cdRow, fusoRow] = await Promise.all([
+      prisma.masterDataDropBibitSulam.findFirst({
+        where: { lokasi: existing.lokasi, jenisUnit: 'CD', jumlahRit: Number(existing.cd.toFixed(2)), ...dateFilter },
+        orderBy: { id: 'desc' },
+      }),
+      prisma.masterDataDropBibitSulam.findFirst({
+        where: { lokasi: existing.lokasi, jenisUnit: 'FUSO', jumlahRit: fusoConverted, ...dateFilter },
+        orderBy: { id: 'desc' },
+      }),
+    ]);
+    const splitMatched = [cdRow, fusoRow].filter((r): r is NonNullable<typeof r> => Boolean(r));
+    if (splitMatched.length > 0) return splitMatched;
+
+    const legacyCombined = await prisma.masterDataDropBibitSulam.findFirst({
+      where: { lokasi: existing.lokasi, jenisUnit: 'CD + FUSO', ...dateFilter },
+      orderBy: { id: 'desc' },
+    });
+    if (legacyCombined) return [legacyCombined];
+  } else {
+    const singleUnit = (existing.fuso || 0) > 0 ? 'FUSO' : 'CD';
+    const singleRow = await prisma.masterDataDropBibitSulam.findFirst({
+      where: { lokasi: existing.lokasi, jenisUnit: singleUnit, ...dateFilter },
+      orderBy: { id: 'desc' },
+    });
+    if (singleRow) return [singleRow];
+  }
+
+  const fallbackRow = await prisma.masterDataDropBibitSulam.findFirst({
+    where: {
+      lokasi: existing.lokasi,
+      jumlahRit: { in: [oldConvertedRit, (existing.cd || 0) + (existing.fuso || 0)] },
+    },
+    orderBy: { id: 'desc' },
+  });
+  return fallbackRow ? [fallbackRow] : [];
+}
+
 // GET: Ambil daftar riwayat input form drop sulam
 export async function GET(request: NextRequest) {
   try {
@@ -231,12 +363,19 @@ export async function POST(request: NextRequest) {
       );
       const resolvedOrderId = matchedOrder?.id ?? null;
 
-      // Kalkulasi Fuso -> CD berbasis MasterSpekBibitSulam dari Jenis Bibit Order (Poin 12 + desimal Poin 3)
-      const spekLookupKey = cleanJenisOrder || cleanKelas;
-      const { stdRitCD: stdRit, stdRitFuso: fusoRit } = await resolveSulamSpekRit(spekLookupKey);
-      const convertedTotalRit = computeConvertedDropRit(nCD, nFuso, stdRit, fusoRit);
-      const btgTotal = nCD * stdRit + nFuso * fusoRit;
-      const jenisUnit = nCD > 0 && nFuso > 0 ? 'CD + FUSO' : nFuso > 0 ? 'FUSO' : 'CD';
+      const { payloads: dropPayloads } = await buildMasterDropUnitPayloads({
+        cleanLokasi,
+        resolvedOrderId,
+        dropDate,
+        matchedOrder,
+        bibitOrderedToStore,
+        cleanJenisOrder,
+        cleanKelas,
+        nCD,
+        nFuso,
+        tanggalMasukSistem: new Date(),
+        namaPenginput,
+      });
 
       const createdForm = await prisma.formDropSulam.create({
         data: {
@@ -253,22 +392,9 @@ export async function POST(request: NextRequest) {
       createdList.push(createdForm);
 
       try {
-        await prisma.masterDataDropBibitSulam.create({
-          data: {
-            lokasi: cleanLokasi,
-            orderId: resolvedOrderId,
-            tanggal: dropDate,
-            bibitOrdered: bibitOrderedToStore,
-            stdRit,
-            jumlahRit: convertedTotalRit,
-            hasilBtg: btgTotal,
-            jenisUnit,
-            tanggalOrder: matchedOrder?.tanggalOrder || null,
-            statusDrop: 'V',
-            tanggalMasukSistem: new Date(),
-            namaPenginput,
-          },
-        });
+        for (const payload of dropPayloads) {
+          await prisma.masterDataDropBibitSulam.create({ data: payload });
+        }
       } catch (e) {
         console.warn('Sync to MasterDataDropBibitSulam error:', e);
       }
@@ -342,12 +468,6 @@ export async function PUT(request: NextRequest) {
     const cleanKelas = kelasBibit?.trim() || null;
     const cleanJenisOrder = jenisBibitOrder?.trim() || null;
 
-    const oldSpek = existing.jenisBibitOrder || existing.kelasBibit;
-    const oldCap = await resolveSulamSpekRit(oldSpek);
-    const oldConvertedRit = computeConvertedDropRit(existing.cd || 0, existing.fuso || 0, oldCap.stdRitCD, oldCap.stdRitFuso);
-    const oldJenisUnit =
-      existing.cd > 0 && existing.fuso > 0 ? 'CD + FUSO' : existing.fuso > 0 ? 'FUSO' : 'CD';
-
     const statusLok = await prisma.masterStatusLokasi.findFirst({
       where: { lokasi: cleanLokasi },
       select: { jenis: true },
@@ -364,13 +484,6 @@ export async function PUT(request: NextRequest) {
       statusLok?.jenis
     );
     const resolvedOrderId = matchedOrder?.id ?? null;
-
-    const { stdRitCD: newStdRit, stdRitFuso: newFusoRit } = await resolveSulamSpekRit(
-      cleanJenisOrder || cleanKelas
-    );
-    const newConvertedRit = computeConvertedDropRit(nCD, nFuso, newStdRit, newFusoRit);
-    const newBtgTotal = nCD * newStdRit + nFuso * newFusoRit;
-    const newJenisUnit = nCD > 0 && nFuso > 0 ? 'CD + FUSO' : nFuso > 0 ? 'FUSO' : 'CD';
 
     const updated = await prisma.formDropSulam.update({
       where: { id: existing.id },
@@ -389,58 +502,36 @@ export async function PUT(request: NextRequest) {
     const editActor = await resolveSulamSessionActor(request);
     const fallbackPenginput = editActor?.displayName ? editActor.displayName.trim() : null;
 
+    let newConvertedRit = 0;
     try {
-      let masterRow = await prisma.masterDataDropBibitSulam.findFirst({
-        where: {
-          lokasi: existing.lokasi,
-          jenisUnit: oldJenisUnit,
-          ...(existing.tanggal ? { tanggal: existing.tanggal } : {}),
-        },
-        orderBy: { id: 'desc' },
+      const linkedRows = await findLinkedMasterDropRows(existing);
+      const preservedSistemDate =
+        linkedRows[0]?.tanggalMasukSistem || existing.createdAt || new Date();
+      const preservedPenginput =
+        linkedRows.find((r) => Boolean(r.namaPenginput))?.namaPenginput || fallbackPenginput;
+
+      const built = await buildMasterDropUnitPayloads({
+        cleanLokasi,
+        resolvedOrderId,
+        dropDate: newDropDate,
+        matchedOrder,
+        bibitOrderedToStore,
+        cleanJenisOrder,
+        cleanKelas,
+        nCD,
+        nFuso,
+        tanggalMasukSistem: preservedSistemDate,
+        namaPenginput: preservedPenginput,
       });
-      if (!masterRow) {
-        masterRow = await prisma.masterDataDropBibitSulam.findFirst({
-          where: {
-            lokasi: existing.lokasi,
-            jumlahRit: { in: [oldConvertedRit, (existing.cd || 0) + (existing.fuso || 0)] },
-          },
-          orderBy: { id: 'desc' },
+      newConvertedRit = built.convertedTotalRit;
+
+      if (linkedRows.length > 0) {
+        await prisma.masterDataDropBibitSulam.deleteMany({
+          where: { id: { in: linkedRows.map((r) => r.id) } },
         });
       }
-      if (masterRow) {
-        await prisma.masterDataDropBibitSulam.update({
-          where: { id: masterRow.id },
-          data: {
-            lokasi: cleanLokasi,
-            orderId: resolvedOrderId,
-            tanggal: newDropDate,
-            bibitOrdered: bibitOrderedToStore,
-            stdRit: newStdRit,
-            jumlahRit: newConvertedRit,
-            hasilBtg: newBtgTotal,
-            jenisUnit: newJenisUnit,
-            tanggalOrder: matchedOrder?.tanggalOrder ?? null,
-            statusDrop: 'V',
-            namaPenginput: masterRow.namaPenginput || fallbackPenginput,
-          },
-        });
-      } else {
-        await prisma.masterDataDropBibitSulam.create({
-          data: {
-            lokasi: cleanLokasi,
-            orderId: resolvedOrderId,
-            tanggal: newDropDate,
-            bibitOrdered: bibitOrderedToStore,
-            stdRit: newStdRit,
-            jumlahRit: newConvertedRit,
-            hasilBtg: newBtgTotal,
-            jenisUnit: newJenisUnit,
-            tanggalOrder: matchedOrder?.tanggalOrder || null,
-            statusDrop: 'V',
-            tanggalMasukSistem: existing.createdAt || new Date(),
-            namaPenginput: fallbackPenginput,
-          },
-        });
+      for (const payload of built.payloads) {
+        await prisma.masterDataDropBibitSulam.create({ data: payload });
       }
     } catch (e) {
       console.warn('Sync edit to MasterDataDropBibitSulam error:', e);
@@ -493,33 +584,14 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ success: false, message: 'Data form drop sulam tidak ditemukan.' }, { status: 404 });
     }
 
-    const oldCap = await resolveSulamSpekRit(existing.jenisBibitOrder || existing.kelasBibit);
-    const oldConvertedRit = computeConvertedDropRit(existing.cd || 0, existing.fuso || 0, oldCap.stdRitCD, oldCap.stdRitFuso);
-    const oldJenisUnit =
-      existing.cd > 0 && existing.fuso > 0 ? 'CD + FUSO' : existing.fuso > 0 ? 'FUSO' : 'CD';
-
     await prisma.formDropSulam.delete({ where: { id } });
 
     try {
-      let masterRow = await prisma.masterDataDropBibitSulam.findFirst({
-        where: {
-          lokasi: existing.lokasi,
-          jenisUnit: oldJenisUnit,
-          ...(existing.tanggal ? { tanggal: existing.tanggal } : {}),
-        },
-        orderBy: { id: 'desc' },
-      });
-      if (!masterRow) {
-        masterRow = await prisma.masterDataDropBibitSulam.findFirst({
-          where: {
-            lokasi: existing.lokasi,
-            jumlahRit: { in: [oldConvertedRit, (existing.cd || 0) + (existing.fuso || 0)] },
-          },
-          orderBy: { id: 'desc' },
+      const linkedRows = await findLinkedMasterDropRows(existing);
+      if (linkedRows.length > 0) {
+        await prisma.masterDataDropBibitSulam.deleteMany({
+          where: { id: { in: linkedRows.map((r) => r.id) } },
         });
-      }
-      if (masterRow) {
-        await prisma.masterDataDropBibitSulam.delete({ where: { id: masterRow.id } });
       }
     } catch (e) {
       console.warn('Sync delete to MasterDataDropBibitSulam error:', e);

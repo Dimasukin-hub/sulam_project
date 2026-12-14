@@ -116,6 +116,7 @@ export async function GET(request: NextRequest) {
           bibitOrdered: d.bibitOrdered,
           stdRit: d.stdRit,
           jumlahRit: d.jumlahRit,
+          jenisUnit: d.jenisUnit,
           tanggalOrder: d.tanggalOrder,
           statusDrop: d.statusDrop,
         },

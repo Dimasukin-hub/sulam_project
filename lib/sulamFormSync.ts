@@ -157,9 +157,10 @@ export async function isAuthorizedForSulamForm(
  */
 export async function resolveSulamSpekRit(
   kelasBibit?: string | null
-): Promise<{ stdRitCD: number; stdRitFuso: number }> {
+): Promise<{ stdRitCD: number; stdRitFuso: number; canonicalSpek: string | null }> {
   let stdRitCD = 2000;
   let stdRitFuso = 3500;
+  let canonicalSpek: string | null = null;
   if (kelasBibit && kelasBibit.trim()) {
     const normalizedSpek = normalizeSpekBibitLabel(kelasBibit);
     const spek = await prisma.masterSpekBibitSulam.findFirst({
@@ -175,9 +176,10 @@ export async function resolveSulamSpekRit(
     if (spek) {
       if (spek.cd > 0) stdRitCD = spek.cd;
       if (spek.fuso > 0) stdRitFuso = spek.fuso;
+      if (spek.spekBBSulamBtg?.trim()) canonicalSpek = spek.spekBBSulamBtg.trim();
     }
   }
-  return { stdRitCD, stdRitFuso };
+  return { stdRitCD, stdRitFuso, canonicalSpek };
 }
 
 /**

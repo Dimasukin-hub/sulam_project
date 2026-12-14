@@ -616,7 +616,12 @@ export default function MasterRealSulamView() {
                       {row.stdRit ?? '-'}
                     </td>
                     <td className="py-2.5 px-3 text-center font-black text-emerald-600 dark:text-emerald-400 border-r border-slate-200/70 dark:border-slate-800/70">
-                      {row.ritPlanted !== '-' && row.ritPlanted !== null ? `${row.ritPlanted} Rit` : '-'}
+                      {row.ritPlanted !== '-' && row.ritPlanted !== null && row.ritPlanted !== undefined
+                        ? `${Number(row.ritPlanted).toLocaleString('id-ID', {
+                            minimumFractionDigits: Number.isInteger(Number(row.ritPlanted)) ? 0 : 1,
+                            maximumFractionDigits: 1,
+                          })} Rit`
+                        : '-'}
                     </td>
                     <td className="py-2.5 px-3 text-center font-bold text-teal-700 dark:text-teal-300 border-r border-slate-200/70 dark:border-slate-800/70">
                       {row.sulamManual ?? 0}

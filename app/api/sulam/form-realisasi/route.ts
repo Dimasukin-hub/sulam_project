@@ -194,7 +194,7 @@ export async function POST(request: NextRequest) {
       createdList.push(createdForm);
 
       const { bibitOrdered, stdRit } = await resolveLocationRealSpec(cleanLokasi, cleanJenisDrop, resolvedOrderId);
-      const ritPlanted = Number((nBibit / stdRit).toFixed(2));
+      const ritPlanted = Number((nBibit / stdRit).toFixed(1));
 
       try {
         await prisma.masterDataRealSulam.create({
@@ -292,7 +292,7 @@ export async function PUT(request: NextRequest) {
     const resolvedOrderId = matchedOrder?.id ?? existing.orderId ?? null;
 
     const newSpec = await resolveLocationRealSpec(cleanLokasi, cleanJenisDrop, resolvedOrderId);
-    const newRitPlanted = Number((nBibit / newSpec.stdRit).toFixed(2));
+    const newRitPlanted = Number((nBibit / newSpec.stdRit).toFixed(1));
 
     const updated = await prisma.formRealisasiSulam.update({
       where: { id: existing.id },
