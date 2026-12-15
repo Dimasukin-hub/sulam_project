@@ -586,6 +586,21 @@ export async function PATCH(request: NextRequest) {
         data: revertData,
       });
 
+      const revertStage: SulamWaStage =
+        lastApprovedLevel === 1
+          ? 'kepala_wilayah'
+          : lastApprovedLevel === 2
+          ? 'ka_bag_planting_pg'
+          : 'manajer_fm';
+
+      await notifySulamApprovalStage({
+        ticket: reverted,
+        stage: revertStage,
+        actorName: actor.displayName,
+        baseUrl: resolveSulamBaseUrl(request),
+        isRevert: true,
+      });
+
       return NextResponse.json({
         success: true,
         message:

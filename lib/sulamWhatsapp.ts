@@ -15,6 +15,7 @@ export interface NotifySulamApprovalParams {
   stage: SulamWaStage;
   actorName?: string | null;
   baseUrl?: string | null;
+  isRevert?: boolean;
 }
 
 export interface NotifySulamDecisionParams {
@@ -238,8 +239,43 @@ function buildWaMessageText(params: {
   kebutuhanText: string;
   linkUrl: string;
   greeting?: string;
+  isRevert?: boolean;
 }): string {
   const greeting = params.greeting || getWibTimeGreeting();
+
+  if (params.isRevert) {
+    if (params.stage === 'kepala_wilayah') {
+      const kawilName = formatKawilRecipientLabel(params.wilayahText);
+      return [
+        'SULAM Pembatalan Approval - Approval Kawil',
+        `${greeting} ${kawilName}`,
+        `Berikut link order sulam tanaman yang dibatalkan approvalnya untuk Lokasi ${params.lokasiText} pada Wilayah ${params.wilayahText}, dengan Jenis Bibit ${params.spekText}, yang berjumlah ${params.kebutuhanText}. Mohon tinjau & approval ulang segera. Terima Kasih`,
+        '',
+        'Silakan tinjau & setujui ulang order melalui link berikut:',
+        params.linkUrl,
+      ].join('\n');
+    }
+
+    if (params.stage === 'ka_bag_planting_pg') {
+      return [
+        'SULAM Pembatalan Approval - Approval Kabag Planting PG',
+        `${greeting} Kabag Planting PG`,
+        `Berikut link order sulam tanaman yang dibatalkan approvalnya untuk Lokasi ${params.lokasiText} pada Wilayah ${params.wilayahText}, dengan Jenis Bibit ${params.spekText}, yang berjumlah ${params.kebutuhanText}. Mohon tinjau & approval ulang segera. Terima Kasih`,
+        '',
+        'Silakan tinjau & setujui ulang order melalui link berikut:',
+        params.linkUrl,
+      ].join('\n');
+    }
+
+    return [
+      'SULAM Pembatalan Approval - Mengetahui Manager FM',
+      `${greeting} Manager FM`,
+      `Berikut link order sulam tanaman yang dibatalkan status mengetahuinya untuk Lokasi ${params.lokasiText} pada Wilayah ${params.wilayahText}, dengan Jenis Bibit ${params.spekText}, yang berjumlah ${params.kebutuhanText}. Mohon segera ditinjau ulang. Terima Kasih`,
+      '',
+      'Silakan tinjau & ketahui ulang order melalui link berikut:',
+      params.linkUrl,
+    ].join('\n');
+  }
 
   if (params.stage === 'kepala_wilayah') {
     const kawilName = formatKawilRecipientLabel(params.wilayahText);
@@ -282,6 +318,7 @@ export async function notifySulamApprovalStage({
   ticket,
   stage,
   baseUrl,
+  isRevert = false,
 }: NotifySulamApprovalParams): Promise<void> {
   try {
     if (!ticket?.id || !ticket?.nomorTiket) return;
@@ -333,6 +370,7 @@ export async function notifySulamApprovalStage({
           kebutuhanText: summary.kebutuhanText,
           linkUrl,
           greeting,
+          isRevert,
         });
 
         await sendFonnteWhatsApp({ target: phoneTarget, message });
@@ -370,6 +408,7 @@ export async function notifySulamApprovalStage({
       kebutuhanText: summary.kebutuhanText,
       linkUrl,
       greeting,
+      isRevert,
     });
 
     await sendFonnteWhatsApp({ target: phoneTarget, message });
