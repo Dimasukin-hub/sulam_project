@@ -63,6 +63,9 @@ const ALL_ASSIGNABLE_ROLES: { role: UserRole; label: string; requireSuperAdmin?:
   { role: 'super_admin', label: 'Super Admin', requireSuperAdmin: true },
   { role: 'admin', label: 'Admin FE', requireSuperAdmin: true },
   { role: 'senior_manager', label: 'Senior Manager' },
+  { role: 'kasie_tanam', label: 'Kasie Tanam' },
+  { role: 'kasie_transport_bibit', label: 'Kasie Transport Bibit' },
+  { role: 'mandor_transport_bibit', label: 'Mandor Transport Bibit' },
   { role: 'kepala_bagian_fe', label: 'Kepala Bagian FE' },
   { role: 'manajer_fe', label: 'Manajer FE' },
   { role: 'manajer_fm', label: 'Manajer FM' },
@@ -561,6 +564,15 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
       case 'user_wilayah':
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/70 border border-blue-300/60 dark:border-blue-700/50 text-blue-800 dark:text-blue-300 text-[11px] font-bold">
+            <User className="w-3 h-3" />
+            <span>{getRoleDisplayName(role)}</span>
+          </span>
+        );
+      case 'kasie_tanam':
+      case 'kasie_transport_bibit':
+      case 'mandor_transport_bibit':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-teal-100 dark:bg-teal-950/70 border border-teal-300/60 dark:border-teal-700/50 text-teal-800 dark:text-teal-300 text-[11px] font-bold">
             <User className="w-3 h-3" />
             <span>{getRoleDisplayName(role)}</span>
           </span>

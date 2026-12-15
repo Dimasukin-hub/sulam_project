@@ -16,6 +16,9 @@ export type UserRole =
   | 'super_admin'
   | 'admin'
   | 'senior_manager'
+  | 'kasie_tanam'
+  | 'kasie_transport_bibit'
+  | 'mandor_transport_bibit'
   | 'kepala_bagian_fe'
   | 'manajer_fe'
   | 'manajer_fm'
@@ -47,6 +50,12 @@ export function getRoleDisplayName(role: UserRole | string | null | undefined): 
       return 'Admin FE';
     case 'senior_manager':
       return 'Senior Manager';
+    case 'kasie_tanam':
+      return 'Kasie Tanam';
+    case 'kasie_transport_bibit':
+      return 'Kasie Transport Bibit';
+    case 'mandor_transport_bibit':
+      return 'Mandor Transport Bibit';
     case 'kepala_bagian_fe':
       return 'Kepala Bagian FE';
     case 'manajer_fe':
