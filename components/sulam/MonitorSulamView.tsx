@@ -253,6 +253,32 @@ const CustomUmurTanamanTooltip = ({ active, payload, label, data = [], showDrop 
   );
 };
 
+// Custom Tooltip Donut Panel Depan Drop Sulam
+const DailyDropDonutTooltip = ({ active, payload }: any) => {
+  if (!active || !payload || !payload.length) return null;
+  const item = payload[0]?.payload || {};
+  return (
+    <div className="bg-slate-900 text-white px-3 py-2 rounded-xl shadow-xl border border-slate-700 text-[11px] pointer-events-none z-50 min-w-[165px]">
+      <div className="flex items-center gap-1.5 font-extrabold text-slate-100 pb-1 border-b border-slate-700/80">
+        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: item.color || '#3b82f6' }} />
+        <span className="truncate max-w-[160px]">{item.name || '-'}</span>
+      </div>
+      <div className="flex items-center justify-between gap-3 pt-1 font-bold">
+        <span className="text-slate-400">Drop:</span>
+        <span className="font-mono text-sky-400">
+          {Number(item.rit || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })} Rit ({Number(item.pct || 0).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%)
+        </span>
+      </div>
+      <div className="flex items-center justify-between gap-3 font-bold">
+        <span className="text-slate-400">Batang:</span>
+        <span className="font-mono text-emerald-400">
+          {Number(item.btg || 0).toLocaleString('id-ID')} Btg
+        </span>
+      </div>
+    </div>
+  );
+};
+
 // Label angka Btg di atas setiap batang Distribusi Kebutuhan Bibit Sulam
 const renderCustomBtgBarVal = (props: any, isDark: boolean) => {
   const { x, y, width, value } = props;
@@ -365,6 +391,22 @@ export default function MonitorSulamView() {
   const [distribusiKebutuhanBibitChart, setDistribusiKebutuhanBibitChart] = useState<any[]>([]);
   const [prosesList, setProsesList] = useState<string[]>([]);
 
+  // Panel Drop Sulam Harian (Default Hari Ini + H-1 + Rentang Periode)
+  const [dailyDropMode, setDailyDropMode] = useState<'both' | 'today' | 'yesterday'>('both');
+  const [dailyDropPeriod, setDailyDropPeriod] = useState<SulamPeriodRange | null>(null);
+  const [isHoveringDailyDropDonut, setIsHoveringDailyDropDonut] = useState<boolean>(false);
+  const [dailyDropData, setDailyDropData] = useState<{
+    meta: { todayYmd: string; yesterdayYmd: string; activeDates: string[] };
+    donutSummary: { totalRit: number; totalBtg: number; chartData: any[] };
+    wilayahBarData: any[];
+    transactions: any[];
+  }>({
+    meta: { todayYmd: '', yesterdayYmd: '', activeDates: [] },
+    donutSummary: { totalRit: 0, totalBtg: 0, chartData: [] },
+    wilayahBarData: [],
+    transactions: [],
+  });
+
   // Legend Toggles untuk 4 Grafik (Tombol bersih tanpa badge, redup saat hidden tanpa coret silang)
   const [showWilayahPctDrop, setShowWilayahPctDrop] = useState(true);
   const [showWilayahPctSulam, setShowWilayahPctSulam] = useState(true);
@@ -424,8 +466,11 @@ export default function MonitorSulamView() {
     if (!q) {
       return availableLocations.filter((loc) => !selectedSearchLocations.includes(loc)).slice(0, 30);
     }
+    if (!q.startsWith('0')) {
+      return [];
+    }
     return availableLocations
-      .filter((loc) => loc.toUpperCase().includes(q) && !selectedSearchLocations.includes(loc))
+      .filter((loc) => loc.toUpperCase().startsWith(q) && !selectedSearchLocations.includes(loc))
       .slice(0, 30);
   }, [availableLocations, search, selectedSearchLocations]);
 
@@ -615,10 +660,35 @@ export default function MonitorSulamView() {
     sortOrder,
   ]);
 
+  const fetchDailyDropData = async () => {
+    try {
+      const params = new URLSearchParams();
+      if (dailyDropPeriod) {
+        params.set('year', String(dailyDropPeriod.year));
+        params.set('startMonth', String(dailyDropPeriod.startMonth));
+        params.set('endMonth', String(dailyDropPeriod.endMonth));
+      } else {
+        params.set('mode', dailyDropMode);
+      }
+      const res = await fetch(`/api/sulam/daily-drop?${params.toString()}`, { cache: 'no-store' });
+      const json = await res.json();
+      if (json.success && json.data) {
+        setDailyDropData(json.data);
+      }
+    } catch (err) {
+      console.error('Error fetching daily drop sulam:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchDailyDropData();
+  }, [dailyDropMode, dailyDropPeriod]);
+
   // Real-time auto-sync saat ada pembaruan data master sulam
   useEffect(() => {
     const handleSync = () => {
       fetchData(true);
+      fetchDailyDropData();
     };
     window.addEventListener('sulam_updated', handleSync);
     window.addEventListener('master_data_updated', handleSync);
@@ -640,6 +710,8 @@ export default function MonitorSulamView() {
     selectedPrioritasFilter,
     sortBy,
     sortOrder,
+    dailyDropMode,
+    dailyDropPeriod,
   ]);
 
   const handleToggleWilayah = (wil: string) => {
@@ -1498,6 +1570,279 @@ export default function MonitorSulamView() {
         </div>
       </div>
 
+      {/* 4.5 PANEL DROP SULAM HARIAN (DI ATAS TABEL LISTSULAM) */}
+      <div className="space-y-3">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 sm:px-4 sm:py-3 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="p-1.5 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
+              <Truck className="w-4 h-4" />
+            </span>
+            <div>
+              <h3 className="text-xs sm:text-sm font-extrabold text-slate-800 dark:text-slate-100">
+                Realisasi Drop Sulam Harian
+              </h3>
+              <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                {dailyDropPeriod
+                  ? (() => {
+                      const monthsShort = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+                      const s = Math.min(dailyDropPeriod.startMonth, dailyDropPeriod.endMonth);
+                      const e = Math.max(dailyDropPeriod.startMonth, dailyDropPeriod.endMonth);
+                      const label = s === e
+                        ? `${monthsShort[s]} ${dailyDropPeriod.year}`
+                        : `${monthsShort[s]} – ${monthsShort[e]} ${dailyDropPeriod.year}`;
+                      return `Rentang Periode: ${label}`;
+                    })()
+                  : dailyDropMode === 'today'
+                  ? `Hari Ini (${formatUiDateDDMMYYYY(dailyDropData.meta.todayYmd)})`
+                  : dailyDropMode === 'yesterday'
+                  ? `H-1 (${formatUiDateDDMMYYYY(dailyDropData.meta.yesterdayYmd)})`
+                  : `Gabungan Hari Ini & H-1 (${formatUiDateDDMMYYYY(dailyDropData.meta.yesterdayYmd)} – ${formatUiDateDDMMYYYY(dailyDropData.meta.todayYmd)})`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Kotak Klik Filter Hari Ini & H-1 (Default aktif keduanya / gabungan) */}
+            <button
+              type="button"
+              onClick={() => {
+                setDailyDropPeriod(null);
+                setDailyDropMode((prev) => (prev === 'today' ? 'both' : 'today'));
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                !dailyDropPeriod && (dailyDropMode === 'both' || dailyDropMode === 'today')
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                  : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+              }`}
+            >
+              Hari Ini
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDailyDropPeriod(null);
+                setDailyDropMode((prev) => (prev === 'yesterday' ? 'both' : 'yesterday'));
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                !dailyDropPeriod && (dailyDropMode === 'both' || dailyDropMode === 'yesterday')
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                  : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+              }`}
+            >
+              H-1
+            </button>
+
+            {/* Filter Rentang Periode (Month Range Picker) */}
+            <SulamPeriodPicker
+              value={dailyDropPeriod}
+              onChange={(next) => setDailyDropPeriod(next)}
+              emptyLabel="Rentang Periode"
+              variant="surface"
+              align="right"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-10 gap-4 items-stretch">
+          {/* KOLOM KIRI (30% -> col-span-3): DONAT PROPORSI DROP SULAM */}
+          <div className="lg:col-span-3 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800/80 shadow-sm flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2 mb-2">
+              <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-blue-500" />
+                <span>Proporsi Drop Bibit</span>
+              </h4>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500">
+                {dailyDropPeriod
+                  ? (() => {
+                      const monthsShort = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+                      const s = Math.min(dailyDropPeriod.startMonth, dailyDropPeriod.endMonth);
+                      const e = Math.max(dailyDropPeriod.startMonth, dailyDropPeriod.endMonth);
+                      return s === e
+                        ? `${monthsShort[s]} ${dailyDropPeriod.year}`
+                        : `${monthsShort[s]} – ${monthsShort[e]} ${dailyDropPeriod.year}`;
+                    })()
+                  : dailyDropMode === 'today'
+                  ? 'Hari Ini'
+                  : dailyDropMode === 'yesterday'
+                  ? 'H-1'
+                  : 'Hari Ini + H-1'}
+              </span>
+            </div>
+
+            <div className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-blue-500/5 border border-blue-500/10 flex-1">
+              <div className="relative w-[132px] h-[132px]">
+                {dailyDropData.donutSummary.totalRit > 0 && (
+                  <div
+                    className={`absolute inset-0 flex flex-col items-center justify-center pointer-events-none transition-opacity duration-200 z-0 ${
+                      isHoveringDailyDropDonut ? 'opacity-0' : 'opacity-100'
+                    }`}
+                  >
+                    <span className="text-base font-black font-mono text-slate-900 dark:text-white leading-tight">
+                      {dailyDropData.donutSummary.totalRit.toLocaleString('id-ID', {
+                        maximumFractionDigits: 2,
+                      })}
+                    </span>
+                    <span className="text-[9px] font-bold text-slate-400 uppercase">Rit</span>
+                  </div>
+                )}
+                {dailyDropData.donutSummary.chartData.length === 0 ? (
+                  <div className="w-full h-full flex items-center justify-center text-[11px] text-slate-400 text-center font-medium">
+                    Belum ada data
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%" className="relative z-10">
+                    <PieChart
+                      onMouseEnter={() => setIsHoveringDailyDropDonut(true)}
+                      onMouseLeave={() => setIsHoveringDailyDropDonut(false)}
+                    >
+                      <Pie
+                        data={dailyDropData.donutSummary.chartData}
+                        dataKey="rit"
+                        nameKey="name"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={36}
+                        outerRadius={56}
+                        paddingAngle={2}
+                        stroke="none"
+                      >
+                        {dailyDropData.donutSummary.chartData.map((entry: any, index: number) => (
+                          <Cell key={`daily-drop-cell-${index}`} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip content={<DailyDropDonutTooltip />} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+              <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400 mt-1.5 text-center">
+                Total:{' '}
+                <span className="font-extrabold font-mono text-blue-600 dark:text-blue-400">
+                  {dailyDropData.donutSummary.totalRit.toLocaleString('id-ID', {
+                    maximumFractionDigits: 2,
+                  })}{' '}
+                  Rit
+                </span>{' '}
+                •{' '}
+                <span className="font-extrabold font-mono text-emerald-600 dark:text-emerald-400">
+                  {dailyDropData.donutSummary.totalBtg.toLocaleString('id-ID')} Btg
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* KOLOM TENGAH (40% -> col-span-4): GRAFIK BATANG DROP SULAM PER WILAYAH */}
+          <div className="lg:col-span-4 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800/80 shadow-sm flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2 mb-2">
+              <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#00873D]" />
+                <span>Realisasi Drop per Wilayah</span>
+              </h4>
+              <span className="inline-flex items-center gap-1.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                <span className="w-2.5 h-2.5 rounded-xs bg-blue-600" />
+                <span>Drop (Rit)</span>
+              </span>
+            </div>
+
+            <div className="w-full h-[180px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={dailyDropData.wilayahBarData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke={isDark ? '#334155' : '#cbd5e1'}
+                    opacity={isDark ? 0.25 : 0.8}
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="wilayah"
+                    tick={{ fontSize: 10, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 700 }}
+                    axisLine={{ stroke: isDark ? '#475569' : '#94a3b8' }}
+                    tickLine={{ stroke: isDark ? '#475569' : '#94a3b8' }}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 10, fill: isDark ? '#94a3b8' : '#1e293b', fontWeight: 600 }}
+                    axisLine={{ stroke: isDark ? '#475569' : '#94a3b8' }}
+                    tickLine={{ stroke: isDark ? '#475569' : '#94a3b8' }}
+                  />
+                  <Tooltip
+                    formatter={(val: any, _name: any, props: any) => [
+                      `${Number(val).toLocaleString('id-ID', { maximumFractionDigits: 2 })} Rit (${Number(
+                        props?.payload?.dropBtg || 0
+                      ).toLocaleString('id-ID')} Btg)`,
+                      'Drop Sulam',
+                    ]}
+                    contentStyle={{
+                      backgroundColor: '#0f172a',
+                      borderColor: '#334155',
+                      borderRadius: '0.75rem',
+                      color: '#fff',
+                      fontSize: '11px',
+                      fontWeight: 'bold',
+                    }}
+                  />
+                  <Bar dataKey="dropRit" name="dropRit" fill={isDark ? '#3B82F6' : '#2563EB'} radius={[4, 4, 0, 0]} maxBarSize={22} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* KOLOM KANAN (30% -> col-span-3): LIST TRANSAKSI DROP SULAM */}
+          <div className="lg:col-span-3 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800/80 shadow-sm flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2 mb-2">
+              <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate" title="List Transaksi Drop Sulam">
+                List Transaksi Drop Sulam
+              </h4>
+              <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0">
+                {dailyDropData.transactions.length} Data
+              </span>
+            </div>
+
+            <div className="w-full flex-1 h-[180px] max-h-[180px] overflow-y-auto overflow-x-auto scrollbar-thin border border-slate-200/80 dark:border-slate-800 rounded-xl flex flex-col">
+              <table className={`w-full text-[10px] border-collapse whitespace-nowrap ${dailyDropData.transactions.length > 0 && dailyDropData.transactions.length <= 4 ? 'h-full flex-1' : ''}`}>
+                <thead>
+                  <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700 font-bold sticky top-0 z-10">
+                    <th className="py-1 px-1.5 text-center">No</th>
+                    <th className="py-1 px-1.5 text-center">Tanggal</th>
+                    <th className="py-1 px-1.5 text-center">Lokasi</th>
+                    <th className="py-1 px-1.5 text-center">Wil</th>
+                    <th className="py-1 px-1.5 text-left">Jenis BB</th>
+                    <th className="py-1 px-1.5 text-center">Rit</th>
+                    <th className="py-1 px-1.5 text-center">Penginput</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {dailyDropData.transactions.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-slate-400 font-medium">
+                        Belum ada transaksi drop pada periode ini
+                      </td>
+                    </tr>
+                  ) : (
+                    dailyDropData.transactions.map((trx, idx) => (
+                      <tr key={`daily-drop-trx-${trx.id || idx}`} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
+                        <td className="py-1 px-1.5 text-center font-mono text-slate-400">{idx + 1}</td>
+                        <td className="py-1 px-1.5 text-center font-mono text-slate-600 dark:text-slate-300">{trx.tanggal}</td>
+                        <td className="py-1 px-1.5 text-center font-bold text-emerald-700 dark:text-emerald-400">{trx.lokasi}</td>
+                        <td className="py-1 px-1.5 text-center text-slate-600 dark:text-slate-400">{trx.wilayah}</td>
+                        <td className="py-1 px-1.5 text-left text-slate-700 dark:text-slate-200 max-w-[95px] truncate" title={trx.bibitOrdered}>
+                          {trx.bibitOrdered}
+                        </td>
+                        <td className="py-1 px-1.5 text-center font-mono font-bold text-blue-600 dark:text-blue-400">
+                          {Number(trx.jumlahRit || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })}
+                        </td>
+                        <td className="py-1 px-1.5 text-center text-slate-600 dark:text-slate-400 truncate max-w-[75px]" title={trx.namaPenginput}>
+                          {trx.namaPenginput}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* 5. Filter Bar & Controls Untuk Main Table */}
       <div className={`p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-wrap items-center justify-between gap-3 relative ${isSearchDropdownOpen || isWilayahOpen ? 'z-50' : 'z-40'}`}>
         {/* Multi-Search Box Cepat dengan Tags Lokasi & Tombol Silang Lingkaran */}
@@ -1551,10 +1896,10 @@ export default function MonitorSulamView() {
                 if (e.key === 'Enter' && search.trim()) {
                   e.preventDefault();
                   const val = search.trim().toUpperCase();
-                  if (!selectedSearchLocations.includes(val)) {
+                  if (val.startsWith('0') && !selectedSearchLocations.includes(val)) {
                     setSelectedSearchLocations((prev) => [...prev, val]);
+                    setSearch('');
                   }
-                  setSearch('');
                   setIsSearchDropdownOpen(true);
                   setPage(1);
                 } else if (e.key === 'Backspace' && !search && selectedSearchLocations.length > 0) {

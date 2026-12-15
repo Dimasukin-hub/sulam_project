@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   ResponsiveContainer,
   PieChart,
@@ -10,12 +10,18 @@ import {
 } from 'recharts';
 import {
   BarChart3,
+  Check,
+  ChevronDown,
   ClipboardList,
+  Filter,
   MapPin,
   PieChart as PieChartIcon,
   Sprout,
 } from 'lucide-react';
 import SulamSelectDropdown from '@/components/sulam/SulamSelectDropdown';
+import UmurForcingSlider from '@/components/sulam/UmurForcingSlider';
+
+const WILAYAH_LIST = ['AW01', 'AW02', 'AW03', 'AW04', 'AW05', 'AW06', 'AW07'];
 
 interface ProgressRegionMetrics {
   sulamRit: number;
@@ -42,12 +48,14 @@ interface OrderListItem {
   jmlOrder: number;
   real: number | null;
   pct: number | null;
+  umurForcing: number | null;
 }
 
 interface LokasiWilayahRow {
   id: number;
   lokasi: string;
   drop: number;
+  umurForcing: number | null;
   jmlBtg: number | null;
   realSulamBtg: number | null;
   sisaSaldoBtg: number | null;
@@ -71,6 +79,11 @@ function formatIntOrDecimalBtg(val: number | null | undefined): string {
   return Number(val).toLocaleString('id-ID', {
     maximumFractionDigits: 1,
   });
+}
+
+function formatUmurForcingVal(val: number | null | undefined): string {
+  if (val === null || val === undefined || !Number.isFinite(val)) return '-';
+  return String(Math.round(val));
 }
 
 const CustomDonutBibitTooltip = ({ active, payload }: any) => {
@@ -290,7 +303,7 @@ function RegionOrderTableCard({
               <th className="py-2 px-2.5 border-b border-r border-slate-200 dark:border-slate-700">Jenis BB</th>
               <th className="py-2 px-2.5 border-b border-r border-slate-200 dark:border-slate-700">Jml Order</th>
               <th className="py-2 px-2.5 border-b border-r border-slate-200 dark:border-slate-700">Real</th>
-              <th className="py-2 px-2.5 border-b border-slate-200 dark:border-slate-700">%</th>
+              <th className="py-2 px-2.5 border-b border-slate-200 dark:border-slate-700">Umur Forcing</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -316,10 +329,10 @@ function RegionOrderTableCard({
                     {formatNumId(r.jmlOrder, 2)}
                   </td>
                   <td className="py-1.5 px-2.5 font-mono font-bold text-amber-700 dark:text-amber-300 border-r border-slate-100 dark:border-slate-800">
-                    {formatIntOrDecimalBtg(r.real)}
+                    {formatNumId(r.real, 2)}
                   </td>
                   <td className="py-1.5 px-2.5 font-mono font-bold text-slate-800 dark:text-slate-100">
-                    {r.pct !== null ? `${formatNumId(r.pct, 1)}%` : '-'}
+                    {formatUmurForcingVal(r.umurForcing)}
                   </td>
                 </tr>
               ))
@@ -354,6 +367,7 @@ function WilayahLokasiCard({ group }: { group: WilayahTableGroup }) {
             <tr>
               <th className="py-1.5 px-2 border-b border-r border-slate-200 dark:border-slate-700">Lokasi</th>
               <th className="py-1.5 px-2 border-b border-r border-slate-200 dark:border-slate-700">Drop</th>
+              <th className="py-1.5 px-2 border-b border-r border-slate-200 dark:border-slate-700">Umur Forcing</th>
               <th className="py-1.5 px-2 border-b border-r border-slate-200 dark:border-slate-700">Jml Btg</th>
               <th className="py-1.5 px-2 border-b border-r border-slate-200 dark:border-slate-700">Real Sulam (Btg)</th>
               <th className="py-1.5 px-2 border-b border-slate-200 dark:border-slate-700">Sisa Saldo (Btg)</th>
@@ -362,7 +376,7 @@ function WilayahLokasiCard({ group }: { group: WilayahTableGroup }) {
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
             {group.rows.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-6 text-slate-400 font-medium">
+                <td colSpan={6} className="py-6 text-slate-400 font-medium">
                   Belum ada data.
                 </td>
               </tr>
@@ -374,6 +388,9 @@ function WilayahLokasiCard({ group }: { group: WilayahTableGroup }) {
                   </td>
                   <td className="py-1.5 px-2 font-mono font-bold text-amber-700 dark:text-amber-300 border-r border-slate-100 dark:border-slate-800">
                     {formatNumId(r.drop, 2)}
+                  </td>
+                  <td className="py-1.5 px-2 font-mono font-bold text-emerald-700 dark:text-emerald-300 border-r border-slate-100 dark:border-slate-800">
+                    {formatUmurForcingVal(r.umurForcing)}
                   </td>
                   <td className="py-1.5 px-2 font-mono font-semibold text-slate-700 dark:text-slate-200 border-r border-slate-100 dark:border-slate-800">
                     {formatIntOrDecimalBtg(r.jmlBtg)}
@@ -396,6 +413,11 @@ function WilayahLokasiCard({ group }: { group: WilayahTableGroup }) {
 
 export default function PlantingMonitoringView() {
   const [selectedProses, setSelectedProses] = useState<string>('Proses');
+  const [selectedWilayah, setSelectedWilayah] = useState<string[]>([]);
+  const [isWilayahOpen, setIsWilayahOpen] = useState(false);
+  const wilayahDropdownRef = useRef<HTMLDivElement>(null);
+  const [umurMin, setUmurMin] = useState<number>(-12);
+  const [umurMax, setUmurMax] = useState<number>(0);
   const [prosesList, setProsesList] = useState<string[]>(['Proses', 'Selesai']);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -429,6 +451,11 @@ export default function PlantingMonitoringView() {
 
       const params = new URLSearchParams();
       if (selectedProses) params.set('proses', selectedProses);
+      if (selectedWilayah.length > 0) params.set('wilayah', selectedWilayah.join(','));
+      if (umurMin > -12 || umurMax < 0) {
+        params.set('umurMin', String(umurMin));
+        params.set('umurMax', String(umurMax));
+      }
       const res = await fetch(`/api/sulam/planting-monitoring?${params.toString()}`);
       const json = await res.json();
       if (json.success) {
@@ -446,7 +473,30 @@ export default function PlantingMonitoringView() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [selectedProses]);
+  }, [selectedProses, selectedWilayah, umurMin, umurMax]);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (isWilayahOpen && wilayahDropdownRef.current && !wilayahDropdownRef.current.contains(target)) {
+        setIsWilayahOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [isWilayahOpen]);
+
+  const handleToggleWilayah = (wil: string) => {
+    setSelectedWilayah((prev) =>
+      prev.includes(wil) ? prev.filter((w) => w !== wil) : [...prev, wil]
+    );
+  };
+
+  const handleSelectAllWilayah = () => {
+    setSelectedWilayah((prev) =>
+      prev.length === WILAYAH_LIST.length || prev.length === 0 ? [] : [...WILAYAH_LIST]
+    );
+  };
 
   useEffect(() => {
     fetchData(false);
@@ -491,12 +541,79 @@ export default function PlantingMonitoringView() {
           </div>
         </div>
 
-        <div className="flex items-center shrink-0">
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          {/* Filter Umur Forcing (Volume slider sama seperti ListSulam) */}
+          <div className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+            <UmurForcingSlider
+              minVal={umurMin}
+              maxVal={umurMax}
+              onChange={(nextMin, nextMax) => {
+                setUmurMin(nextMin);
+                setUmurMax(nextMax);
+              }}
+            />
+          </div>
+
+          {/* Filter Wilayah */}
+          <div className="relative" ref={wilayahDropdownRef}>
+            <button
+              type="button"
+              onClick={() => setIsWilayahOpen((prev) => !prev)}
+              className="inline-flex items-center justify-between gap-2 px-3.5 py-2.5 min-h-[40px] min-w-[155px] rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/70 transition-colors cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5 leading-none">
+                <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span>
+                  {selectedWilayah.length === 0 || selectedWilayah.length === WILAYAH_LIST.length
+                    ? 'Semua Wilayah'
+                    : selectedWilayah.join(', ')}
+                </span>
+              </span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
+                  isWilayahOpen ? 'rotate-180 text-emerald-600' : ''
+                }`}
+              />
+            </button>
+
+            {isWilayahOpen && (
+              <div className="absolute left-0 sm:right-0 sm:left-auto top-full mt-1.5 w-52 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl z-40 py-1 divide-y divide-slate-100 dark:divide-slate-800">
+                <button
+                  type="button"
+                  onClick={handleSelectAllWilayah}
+                  className="w-full px-3.5 py-2 text-left text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between cursor-pointer"
+                >
+                  <span>Semua Wilayah</span>
+                  {(selectedWilayah.length === 0 || selectedWilayah.length === WILAYAH_LIST.length) && (
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                </button>
+                <div className="py-1">
+                  {WILAYAH_LIST.map((w) => {
+                    const checked = selectedWilayah.includes(w);
+                    return (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() => handleToggleWilayah(w)}
+                        className="w-full px-3.5 py-1.5 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 flex items-center justify-between cursor-pointer"
+                      >
+                        <span>{w}</span>
+                        {checked && <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Filter Status Proses */}
           <SulamSelectDropdown
             value={selectedProses}
             options={prosesDropdownOptions}
             onChange={(val) => setSelectedProses(val)}
-            triggerClassName="py-2.5 min-h-[40px] bg-slate-50 dark:bg-slate-800 border min-w-[185px] leading-normal"
+            triggerClassName="py-2.5 min-h-[40px] bg-slate-50 dark:bg-slate-800 border min-w-[165px] leading-normal"
           />
         </div>
       </div>

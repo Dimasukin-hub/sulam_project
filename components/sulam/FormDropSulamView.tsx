@@ -47,11 +47,12 @@ interface MasterLokasiItem {
 interface DropSlotState {
   id: string;
   lokasi: string;
+  lokasiSearch: string;
   wilayah: string;
   tanggal: string;
   jenisBibitOrder: string;
-  ritCD: number | '';
-  ritFuso: number | '';
+  ritCD: string;
+  ritFuso: string;
   lastOrderDate?: string | null;
   lastOrderRit?: number | null;
   orderedSpeks: string[];
@@ -65,6 +66,7 @@ function createEmptyDropSlot(): DropSlotState {
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     lokasi: '',
+    lokasiSearch: '',
     wilayah: '',
     tanggal: '',
     jenisBibitOrder: '',
@@ -77,6 +79,19 @@ function createEmptyDropSlot(): DropSlotState {
     calMonth: now.getMonth(),
     calYear: now.getFullYear(),
   };
+}
+
+function sanitizeDecimalInput(raw: string): string {
+  const replaced = raw.replace(/,/g, '.').replace(/[^\d.]/g, '');
+  const parts = replaced.split('.');
+  if (parts.length <= 1) return replaced;
+  return `${parts[0]}.${parts.slice(1).join('')}`;
+}
+
+function parsePositiveDecimal(raw: string | number | ''): number {
+  const cleaned = String(raw ?? '').replace(/,/g, '.').trim();
+  const num = parseFloat(cleaned);
+  return Number.isFinite(num) && num > 0 ? num : 0;
 }
 
 const MONTH_NAMES = [
@@ -118,8 +133,8 @@ export default function FormDropSulamView() {
   const [editWilayah, setEditWilayah] = useState('');
   const [editTanggal, setEditTanggal] = useState('');
   const [editJenisOrder, setEditJenisOrder] = useState('');
-  const [editRitCD, setEditRitCD] = useState<number | ''>('');
-  const [editRitFuso, setEditRitFuso] = useState<number | ''>('');
+  const [editRitCD, setEditRitCD] = useState<string>('');
+  const [editRitFuso, setEditRitFuso] = useState<string>('');
   const [isEditSaving, setIsEditSaving] = useState(false);
   const [deletingItem, setDeletingItem] = useState<any | null>(null);
   const [isDeletingItem, setIsDeletingItem] = useState(false);
@@ -198,6 +213,7 @@ export default function FormDropSulamView() {
     const meta = lokasiList.find((m) => m.lokasi.trim().toUpperCase() === lok.trim().toUpperCase());
     updateSlot(slotId, {
       lokasi: lok,
+      lokasiSearch: lok,
       wilayah: wil || meta?.wilayah || '',
       lastOrderDate: meta?.lastOrderDate || null,
       lastOrderRit: meta?.lastOrderRit ?? null,
@@ -242,6 +258,7 @@ export default function FormDropSulamView() {
     slots.filter(
       (s) =>
         s.lokasi.trim() !== '' ||
+        s.lokasiSearch.trim() !== '' ||
         s.tanggal.trim() !== '' ||
         s.ritCD !== '' ||
         s.ritFuso !== '' ||
@@ -261,22 +278,41 @@ export default function FormDropSulamView() {
       return;
     }
 
+    const scopedList = lockedWilayah
+      ? lokasiList.filter((item) => String(item.wilayah || '').trim().toUpperCase() === lockedWilayah)
+      : lokasiList;
+
     for (let i = 0; i < filled.length; i++) {
       const s = filled[i];
-      if (!s.lokasi.trim()) {
-        setFormMessage({ type: 'error', text: `Kotak Drop #${i + 1}: Lokasi wajib dipilih!` });
+      const cleanLok = s.lokasi.trim().toUpperCase();
+      if (!cleanLok) {
+        setFormMessage({
+          type: 'error',
+          text: `Kotak Drop #${i + 1}: Kode lokasi wajib diawali 0 dan dipilih dari daftar dropdown!`,
+        });
+        return;
+      }
+      if (!cleanLok.startsWith('0')) {
+        setFormMessage({ type: 'error', text: `Lokasi ${cleanLok}: Kode lokasi wajib diawali angka 0.` });
+        return;
+      }
+      if (!scopedList.some((item) => item.lokasi.trim().toUpperCase() === cleanLok)) {
+        setFormMessage({
+          type: 'error',
+          text: `Lokasi ${cleanLok}: Hanya dapat memilih lokasi yang tersedia pada daftar dropdown.`,
+        });
         return;
       }
       if (!s.tanggal) {
-        setFormMessage({ type: 'error', text: `Lokasi ${s.lokasi}: Tanggal drop wajib dipilih!` });
+        setFormMessage({ type: 'error', text: `Lokasi ${cleanLok}: Tanggal drop wajib dipilih!` });
         return;
       }
-      const nCD = Number(s.ritCD) || 0;
-      const nFuso = Number(s.ritFuso) || 0;
+      const nCD = parsePositiveDecimal(s.ritCD);
+      const nFuso = parsePositiveDecimal(s.ritFuso);
       if (nCD <= 0 && nFuso <= 0) {
         setFormMessage({
           type: 'error',
-          text: `Lokasi ${s.lokasi}: Minimal salah satu jenis rit (CD atau Fuso) harus lebih dari 0!`,
+          text: `Lokasi ${cleanLok}: Minimal salah satu jenis rit (CD atau Fuso) harus lebih dari 0!`,
         });
         return;
       }
@@ -294,8 +330,8 @@ export default function FormDropSulamView() {
           lokasi: s.lokasi.trim().toUpperCase(),
           wilayah: s.wilayah.trim().toUpperCase(),
           tanggal: s.tanggal,
-          cd: Number(s.ritCD) || 0,
-          fuso: Number(s.ritFuso) || 0,
+          cd: parsePositiveDecimal(s.ritCD),
+          fuso: parsePositiveDecimal(s.ritFuso),
           jenisBibitOrder: s.jenisBibitOrder.trim(),
           orderId: matchedSpecKey ? s.spekSummaries[matchedSpecKey]?.latestOrderId : null,
         };
@@ -337,8 +373,8 @@ export default function FormDropSulamView() {
     setEditWilayah(item.wilayah || '');
     setEditTanggal(item.tanggal ? new Date(item.tanggal).toISOString().slice(0, 10) : '');
     setEditJenisOrder(item.jenisBibitOrder || '');
-    setEditRitCD(item.cd ?? 0);
-    setEditRitFuso(item.fuso ?? 0);
+    setEditRitCD(item.cd !== null && item.cd !== undefined ? String(item.cd) : '0');
+    setEditRitFuso(item.fuso !== null && item.fuso !== undefined ? String(item.fuso) : '0');
   }
 
   async function handleEditLokasiChange(lok: string) {
@@ -361,8 +397,8 @@ export default function FormDropSulamView() {
   async function handleSaveEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!editingItem || !editLokasi.trim() || !editTanggal) return;
-    const nCD = Number(editRitCD) || 0;
-    const nFuso = Number(editRitFuso) || 0;
+    const nCD = parsePositiveDecimal(editRitCD);
+    const nFuso = parsePositiveDecimal(editRitFuso);
     if (nCD <= 0 && nFuso <= 0) {
       alert('Minimal salah satu jenis rit (CD atau Fuso) harus lebih dari 0!');
       return;
@@ -484,11 +520,13 @@ export default function FormDropSulamView() {
             const scopedLokasiList = lockedWilayah
               ? lokasiList.filter((item) => String(item.wilayah || '').trim().toUpperCase() === lockedWilayah)
               : lokasiList;
-            const filteredLokasiList = scopedLokasiList.filter(
-              (item) =>
-                item.lokasi.toLowerCase().includes(slot.lokasi.toLowerCase()) ||
-                (item.wilayah && item.wilayah.toLowerCase().includes(slot.lokasi.toLowerCase()))
-            );
+            const lokasiQuery = slot.lokasiSearch.trim().toUpperCase();
+            const isMissingLeadingZero = Boolean(lokasiQuery && !lokasiQuery.startsWith('0'));
+            const filteredLokasiList = isMissingLeadingZero
+              ? []
+              : scopedLokasiList.filter((item) =>
+                  !lokasiQuery ? true : item.lokasi.trim().toUpperCase().startsWith(lokasiQuery)
+                );
             const isLokOpen = openLokasiSlotId === slot.id;
             const isCalOpen = openCalendarSlotId === slot.id;
 
@@ -496,8 +534,8 @@ export default function FormDropSulamView() {
 
             // Live Fuso -> CD calculation preview
             const cap = findSpekCapacity(spekCapMap, slot.jenisBibitOrder);
-            const nCD = Number(slot.ritCD) || 0;
-            const nFuso = Number(slot.ritFuso) || 0;
+            const nCD = parsePositiveDecimal(slot.ritCD);
+            const nFuso = parsePositiveDecimal(slot.ritFuso);
             const convertedRitTotal = computeConvertedDropRit(nCD, nFuso, cap.cd, cap.fuso);
 
             return (
@@ -534,31 +572,42 @@ export default function FormDropSulamView() {
                     <div className="relative">
                       <input
                         type="text"
-                        value={slot.lokasi}
+                        value={isLokOpen ? slot.lokasiSearch : slot.lokasi || ''}
                         onChange={(e) => {
                           const val = e.target.value.toUpperCase();
-                          updateSlot(slot.id, {
-                            lokasi: val,
-                            lastOrderDate: null,
-                            lastOrderRit: null,
-                            orderedSpeks: [],
-                          });
+                          const trimmed = val.trim();
+                          const match = trimmed.startsWith('0')
+                            ? scopedLokasiList.find((item) => item.lokasi.trim().toUpperCase() === trimmed)
+                            : undefined;
+                          if (match) {
+                            handleSelectLokasi(slot.id, match.lokasi, match.wilayah);
+                          } else {
+                            updateSlot(slot.id, {
+                              lokasi: '',
+                              lokasiSearch: val,
+                              wilayah: '',
+                              lastOrderDate: null,
+                              lastOrderRit: null,
+                              orderedSpeks: [],
+                              spekSummaries: {},
+                            });
+                          }
                           setOpenLokasiSlotId(slot.id);
-                          const match = lokasiList.find(
-                            (item) => item.lokasi.trim().toUpperCase() === val.trim()
-                          );
-                          if (match) handleSelectLokasi(slot.id, match.lokasi, match.wilayah);
                         }}
-                        onFocus={() => setOpenLokasiSlotId(slot.id)}
+                        onFocus={() => {
+                          updateSlot(slot.id, { lokasiSearch: slot.lokasi || '' });
+                          setOpenLokasiSlotId(slot.id);
+                        }}
                         placeholder="Pilih Lokasi"
                         className="w-full pl-3.5 pr-9 py-2.5 rounded-xl bg-white dark:bg-slate-800 border-2 border-slate-300 dark:border-slate-600 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:border-emerald-600 focus:outline-none"
                       />
-                      {slot.lokasi ? (
+                      {(slot.lokasi || slot.lokasiSearch) ? (
                         <button
                           type="button"
                           onClick={() => {
                             updateSlot(slot.id, {
                               lokasi: '',
+                              lokasiSearch: '',
                               wilayah: '',
                               lastOrderDate: null,
                               lastOrderRit: null,
@@ -578,8 +627,14 @@ export default function FormDropSulamView() {
 
                     {isLokOpen && (
                       <div className="absolute left-0 right-0 top-full mt-1.5 max-h-48 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border-2 border-slate-300 dark:border-slate-700 shadow-xl z-50 divide-y divide-slate-100 dark:divide-slate-800">
-                        {filteredLokasiList.length === 0 ? (
-                          <div className="px-3 py-2 text-xs text-slate-400 text-center">Lokasi tidak ditemukan</div>
+                        {isMissingLeadingZero ? (
+                          <div className="px-3 py-2.5 text-xs font-semibold text-rose-600 dark:text-rose-400 text-center">
+                            Kode lokasi harus diawali angka 0 dan dipilih dari daftar dropdown
+                          </div>
+                        ) : filteredLokasiList.length === 0 ? (
+                          <div className="px-3 py-2 text-xs text-slate-400 text-center">
+                            Lokasi tidak ditemukan pada daftar dropdown
+                          </div>
                         ) : (
                           filteredLokasiList.map((item) => (
                             <button
@@ -790,16 +845,16 @@ export default function FormDropSulamView() {
                         Rit CD
                       </span>
                       <input
-                        type="number"
-                        min="0"
+                        type="text"
+                        inputMode="decimal"
                         value={slot.ritCD}
                         onChange={(e) =>
                           updateSlot(slot.id, {
-                            ritCD: e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0),
+                            ritCD: sanitizeDecimalInput(e.target.value),
                           })
                         }
                         placeholder="0"
-                        className="w-full text-center text-base sm:text-lg font-mono font-black text-slate-900 dark:text-white bg-transparent focus:outline-none py-1 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        className="w-full text-center text-base sm:text-lg font-mono font-black text-slate-900 dark:text-white bg-transparent focus:outline-none py-1"
                       />
                       <span className="text-[10px] text-slate-400 block text-center mt-0.5 font-semibold">Rit</span>
                     </div>
@@ -809,16 +864,16 @@ export default function FormDropSulamView() {
                         Rit Fuso
                       </span>
                       <input
-                        type="number"
-                        min="0"
+                        type="text"
+                        inputMode="decimal"
                         value={slot.ritFuso}
                         onChange={(e) =>
                           updateSlot(slot.id, {
-                            ritFuso: e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0),
+                            ritFuso: sanitizeDecimalInput(e.target.value),
                           })
                         }
                         placeholder="0"
-                        className="w-full text-center text-base sm:text-lg font-mono font-black text-slate-900 dark:text-white bg-transparent focus:outline-none py-1 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        className="w-full text-center text-base sm:text-lg font-mono font-black text-slate-900 dark:text-white bg-transparent focus:outline-none py-1"
                       />
                       <span className="text-[10px] text-slate-400 block text-center mt-0.5 font-semibold">Rit</span>
                     </div>
@@ -1041,25 +1096,21 @@ export default function FormDropSulamView() {
                 <div>
                   <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Rit CD</label>
                   <input
-                    type="number"
-                    min="0"
+                    type="text"
+                    inputMode="decimal"
                     value={editRitCD}
-                    onChange={(e) =>
-                      setEditRitCD(e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0))
-                    }
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-900 dark:text-slate-100 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    onChange={(e) => setEditRitCD(sanitizeDecimalInput(e.target.value))}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-900 dark:text-slate-100"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Rit Fuso</label>
                   <input
-                    type="number"
-                    min="0"
+                    type="text"
+                    inputMode="decimal"
                     value={editRitFuso}
-                    onChange={(e) =>
-                      setEditRitFuso(e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0))
-                    }
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-900 dark:text-slate-100 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    onChange={(e) => setEditRitFuso(sanitizeDecimalInput(e.target.value))}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-900 dark:text-slate-100"
                   />
                 </div>
               </div>

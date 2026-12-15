@@ -98,7 +98,7 @@ export async function GET(request: NextRequest) {
       const droppedSpeksMap = new Map<string, Set<string>>();
       const dropSummaryMap = new Map<
         string,
-        { ritTotal: number; btgTotal: number; spek: string | null; stdRit: number }
+        { ritTotal: number; btgTotal: number; spek: string | null; stdRit: number; lastDate: Date | null }
       >();
       for (const drp of allDrops) {
         const k = drp.lokasi.trim().toUpperCase();
@@ -112,6 +112,7 @@ export async function GET(request: NextRequest) {
           btgTotal: 0,
           spek: drp.bibitOrdered || null,
           stdRit: drp.stdRit || getCd(drp.bibitOrdered),
+          lastDate: drp.tanggal ?? null,
         };
         const rit = drp.jumlahRit || 0;
         const std = drp.stdRit || prev.stdRit || 2000;
@@ -119,6 +120,9 @@ export async function GET(request: NextRequest) {
         prev.ritTotal = Number((prev.ritTotal + rit).toFixed(2));
         prev.btgTotal += btg;
         if (!prev.spek && drp.bibitOrdered) prev.spek = drp.bibitOrdered;
+        if (drp.tanggal && (!prev.lastDate || drp.tanggal.getTime() > prev.lastDate.getTime())) {
+          prev.lastDate = drp.tanggal;
+        }
         dropSummaryMap.set(k, prev);
       }
 
@@ -136,6 +140,7 @@ export async function GET(request: NextRequest) {
           wilayah: string | null;
           lastOrderDate: string | null;
           lastOrderRit: number | null;
+          lastDropDate: string | null;
           dropRitTotal: number;
           dropBtgTotal: number;
           dropSpek: string | null;
@@ -157,6 +162,7 @@ export async function GET(request: NextRequest) {
           wilayah: wil,
           lastOrderDate: ordInfo?.date ? ordInfo.date.toISOString() : null,
           lastOrderRit: ordInfo ? ordInfo.rit : null,
+          lastDropDate: drpInfo?.lastDate ? drpInfo.lastDate.toISOString() : null,
           dropRitTotal: drpInfo?.ritTotal || 0,
           dropBtgTotal,
           dropSpek: drpInfo?.spek || ordInfo?.spek || null,
@@ -399,6 +405,7 @@ export async function GET(request: NextRequest) {
       : realRows;
 
     const dropRitTotal = Number(primaryDrops.reduce((acc, d) => acc + (d.jumlahRit || 0), 0).toFixed(2));
+    const latestDropDateRaw = primaryDrops.find((d) => Boolean(d.tanggal))?.tanggal ?? dropRows.find((d) => Boolean(d.tanggal))?.tanggal ?? null;
     const dropSpek = primaryDrops[0]?.bibitOrdered || spekBB || null;
     const dropStdRit = primaryDrops[0]?.stdRit || stdRitCD || 2000;
     const dropBtgTotal = primaryDrops.reduce(
@@ -451,6 +458,7 @@ export async function GET(request: NextRequest) {
         stdRitFuso,
         lastOrderDate: lastOrderDate ? new Date(lastOrderDate).toISOString() : null,
         lastOrderRit,
+        lastDropDate: latestDropDateRaw ? new Date(latestDropDateRaw).toISOString() : null,
         dropRitTotal,
         dropBtgTotal,
         dropSpek,
@@ -485,6 +493,7 @@ export async function GET(request: NextRequest) {
               permintaanRit: dbRow?.permintaanRit ?? r.permintaanRit ?? 0,
               dropReal: dbRow?.dropReal ?? r.dropReal ?? 0,
               sulamReal: dbRow?.sulamReal ?? r.sulamReal ?? 0,
+              totalHasilBtg: r.totalHasilBtg ?? 0,
               tglOrder: dbRow?.tglOrder ? new Date(dbRow.tglOrder).toISOString() : r.tglOrder,
               namaPenginput: r.namaPenginput || '-',
               keteranganProses: dbRow?.keteranganProses || r.keteranganProses || '-',

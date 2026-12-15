@@ -58,10 +58,16 @@ const PIC_ROLE_META: Record<
     shortLabel: 'Level 2 • Ka Bag Planting PG',
     signatureTitle: 'Disetujui,',
   },
+  manajer_fm: {
+    level: 3,
+    label: 'Manager FM',
+    shortLabel: 'Level 3 • Manager FM',
+    signatureTitle: 'Mengetahui,',
+  },
   manajer_fe: {
     level: 3,
-    label: 'Manager FE',
-    shortLabel: 'Level 3 • Manager FE',
+    label: 'Manager FM',
+    shortLabel: 'Level 3 • Manager FM',
     signatureTitle: 'Mengetahui,',
   },
 };
@@ -69,7 +75,7 @@ const PIC_ROLE_META: Record<
 const LEVEL_TO_ROLE: Record<1 | 2 | 3, string> = {
   1: 'kepala_wilayah',
   2: 'ka_bag_planting_pg',
-  3: 'manajer_fe',
+  3: 'manajer_fm',
 };
 
 const APPROVAL_FILTER_STORAGE_KEY = 'sulam_approval_order_filters_v2';
@@ -288,7 +294,7 @@ export default function ApprovalOrderView() {
       { value: '', label: 'Semua Nama Signature / PIC', role: '', wilayah: '' },
       { value: 'ROLE::kepala_wilayah', label: 'Ka Wil (Semua Wilayah)', role: 'kepala_wilayah', wilayah: '' },
       { value: 'ROLE::ka_bag_planting_pg', label: 'Ka Bag Planting PG', role: 'ka_bag_planting_pg', wilayah: '' },
-      { value: 'ROLE::manajer_fe', label: 'Manager FE', role: 'manajer_fe', wilayah: '' },
+      { value: 'ROLE::manajer_fm', label: 'Manager FM', role: 'manajer_fm', wilayah: '' },
     ];
     for (const u of picUsers) {
       const meta = PIC_ROLE_META[u.role];
@@ -405,7 +411,7 @@ export default function ApprovalOrderView() {
   const handleActionLevel = async (
     t: any,
     level: 1 | 2 | 3,
-    action: 'APPROVE' | 'TOLAK' | 'REVISI' = 'APPROVE',
+    action: 'APPROVE' | 'TOLAK' | 'REVISI' | 'REVERT' = 'APPROVE',
     reason = ''
   ) => {
     try {
@@ -532,7 +538,7 @@ export default function ApprovalOrderView() {
             </div>
             <h1 className="text-2xl font-black tracking-tight">Approval Order Sulam</h1>
             <p className="text-xs text-white/85 mt-1 max-w-2xl">
-              Alur approval: Level 1 Ka Wil → Level 2 Ka Bag Planting PG (Approved &amp; otomatis masuk Monitoring Sulam) → Mengetahui Manager FE.
+              Alur approval: Level 1 Ka Wil → Level 2 Ka Bag Planting PG (Approved &amp; otomatis masuk Monitoring Sulam) → Mengetahui Manager FM.
             </p>
           </div>
           {PIC_ROLE_META[userRole] && (
@@ -757,7 +763,7 @@ export default function ApprovalOrderView() {
                 { value: '', label: 'Semua PIC Approval' },
                 { value: 'kepala_wilayah', label: 'Ka Wil' },
                 { value: 'ka_bag_planting_pg', label: 'Ka Bag Planting PG' },
-                { value: 'manajer_fe', label: 'Manager FE' },
+                { value: 'manajer_fm', label: 'Manager FM' },
               ]}
               onChange={handlePicRoleChange}
             />
@@ -891,11 +897,23 @@ export default function ApprovalOrderView() {
                 },
                 {
                   level: 3 as const,
-                  label: 'Manager FE',
+                  label: 'Manager FM',
                   approvedBy: t.managerPmApprovedByName,
                   approvedAt: t.managerPmApprovedAt,
                 },
               ];
+              const isSuperAdminActor = userRole === 'super_admin';
+              const ticketStatusUpper = String(t.status || '').toUpperCase();
+              const lastCompletedLevel: 1 | 2 | 3 | null =
+                !['DITOLAK', 'CLOSE'].includes(ticketStatusUpper)
+                  ? t.managerPmApprovedAt
+                    ? 3
+                    : t.kaBagPlantingApprovedAt
+                    ? 2
+                    : t.kaDivApprovedAt
+                    ? 1
+                    : null
+                  : null;
 
               return (
                 <div
@@ -970,7 +988,7 @@ export default function ApprovalOrderView() {
                     </div>
                   )}
 
-                  {/* Hierarchy Captions + 4 Boxes: Kasbun Wil (Diajukan) | Ka Wil & Ka Bag Planting PG (Disetujui) | Manager FE (Mengetahui) */}
+                  {/* Hierarchy Captions + 4 Boxes: Kasbun Wil (Diajukan) | Ka Wil & Ka Bag Planting PG (Disetujui) | Manager FM (Mengetahui) */}
                   <div className="pt-1 space-y-1">
                     <div className="hidden lg:grid lg:grid-cols-4 gap-2 text-[10.5px] font-bold text-slate-600 dark:text-slate-400 text-center">
                       <div className="col-span-1">Diajukan,</div>
@@ -996,10 +1014,12 @@ export default function ApprovalOrderView() {
                         </div>
                       </div>
 
-                      {/* Kotak 2..4: Level 1 Ka Wil, Level 2 Ka Bag Planting PG, Level 3 Manager FE */}
+                      {/* Kotak 2..4: Level 1 Ka Wil, Level 2 Ka Bag Planting PG, Level 3 Manager FM */}
                       {approvalStages.map((st) => {
                         const isDone = Boolean(st.approvedAt);
                         const isCurrent = !isDone && nextLevel === st.level;
+                        const canRevertThisStage =
+                          isSuperAdminActor && isDone && lastCompletedLevel === st.level;
                         return (
                           <div
                             key={st.level}
@@ -1036,9 +1056,31 @@ export default function ApprovalOrderView() {
                             </div>
 
                             {isDone ? (
-                              <div className="mt-1 text-[10px] text-slate-600 dark:text-slate-300 font-semibold leading-tight">
-                                <div className="truncate">{st.approvedBy || '-'}</div>
-                                <div className="text-slate-400">{formatWibDateTime(st.approvedAt)}</div>
+                              <div className="mt-1 text-[10px] text-slate-600 dark:text-slate-300 font-semibold leading-tight flex items-start justify-between gap-1.5">
+                                <div className="min-w-0">
+                                  <div className="truncate">{st.approvedBy || '-'}</div>
+                                  <div className="text-slate-400">{formatWibDateTime(st.approvedAt)}</div>
+                                </div>
+                                {canRevertThisStage && (
+                                  <button
+                                    type="button"
+                                    disabled={actionLoadingId === t.id}
+                                    onClick={() => {
+                                      const confirmMsg =
+                                        st.level === 2
+                                          ? `Batalkan Approval Level 2 (${st.label}) untuk ${t.nomorTiket}? Data yang sudah masuk ke MasterDataOrderSulam & ListSulam akan ditarik kembali.`
+                                          : `Batalkan Approval Level ${st.level} (${st.label}) untuk ${t.nomorTiket}?`;
+                                      if (window.confirm(confirmMsg)) {
+                                        handleActionLevel(t, st.level, 'REVERT');
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 dark:text-rose-300 dark:border-rose-800 text-[9.5px] font-extrabold shrink-0 cursor-pointer transition-colors disabled:opacity-50"
+                                    title={`Batalkan ${st.label}`}
+                                  >
+                                    <RotateCcw className="w-2.5 h-2.5" />
+                                    <span>Batal</span>
+                                  </button>
+                                )}
                               </div>
                             ) : (
                               <div className="mt-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
@@ -1052,7 +1094,7 @@ export default function ApprovalOrderView() {
                               </div>
                             )}
 
-                            {/* Poin 8: Link Form Cetak di kotak Manager FE sebagai bentuk mengetahui */}
+                            {/* Poin 8: Link Form Cetak di kotak Manager FM sebagai bentuk mengetahui */}
                             {st.level === 3 && (
                               <div className="mt-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-700/60">
                                 <button

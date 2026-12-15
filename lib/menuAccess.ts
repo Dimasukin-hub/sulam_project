@@ -219,7 +219,7 @@ export function getDefaultMenusForRole(role: string | null | undefined, portal: 
       'user_management',
     ];
   }
-  if (['kasbun_wil', 'kepala_wilayah', 'ka_bag_planting_pg', 'manajer_fe'].includes(r)) {
+  if (['kasbun_wil', 'kepala_wilayah', 'ka_bag_planting_pg', 'manajer_fm', 'manajer_fe'].includes(r)) {
     return ['monitor_sulam', 'form_input', 'approval_order', 'planting_monitoring'];
   }
   if (r === 'user_wilayah' || r === 'user' || r === 'user_planting') {
@@ -251,7 +251,7 @@ export function getDefaultMenuLevelForRole(
   }
 
   if (portal === 'sulam') {
-    if (['kepala_wilayah', 'ka_bag_planting_pg', 'manajer_fe'].includes(r)) {
+    if (['kepala_wilayah', 'ka_bag_planting_pg', 'manajer_fm', 'manajer_fe'].includes(r)) {
       return norm === 'approval_order' || norm === 'form_input' ? 'edit' : 'view';
     }
     if (r === 'kasbun_wil') {

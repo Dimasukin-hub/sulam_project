@@ -318,7 +318,7 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
                   {renderStamp('MENGETAHUI', doc.managerPmApprovedByName, 'manager')}
                 </div>
                 <div className="border-b border-black w-32 sm:w-36 mb-1"></div>
-                <span className="font-bold text-slate-900">Manager FE</span>
+                <span className="font-bold text-slate-900">Manager FM</span>
               </div>
             </div>
           </div>

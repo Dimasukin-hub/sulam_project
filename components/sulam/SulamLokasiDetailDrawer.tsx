@@ -21,6 +21,7 @@ interface SulamDetailRecord {
   permintaanRit: number;
   dropReal: number;
   sulamReal: number;
+  totalHasilBtg: number;
   tglOrder: string | null;
   namaPenginput: string;
   keteranganProses: string;
@@ -162,6 +163,7 @@ export default function SulamLokasiDetailDrawer({
     permintaanRit: rowData?.permintaanRit ?? matchedApiRow?.permintaanRit ?? 0,
     dropReal: rowData?.dropReal ?? matchedApiRow?.dropReal ?? 0,
     sulamReal: rowData?.sulamReal ?? matchedApiRow?.sulamReal ?? 0,
+    totalHasilBtg: rowData?.totalHasilBtg ?? matchedApiRow?.totalHasilBtg ?? 0,
     tglOrder: rowData?.tglOrder || matchedApiRow?.tglOrder || null,
     namaPenginput: rowData?.namaPenginput || matchedApiRow?.namaPenginput || '-',
     keteranganProses: rowData?.keteranganProses || matchedApiRow?.keteranganProses || '-',
@@ -187,6 +189,10 @@ export default function SulamLokasiDetailDrawer({
     permintaanRit: idx === 0 ? formatNumberCell(activeRecord.permintaanRit) : '-',
     dropReal: idx === 0 ? formatNumberCell(activeRecord.dropReal) : '-',
     sulamReal: idx === 0 ? formatNumberCell(activeRecord.sulamReal) : '-',
+    totalHasilBtg:
+      idx === 0
+        ? Number(activeRecord.totalHasilBtg || 0).toLocaleString('id-ID')
+        : '-',
     tglOrder: idx === 0 ? formatDateDisplay(activeRecord.tglOrder) : '-',
     tglDrop: activeRecord.dropDates[idx] ? formatDateDisplay(activeRecord.dropDates[idx]) : '-',
     tglSulam: activeRecord.realDates[idx] ? formatDateDisplay(activeRecord.realDates[idx]) : '-',
@@ -332,6 +338,9 @@ export default function SulamLokasiDetailDrawer({
                         <th rowSpan={2} className="px-3 py-2 border-r border-slate-200 dark:border-slate-700 text-center">
                           Sulam
                         </th>
+                        <th rowSpan={2} className="px-3 py-2 border-r border-slate-200 dark:border-slate-700 text-center">
+                          Jumlah Batang
+                        </th>
                         <th
                           colSpan={3}
                           className="px-3 py-1.5 border-r border-slate-200 dark:border-slate-700 text-center bg-slate-200/50 dark:bg-slate-700/50"
@@ -374,6 +383,9 @@ export default function SulamLokasiDetailDrawer({
                           </td>
                           <td className="px-3 py-2.5 border-r border-slate-200/70 dark:border-slate-800/70 text-center font-mono font-bold text-emerald-600 dark:text-emerald-400">
                             {tr.sulamReal}
+                          </td>
+                          <td className="px-3 py-2.5 border-r border-slate-200/70 dark:border-slate-800/70 text-center font-mono font-bold text-teal-600 dark:text-teal-400">
+                            {tr.totalHasilBtg}
                           </td>
                           <td className="px-3 py-2.5 border-r border-slate-200/70 dark:border-slate-800/70 text-center font-mono text-slate-600 dark:text-slate-400">
                             {tr.tglOrder}

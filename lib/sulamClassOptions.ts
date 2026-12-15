@@ -413,3 +413,33 @@ export function buildOrderedSpekDropdownOptions(
   return [...badged, ...regular];
 }
 
+export interface SulamSpekBadgeDescriptor {
+  text: string;
+  tone?: 'emerald' | 'teal';
+}
+
+/**
+ * Build standard 9-spec dropdown options with combined `Ada Order` + `Ada Drop` badges.
+ */
+export function buildOrderAndDropSpekDropdownOptions(
+  orderedSpeks: string[],
+  droppedSpeks: string[]
+): Array<{ value: string; label: string; badges?: SulamSpekBadgeDescriptor[] }> {
+  const normOrdered = new Set(orderedSpeks.map((s) => normalizeSpekBibitLabel(s).toLowerCase()));
+  const normDropped = new Set(droppedSpeks.map((s) => normalizeSpekBibitLabel(s).toLowerCase()));
+  const badged: Array<{ value: string; label: string; badges?: SulamSpekBadgeDescriptor[] }> = [];
+  const regular: Array<{ value: string; label: string; badges?: SulamSpekBadgeDescriptor[] }> = [];
+  for (const opt of SPEK_BIBIT_STANDARD_OPTIONS) {
+    const lower = opt.toLowerCase();
+    const badges: SulamSpekBadgeDescriptor[] = [];
+    if (normOrdered.has(lower)) badges.push({ text: 'Ada Order', tone: 'emerald' });
+    if (normDropped.has(lower)) badges.push({ text: 'Ada Drop', tone: 'teal' });
+    if (badges.length > 0) {
+      badged.push({ value: opt, label: opt, badges });
+    } else {
+      regular.push({ value: opt, label: opt });
+    }
+  }
+  return [...badged, ...regular];
+}
+

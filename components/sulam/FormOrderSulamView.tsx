@@ -31,7 +31,7 @@ import SulamTicketItemsDisplay, { buildSulamPrintDocFromTicket } from '@/compone
 import SulamEditTicketModal from '@/components/sulam/SulamEditTicketModal';
 import {
   ALASAN_SULAM_OPTIONS,
-  buildOrderedSpekDropdownOptions,
+  buildOrderAndDropSpekDropdownOptions,
   formatShortSulamIndoDate,
 } from '@/lib/sulamClassOptions';
 import {
@@ -45,7 +45,10 @@ interface LokasiLookupOption {
   wilayah: string | null;
   lastOrderDate?: string | null;
   lastOrderRit?: number | null;
+  lastDropDate?: string | null;
+  dropRitTotal?: number;
   orderedSpeks?: string[];
+  droppedSpeks?: string[];
 }
 
 interface OrderSlotState {
@@ -60,7 +63,10 @@ interface OrderSlotState {
   keterangan: string; // Alasan Sulam -> maps ke keteranganMati
   lastOrderDate?: string | null;
   lastOrderRit?: number | null;
+  lastDropDate?: string | null;
+  dropRitTotal?: number | null;
   orderedSpeks: string[];
+  droppedSpeks: string[];
 }
 
 function createEmptyOrderSlot(): OrderSlotState {
@@ -76,7 +82,10 @@ function createEmptyOrderSlot(): OrderSlotState {
     keterangan: '',
     lastOrderDate: null,
     lastOrderRit: null,
+    lastDropDate: null,
+    dropRitTotal: null,
     orderedSpeks: [],
+    droppedSpeks: [],
   };
 }
 
@@ -220,7 +229,10 @@ export default function FormOrderSulamView() {
         keterangan: '',
         lastOrderDate: null,
         lastOrderRit: null,
+        lastDropDate: null,
+        dropRitTotal: null,
         orderedSpeks: [],
+        droppedSpeks: [],
       });
       return;
     }
@@ -232,7 +244,10 @@ export default function FormOrderSulamView() {
       wilayah: meta?.wilayah || lockedWilayah || '',
       lastOrderDate: meta?.lastOrderDate || null,
       lastOrderRit: meta?.lastOrderRit ?? null,
+      lastDropDate: meta?.lastDropDate || null,
+      dropRitTotal: meta?.dropRitTotal ?? null,
       orderedSpeks: meta?.orderedSpeks || [],
+      droppedSpeks: meta?.droppedSpeks || [],
     });
 
     try {
@@ -241,19 +256,32 @@ export default function FormOrderSulamView() {
       const json = await res.json();
       if (json.success && json.data) {
         const d = json.data;
-        const usiaClean =
-          d.usia !== null && d.usia !== undefined ? String(Math.round(Number(d.usia))) : '';
+        const parsedUsia =
+          d.usia !== null && d.usia !== undefined ? Math.round(Number(d.usia)) : null;
+        const usiaClean = parsedUsia !== null ? String(parsedUsia) : '';
         const nextOrderedSpeks: string[] = Array.isArray(d.orderedSpeks)
           ? d.orderedSpeks
           : meta?.orderedSpeks || [];
+        const nextDroppedSpeks: string[] = Array.isArray(d.droppedSpeks)
+          ? d.droppedSpeks
+          : meta?.droppedSpeks || [];
         updateSlot(slotId, {
           wilayah: d.wilayah || meta?.wilayah || lockedWilayah || '',
-          usiaVal: d.usia !== undefined && d.usia !== null ? Math.round(Number(d.usia)) : null,
+          usiaVal: parsedUsia,
           usiaDisplay: usiaClean,
           lastOrderDate: d.lastOrderDate || meta?.lastOrderDate || null,
           lastOrderRit: d.lastOrderRit ?? meta?.lastOrderRit ?? null,
+          lastDropDate: d.lastDropDate || meta?.lastDropDate || null,
+          dropRitTotal: d.dropRitTotal ?? meta?.dropRitTotal ?? null,
           orderedSpeks: nextOrderedSpeks,
+          droppedSpeks: nextDroppedSpeks,
         });
+        if (parsedUsia !== null && parsedUsia > -5) {
+          setFormMessage({
+            type: 'error',
+            text: `Lokasi ${lok} sudah melebihi F-5 (Umur Forcing: ${parsedUsia} / EL), sehingga tidak dapat dilakukan order sulam.`,
+          });
+        }
       } else if (!res.ok && json?.message) {
         setFormMessage({ type: 'error', text: json.message });
       }
@@ -268,6 +296,7 @@ export default function FormOrderSulamView() {
     slots.filter(
       (s) =>
         s.lokasi.trim() !== '' ||
+        s.lokasiSearch.trim() !== '' ||
         s.kelasBibit.trim() !== '' ||
         s.ritCD !== '' ||
         s.keterangan.trim() !== ''
@@ -286,20 +315,50 @@ export default function FormOrderSulamView() {
       return;
     }
 
+    const scopedList = lockedWilayah
+      ? lokasiList.filter((item) => String(item.wilayah || '').trim().toUpperCase() === lockedWilayah)
+      : lokasiList;
+
     for (let i = 0; i < filled.length; i++) {
       const s = filled[i];
-      if (!s.lokasi.trim()) {
-        setFormMessage({ type: 'error', text: `Kotak Lokasi #${i + 1}: Lokasi wajib dipilih!` });
+      const cleanLok = s.lokasi.trim().toUpperCase();
+      if (!cleanLok) {
+        setFormMessage({
+          type: 'error',
+          text: `Kotak Lokasi #${i + 1}: Kode lokasi wajib diawali 0 dan dipilih dari daftar dropdown!`,
+        });
+        return;
+      }
+      if (!cleanLok.startsWith('0')) {
+        setFormMessage({
+          type: 'error',
+          text: `Lokasi ${cleanLok}: Kode lokasi wajib diawali angka 0.`,
+        });
+        return;
+      }
+      const inDropdown = scopedList.some((item) => item.lokasi.trim().toUpperCase() === cleanLok);
+      if (!inDropdown) {
+        setFormMessage({
+          type: 'error',
+          text: `Lokasi ${cleanLok}: Hanya dapat memilih lokasi yang tersedia pada daftar dropdown.`,
+        });
+        return;
+      }
+      if (s.usiaVal !== null && s.usiaVal > -5) {
+        setFormMessage({
+          type: 'error',
+          text: `Lokasi ${cleanLok} sudah melebihi F-5 (Umur Forcing: ${s.usiaVal} / EL), sehingga tidak dapat dilakukan order sulam.`,
+        });
         return;
       }
       if (!s.kelasBibit.trim()) {
-        setFormMessage({ type: 'error', text: `Lokasi ${s.lokasi}: Kelas Bibit wajib dipilih!` });
+        setFormMessage({ type: 'error', text: `Lokasi ${cleanLok}: Kelas Bibit wajib dipilih!` });
         return;
       }
       if (lockedWilayah && s.wilayah.trim() && s.wilayah.trim().toUpperCase() !== lockedWilayah) {
         setFormMessage({
           type: 'error',
-          text: `Lokasi ${s.lokasi}: Wilayah ${s.wilayah} di luar wilayah tugas Anda (${lockedWilayah}).`,
+          text: `Lokasi ${cleanLok}: Wilayah ${s.wilayah} di luar wilayah tugas Anda (${lockedWilayah}).`,
         });
         return;
       }
@@ -501,7 +560,7 @@ export default function FormOrderSulamView() {
           </div>
           <div className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
             <span className="text-slate-400 block text-[9px] uppercase">Mengetahui Lv 3</span>
-            <span className="text-emerald-600 dark:text-emerald-400 font-bold">4. Manager FE</span>
+            <span className="text-emerald-600 dark:text-emerald-400 font-bold">4. Manager FM</span>
           </div>
           <div className="col-span-2 sm:col-span-1 p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xs">
             <span className="text-slate-400 block text-[9px] uppercase">Selesai</span>
@@ -570,12 +629,15 @@ export default function FormOrderSulamView() {
             const scopedLokasiList = lockedWilayah
               ? lokasiList.filter((item) => String(item.wilayah || '').trim().toUpperCase() === lockedWilayah)
               : lokasiList;
-            const filteredLokasiList = scopedLokasiList.filter(
-              (item) =>
-                item.lokasi.toLowerCase().includes(slot.lokasiSearch.toLowerCase().trim()) ||
-                (item.wilayah && item.wilayah.toLowerCase().includes(slot.lokasiSearch.toLowerCase().trim()))
-            );
+            const lokasiQuery = slot.lokasiSearch.trim().toUpperCase();
+            const isMissingLeadingZero = Boolean(lokasiQuery && !lokasiQuery.startsWith('0'));
+            const filteredLokasiList = isMissingLeadingZero
+              ? []
+              : scopedLokasiList.filter((item) =>
+                  !lokasiQuery ? true : item.lokasi.trim().toUpperCase().startsWith(lokasiQuery)
+                );
             const isLokOpen = openLokasiSlotId === slot.id;
+            const isLocationElBlocked = slot.usiaVal !== null && slot.usiaVal > -5;
 
             return (
               <div
@@ -613,18 +675,24 @@ export default function FormOrderSulamView() {
                         onChange={(e) => {
                           const val = e.target.value.toUpperCase();
                           const trimmed = val.trim();
-                          const exactMatch = lokasiList.find(
-                            (l) => l.lokasi.trim().toUpperCase() === trimmed
-                          );
+                          const exactMatch = trimmed.startsWith('0')
+                            ? scopedLokasiList.find((l) => l.lokasi.trim().toUpperCase() === trimmed)
+                            : undefined;
                           if (exactMatch) {
                             handleLokasiChange(slot.id, exactMatch.lokasi);
                           } else {
                             updateSlot(slot.id, {
-                              lokasi: trimmed,
+                              lokasi: '',
                               lokasiSearch: val,
+                              wilayah: '',
+                              usiaDisplay: '',
+                              usiaVal: null,
                               lastOrderDate: null,
                               lastOrderRit: null,
+                              lastDropDate: null,
+                              dropRitTotal: null,
                               orderedSpeks: [],
+                              droppedSpeks: [],
                             });
                           }
                           setOpenLokasiSlotId(slot.id);
@@ -651,25 +719,13 @@ export default function FormOrderSulamView() {
 
                     {isLokOpen && (
                       <div className="absolute left-0 right-0 top-full mt-1 max-h-52 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl z-50 divide-y divide-slate-100 dark:divide-slate-800">
-                        {slot.lokasiSearch.trim() &&
-                          !lokasiList.some(
-                            (l) => l.lokasi.trim().toUpperCase() === slot.lokasiSearch.trim().toUpperCase()
-                          ) && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                handleLokasiChange(slot.id, slot.lokasiSearch.trim().toUpperCase());
-                                setOpenLokasiSlotId(null);
-                              }}
-                              className="w-full px-3 py-2 text-left text-xs bg-emerald-50/70 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors"
-                            >
-                              <span>+ Gunakan lokasi baru: {slot.lokasiSearch.trim().toUpperCase()}</span>
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white">Baru</span>
-                            </button>
-                          )}
-                        {filteredLokasiList.length === 0 ? (
+                        {isMissingLeadingZero ? (
+                          <div className="p-3 text-center text-rose-600 dark:text-rose-400 font-semibold text-xs">
+                            Kode lokasi harus diawali angka 0 dan dipilih dari daftar dropdown
+                          </div>
+                        ) : filteredLokasiList.length === 0 ? (
                           <div className="p-3 text-center text-slate-400 text-xs">
-                            Lokasi tidak ditemukan di master — gunakan opsi lokasi baru di atas
+                            Lokasi tidak ditemukan pada daftar dropdown
                           </div>
                         ) : (
                           filteredLokasiList.map((item) => (
@@ -693,6 +749,11 @@ export default function FormOrderSulamView() {
                                     Order: {formatShortSulamIndoDate(item.lastOrderDate)} • {item.lastOrderRit ?? 0} Rit
                                   </span>
                                 )}
+                                {(item.lastDropDate || (item.dropRitTotal ?? 0) > 0) && (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 font-bold">
+                                    Drop: {formatShortSulamIndoDate(item.lastDropDate)} • {item.dropRitTotal ?? 0} Rit
+                                  </span>
+                                )}
                                 {item.wilayah && (
                                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 font-semibold">
                                     {item.wilayah}
@@ -705,14 +766,26 @@ export default function FormOrderSulamView() {
                       </div>
                     )}
 
-                    {slot.lokasi && (slot.lastOrderDate || (slot.lastOrderRit ?? 0) > 0) && (
-                      <div className="mt-1">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300">
-                          <Clock className="w-3 h-3 shrink-0" />
-                          Order terakhir: {formatShortSulamIndoDate(slot.lastOrderDate)} • {slot.lastOrderRit ?? 0} Rit
-                        </span>
-                      </div>
-                    )}
+                    {slot.lokasi &&
+                      (slot.lastOrderDate ||
+                        (slot.lastOrderRit ?? 0) > 0 ||
+                        slot.lastDropDate ||
+                        (slot.dropRitTotal ?? 0) > 0) && (
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          {(slot.lastOrderDate || (slot.lastOrderRit ?? 0) > 0) && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300">
+                              <Clock className="w-3 h-3 shrink-0" />
+                              Order terakhir: {formatShortSulamIndoDate(slot.lastOrderDate)} • {slot.lastOrderRit ?? 0} Rit
+                            </span>
+                          )}
+                          {(slot.lastDropDate || (slot.dropRitTotal ?? 0) > 0) && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-300">
+                              <Clock className="w-3 h-3 shrink-0" />
+                              Drop terakhir: {formatShortSulamIndoDate(slot.lastDropDate)} • {slot.dropRitTotal ?? 0} Rit
+                            </span>
+                          )}
+                        </div>
+                      )}
                   </div>
 
                   {/* 2. Wilayah */}
@@ -752,28 +825,46 @@ export default function FormOrderSulamView() {
                       type="text"
                       value={slot.usiaDisplay}
                       readOnly
-                      className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-semibold cursor-not-allowed text-xs"
+                      className={`w-full px-3 py-2 rounded-xl border font-semibold cursor-not-allowed text-xs ${
+                        isLocationElBlocked
+                          ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-400 dark:border-rose-700 text-rose-700 dark:text-rose-300'
+                          : 'bg-slate-100 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                      }`}
                     />
+                    {isLocationElBlocked && (
+                      <p className="mt-1 text-[10px] font-bold text-rose-600 dark:text-rose-400 leading-snug">
+                        Lokasi {slot.lokasi} sudah melebihi F-5 (Umur Forcing: {slot.usiaVal} / EL), sehingga tidak dapat dilakukan order sulam.
+                      </p>
+                    )}
                   </div>
                 </div>
 
                 {/* Deret 2: Kelas Bibit, Rit CD, Alasan Sulam */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
-                  {/* 4. Kelas Bibit (dengan badge Ada Order di paling atas) */}
+                  {/* 4. Kelas Bibit (dengan badge Ada Order & Ada Drop di paling atas) */}
                   <div>
                     <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between gap-2 flex-wrap">
                       <span>
                         Kelas Bibit <span className="text-rose-500">*</span>
                       </span>
-                      {slot.orderedSpeks.length > 0 && (
-                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">
-                          Ada order: {slot.orderedSpeks.join(', ')}
+                      {(slot.orderedSpeks.length > 0 || slot.droppedSpeks.length > 0) && (
+                        <span className="flex items-center gap-2 flex-wrap text-[10px] font-bold">
+                          {slot.orderedSpeks.length > 0 && (
+                            <span className="text-emerald-600 dark:text-emerald-400">
+                              Ada order: {slot.orderedSpeks.join(', ')}
+                            </span>
+                          )}
+                          {slot.droppedSpeks.length > 0 && (
+                            <span className="text-teal-600 dark:text-teal-400">
+                              Ada drop: {slot.droppedSpeks.join(', ')}
+                            </span>
+                          )}
                         </span>
                       )}
                     </label>
                     <SulamSelectDropdown
                       value={slot.kelasBibit}
-                      options={buildOrderedSpekDropdownOptions(slot.orderedSpeks)}
+                      options={buildOrderAndDropSpekDropdownOptions(slot.orderedSpeks, slot.droppedSpeks)}
                       onChange={(val) => updateSlot(slot.id, { kelasBibit: val })}
                       placeholder="Pilih Kelas Bibit"
                       triggerClassName="py-2 bg-white dark:bg-slate-800 border"
@@ -1030,7 +1121,7 @@ export default function FormOrderSulamView() {
                   </p>
                 )}
 
-                {/* Ringkasan Progress Approval: Diajukan | Disetujui (tengah Ka Wil & Ka Bag) | Mengetahui (Manager FE) */}
+                {/* Ringkasan Progress Approval: Diajukan | Disetujui (tengah Ka Wil & Ka Bag) | Mengetahui (Manager FM) */}
                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1">
                   <div className="hidden sm:grid sm:grid-cols-4 gap-2 text-[10px] font-bold text-slate-500 dark:text-slate-400 text-center">
                     <div className="col-span-1">Diajukan,</div>
@@ -1094,7 +1185,7 @@ export default function FormOrderSulamView() {
                       </div>
                     </div>
 
-                    {/* Level 3: Manager FE + link Form Cetak */}
+                    {/* Level 3: Manager FM + link Form Cetak */}
                     <div
                       className={`px-2.5 py-1.5 rounded-xl border ${
                         t.managerPmApprovedAt
@@ -1109,7 +1200,7 @@ export default function FormOrderSulamView() {
                         ) : (
                           <Clock className="w-3 h-3 shrink-0" />
                         )}
-                        <span className="truncate">3. Manager FE</span>
+                        <span className="truncate">3. Manager FM</span>
                       </div>
                       <div className="text-[10px] flex items-center justify-between gap-1 mt-0.5">
                         <span className="truncate">

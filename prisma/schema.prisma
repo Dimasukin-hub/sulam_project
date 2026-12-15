@@ -235,8 +235,8 @@ model FormDropSulam {
   lokasi          String    // 1. Lokasi
   wilayah         String?   // 2. Wilayah
   tanggal         DateTime? // 3. Tanggal
-  cd              Int       @default(0) // 4. CD
-  fuso            Int       @default(0) // 5. Fuso
+  cd              Float     @default(0) // 4. CD (mendukung desimal)
+  fuso            Float     @default(0) // 5. Fuso (mendukung desimal)
   kelasBibit      String?   // 6. Kelas Bibit
   jenisBibitOrder String?   // 7. Jenis Bibit Order (9 spek standar)
   orderId         Int?      // Tautan ID MasterDataOrderSulam

@@ -8,7 +8,8 @@ const ROLE_DISPLAY_LABEL: Record<string, string> = {
   kasbun_wil: 'Kasbun Wilayah',
   kepala_wilayah: 'Kepala Wilayah (Ka Wil)',
   ka_bag_planting_pg: 'Ka Bag Planting PG',
-  manajer_fe: 'Manager FE',
+  manajer_fm: 'Manager FM',
+  manajer_fe: 'Manager FM',
 };
 
 /**

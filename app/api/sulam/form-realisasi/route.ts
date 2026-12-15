@@ -7,6 +7,7 @@ import {
   resolveLocationRealSpec,
   resolveSulamSessionActor,
   syncListSulamTable,
+  validateRegisteredSulamLokasi,
 } from '@/lib/sulamFormSync';
 import { normalizeSpekBibitLabel } from '@/lib/sulamClassOptions';
 
@@ -128,21 +129,31 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
+      const lokCheck = await validateRegisteredSulamLokasi(it.lokasi);
+      if (!lokCheck.ok) {
+        return NextResponse.json(
+          { success: false, message: `Baris ${i + 1}: ${lokCheck.reason}` },
+          { status: 400 }
+        );
+      }
       const nBibit = Math.max(0, parseInt(it.jumlahBibit, 10) || 0);
       if (nBibit <= 0) {
         return NextResponse.json(
-          { success: false, message: `Baris ${i + 1} (${it.lokasi}): Jumlah bibit harus lebih dari 0!` },
+          { success: false, message: `Baris ${i + 1} (${lokCheck.lokasi}): Jumlah bibit harus lebih dari 0!` },
           { status: 400 }
         );
       }
 
-      const cleanLokCheck = String(it.lokasi).trim().toUpperCase();
+      const cleanLokCheck = lokCheck.lokasi;
       if (!masterWilByLokasi.has(cleanLokCheck)) {
         const found = await prisma.masterStatusLokasi.findFirst({
           where: { lokasi: cleanLokCheck },
           select: { strucPlant: true },
         });
-        masterWilByLokasi.set(cleanLokCheck, found?.strucPlant ? found.strucPlant.trim().toUpperCase() : null);
+        masterWilByLokasi.set(
+          cleanLokCheck,
+          (found?.strucPlant ? found.strucPlant.trim().toUpperCase() : null) || lokCheck.wilayah
+        );
       }
       if (lockedWilayah) {
         const itemWil = it.wilayah ? String(it.wilayah).trim().toUpperCase() : '';
@@ -264,6 +275,10 @@ export async function PUT(request: NextRequest) {
     if (!lokasi || !String(lokasi).trim()) {
       return NextResponse.json({ success: false, message: 'Lokasi wajib dipilih!' }, { status: 400 });
     }
+    const lokCheck = await validateRegisteredSulamLokasi(lokasi);
+    if (!lokCheck.ok) {
+      return NextResponse.json({ success: false, message: lokCheck.reason }, { status: 400 });
+    }
 
     const nBibit = Math.max(0, parseInt(jumlahBibit, 10) || 0);
     const nTK = Math.max(0, parseInt(jumlahTk, 10) || 0);
@@ -279,7 +294,7 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    const cleanLokasi = String(lokasi).trim().toUpperCase();
+    const cleanLokasi = lokCheck.lokasi;
     const cleanWilayah = wilayah ? String(wilayah).trim().toUpperCase() : null;
     const newRealDate = tanggal ? new Date(tanggal) : existing.tanggal || new Date();
     const cleanJenisDrop = jenisBibitDrop ? String(jenisBibitDrop).trim() : null;

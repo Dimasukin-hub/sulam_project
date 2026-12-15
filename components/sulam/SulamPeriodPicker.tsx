@@ -12,6 +12,7 @@ interface SulamPeriodPickerProps {
   onChange: (next: SulamPeriodRange | null) => void;
   variant?: 'banner' | 'surface';
   align?: 'left' | 'right';
+  emptyLabel?: string;
 }
 
 /**
@@ -23,6 +24,7 @@ export default function SulamPeriodPicker({
   onChange,
   variant = 'surface',
   align = 'right',
+  emptyLabel = 'Semua Bulan',
 }: SulamPeriodPickerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [displayYear, setDisplayYear] = useState<number>(() => value?.year || new Date().getFullYear());
@@ -53,7 +55,7 @@ export default function SulamPeriodPicker({
   }, [isOpen]);
 
   const formatTriggerLabel = () => {
-    if (!value) return 'Semua Bulan';
+    if (!value) return emptyLabel;
     const s = Math.min(value.startMonth, value.endMonth);
     const e = Math.max(value.startMonth, value.endMonth);
     if (s === e) {

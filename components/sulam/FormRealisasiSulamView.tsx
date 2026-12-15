@@ -53,6 +53,7 @@ interface MasterLokasiItem {
 interface RealSlotState {
   id: string;
   lokasi: string;
+  lokasiSearch: string;
   wilayah: string;
   tanggal: string;
   jenisBibitDrop: string;
@@ -77,6 +78,7 @@ function createEmptyRealSlot(): RealSlotState {
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     lokasi: '',
+    lokasiSearch: '',
     wilayah: '',
     tanggal: '',
     jenisBibitDrop: '',
@@ -204,6 +206,7 @@ export default function FormRealisasiSulamView() {
     const meta = lokasiList.find((item) => item.lokasi.trim().toUpperCase() === lok.trim().toUpperCase());
     updateSlot(slotId, {
       lokasi: lok,
+      lokasiSearch: lok,
       wilayah: wil || meta?.wilayah || '',
       orderedSpeks: meta?.orderedSpeks || [],
       droppedSpeks: meta?.droppedSpeks || [],
@@ -313,6 +316,7 @@ export default function FormRealisasiSulamView() {
     slots.filter(
       (s) =>
         s.lokasi.trim() !== '' ||
+        s.lokasiSearch.trim() !== '' ||
         s.tanggal.trim() !== '' ||
         s.jumlahTk !== '' ||
         s.jumlahBibit !== '' ||
@@ -332,19 +336,38 @@ export default function FormRealisasiSulamView() {
       return;
     }
 
+    const scopedList = lockedWilayah
+      ? lokasiList.filter((item) => String(item.wilayah || '').trim().toUpperCase() === lockedWilayah)
+      : lokasiList;
+
     for (let i = 0; i < filled.length; i++) {
       const s = filled[i];
-      if (!s.lokasi.trim()) {
-        setFormMessage({ type: 'error', text: `Kotak Realisasi #${i + 1}: Lokasi wajib dipilih!` });
+      const cleanLok = s.lokasi.trim().toUpperCase();
+      if (!cleanLok) {
+        setFormMessage({
+          type: 'error',
+          text: `Kotak Realisasi #${i + 1}: Kode lokasi wajib diawali 0 dan dipilih dari daftar dropdown!`,
+        });
+        return;
+      }
+      if (!cleanLok.startsWith('0')) {
+        setFormMessage({ type: 'error', text: `Lokasi ${cleanLok}: Kode lokasi wajib diawali angka 0.` });
+        return;
+      }
+      if (!scopedList.some((item) => item.lokasi.trim().toUpperCase() === cleanLok)) {
+        setFormMessage({
+          type: 'error',
+          text: `Lokasi ${cleanLok}: Hanya dapat memilih lokasi yang tersedia pada daftar dropdown.`,
+        });
         return;
       }
       if (!s.tanggal) {
-        setFormMessage({ type: 'error', text: `Lokasi ${s.lokasi}: Tanggal realisasi wajib dipilih!` });
+        setFormMessage({ type: 'error', text: `Lokasi ${cleanLok}: Tanggal realisasi wajib dipilih!` });
         return;
       }
       const nBibit = Number(s.jumlahBibit) || 0;
       if (nBibit <= 0) {
-        setFormMessage({ type: 'error', text: `Lokasi ${s.lokasi}: Jumlah bibit harus lebih dari 0!` });
+        setFormMessage({ type: 'error', text: `Lokasi ${cleanLok}: Jumlah bibit harus lebih dari 0!` });
         return;
       }
     }
@@ -550,11 +573,13 @@ export default function FormRealisasiSulamView() {
             const scopedLokasiList = lockedWilayah
               ? lokasiList.filter((item) => String(item.wilayah || '').trim().toUpperCase() === lockedWilayah)
               : lokasiList;
-            const filteredLokasiList = scopedLokasiList.filter(
-              (item) =>
-                item.lokasi.toLowerCase().includes(slot.lokasi.toLowerCase()) ||
-                (item.wilayah && item.wilayah.toLowerCase().includes(slot.lokasi.toLowerCase()))
-            );
+            const lokasiQuery = slot.lokasiSearch.trim().toUpperCase();
+            const isMissingLeadingZero = Boolean(lokasiQuery && !lokasiQuery.startsWith('0'));
+            const filteredLokasiList = isMissingLeadingZero
+              ? []
+              : scopedLokasiList.filter((item) =>
+                  !lokasiQuery ? true : item.lokasi.trim().toUpperCase().startsWith(lokasiQuery)
+                );
             const isLokOpen = openLokasiSlotId === slot.id;
             const isCalOpen = openCalendarSlotId === slot.id;
             const jenisDropOpts = buildJenisDropOptions(slot.orderedSpeks, slot.droppedSpeks);
@@ -594,26 +619,42 @@ export default function FormRealisasiSulamView() {
                     <div className="relative">
                       <input
                         type="text"
-                        value={slot.lokasi}
+                        value={isLokOpen ? slot.lokasiSearch : slot.lokasi || ''}
                         onChange={(e) => {
                           const val = e.target.value.toUpperCase();
-                          updateSlot(slot.id, { lokasi: val });
+                          const trimmed = val.trim();
+                          const match = trimmed.startsWith('0')
+                            ? scopedLokasiList.find((item) => item.lokasi.trim().toUpperCase() === trimmed)
+                            : undefined;
+                          if (match) {
+                            handleSelectLokasi(slot.id, match.lokasi, match.wilayah);
+                          } else {
+                            updateSlot(slot.id, {
+                              lokasi: '',
+                              lokasiSearch: val,
+                              wilayah: '',
+                              orderedSpeks: [],
+                              droppedSpeks: [],
+                              spekSummaries: {},
+                              primarySummary: null,
+                            });
+                          }
                           setOpenLokasiSlotId(slot.id);
-                          const match = lokasiList.find(
-                            (item) => item.lokasi.trim().toUpperCase() === val.trim()
-                          );
-                          if (match) handleSelectLokasi(slot.id, match.lokasi, match.wilayah);
                         }}
-                        onFocus={() => setOpenLokasiSlotId(slot.id)}
+                        onFocus={() => {
+                          updateSlot(slot.id, { lokasiSearch: slot.lokasi || '' });
+                          setOpenLokasiSlotId(slot.id);
+                        }}
                         placeholder="Pilih Lokasi"
                         className="w-full pl-3.5 pr-9 py-2.5 rounded-xl bg-white dark:bg-slate-800 border-2 border-slate-300 dark:border-slate-600 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none"
                       />
-                      {slot.lokasi ? (
+                      {(slot.lokasi || slot.lokasiSearch) ? (
                         <button
                           type="button"
                           onClick={() => {
                             updateSlot(slot.id, {
                               lokasi: '',
+                              lokasiSearch: '',
                               wilayah: '',
                               orderedSpeks: [],
                               droppedSpeks: [],
@@ -633,8 +674,14 @@ export default function FormRealisasiSulamView() {
 
                     {isLokOpen && (
                       <div className="absolute left-0 right-0 top-full mt-1.5 max-h-48 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border-2 border-slate-300 dark:border-slate-700 shadow-xl z-50 divide-y divide-slate-100 dark:divide-slate-800">
-                        {filteredLokasiList.length === 0 ? (
-                          <div className="px-3 py-2 text-xs text-slate-400 text-center">Lokasi tidak ditemukan</div>
+                        {isMissingLeadingZero ? (
+                          <div className="px-3 py-2.5 text-xs font-semibold text-rose-600 dark:text-rose-400 text-center">
+                            Kode lokasi harus diawali angka 0 dan dipilih dari daftar dropdown
+                          </div>
+                        ) : filteredLokasiList.length === 0 ? (
+                          <div className="px-3 py-2 text-xs text-slate-400 text-center">
+                            Lokasi tidak ditemukan pada daftar dropdown
+                          </div>
                         ) : (
                           filteredLokasiList.map((item) => (
                             <button

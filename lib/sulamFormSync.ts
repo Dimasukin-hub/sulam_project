@@ -275,3 +275,95 @@ export async function verifySulamMasterDelete(
   return { authorized: true };
 }
 
+/**
+ * Verify that `rawLokasi` starts with `0` and exists in the Sulam dropdown pool
+ * (`MasterStatusLokasi` or `ListSulam`).
+ */
+export async function validateRegisteredSulamLokasi(
+  rawLokasi?: string | null
+): Promise<{
+  ok: boolean;
+  lokasi: string;
+  wilayah: string | null;
+  umurForcing: number | null;
+  reason?: string;
+}> {
+  const clean = String(rawLokasi || '').trim().toUpperCase();
+  if (!clean) {
+    return {
+      ok: false,
+      lokasi: '',
+      wilayah: null,
+      umurForcing: null,
+      reason: 'Lokasi wajib dipilih dari daftar dropdown!',
+    };
+  }
+  if (!clean.startsWith('0')) {
+    return {
+      ok: false,
+      lokasi: clean,
+      wilayah: null,
+      umurForcing: null,
+      reason: `Lokasi "${clean}" tidak valid — kode lokasi harus diawali angka 0 dan dipilih dari daftar dropdown.`,
+    };
+  }
+
+  const [statusLokasi, listSulam] = await Promise.all([
+    prisma.masterStatusLokasi.findFirst({
+      where: { lokasi: clean },
+      select: {
+        lokasi: true,
+        strucPlant: true,
+        umurFProd: true,
+        forcingGabungan: true,
+        forcing2027: true,
+        forcingProd2026: true,
+        forcingStd: true,
+      },
+    }),
+    prisma.listSulam.findFirst({
+      where: { lokasi: clean },
+      select: { lokasi: true, wilayah: true, umurForcing: true, tglFMax: true },
+      orderBy: [{ tglOrder: 'desc' }, { id: 'desc' }],
+    }),
+  ]);
+
+  if (!statusLokasi && !listSulam) {
+    return {
+      ok: false,
+      lokasi: clean,
+      wilayah: null,
+      umurForcing: null,
+      reason: `Lokasi "${clean}" tidak ditemukan pada daftar dropdown lokasi.`,
+    };
+  }
+
+  let usia: number | null = statusLokasi?.umurFProd ?? listSulam?.umurForcing ?? null;
+  if (usia === null) {
+    const tglFProdDate =
+      statusLokasi?.forcingGabungan ||
+      statusLokasi?.forcing2027 ||
+      statusLokasi?.forcingProd2026 ||
+      listSulam?.tglFMax;
+    if (tglFProdDate) {
+      const diffMs = Date.now() - new Date(tglFProdDate).getTime();
+      const diffDays = diffMs / (1000 * 60 * 60 * 24);
+      usia = Math.round(diffDays / 30.4);
+    }
+  }
+  const roundedUsia =
+    usia !== null && usia !== undefined && Number.isFinite(Number(usia))
+      ? Math.round(Number(usia))
+      : null;
+
+  const rawWil = statusLokasi?.strucPlant || listSulam?.wilayah || null;
+  const wil = rawWil ? rawWil.trim().toUpperCase() : null;
+
+  return {
+    ok: true,
+    lokasi: clean,
+    wilayah: wil,
+    umurForcing: roundedUsia,
+  };
+}
+

@@ -58,12 +58,38 @@ function findMatchingSpekCd(
   return cd;
 }
 
+function parseOptionalInt(val: string | null): number | null {
+  if (val === null || val.trim() === '') return null;
+  const n = parseInt(val, 10);
+  return isNaN(n) ? null : n;
+}
+
+function compareUmurForcingAsc(
+  aUmur: number | null | undefined,
+  bUmur: number | null | undefined,
+  aLokasi: string,
+  bLokasi: string
+): number {
+  const aValid = typeof aUmur === 'number' && Number.isFinite(aUmur);
+  const bValid = typeof bUmur === 'number' && Number.isFinite(bUmur);
+  if (aValid && bValid && aUmur !== bUmur) {
+    return aUmur - bUmur; // -12 s/d 0 (kecil ke besar)
+  }
+  if (aValid !== bValid) {
+    return aValid ? -1 : 1;
+  }
+  return aLokasi.localeCompare(bLokasi, 'id', { numeric: true });
+}
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const prosesParam = searchParams.get('proses')?.trim();
     const proses = prosesParam || 'Proses';
     const prosesFilterKey = proses && proses !== 'ALL' ? proses.trim().toLowerCase() : '';
+    const wilayahParam = searchParams.get('wilayah')?.trim() || '';
+    const umurMin = parseOptionalInt(searchParams.get('umurMin'));
+    const umurMax = parseOptionalInt(searchParams.get('umurMax'));
 
     const [{ allCalculatedRows, prosesList }, initialDbRows, masterSpekRows] = await Promise.all([
       computeListSulamRows(),
@@ -107,9 +133,40 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    const targetWilayahSet =
+      wilayahParam && wilayahParam !== 'ALL' && wilayahParam !== 'Semua Wilayah'
+        ? new Set(
+            wilayahParam
+              .split(',')
+              .map((w) => normalizeSulamWilayah(w))
+              .filter(Boolean)
+          )
+        : null;
+    const isUmurActive =
+      umurMin !== null &&
+      umurMax !== null &&
+      !(umurMin <= -12 && umurMax >= 0);
+    const umurLow = isUmurActive ? Math.min(umurMin!, umurMax!) : -12;
+    const umurHigh = isUmurActive ? Math.max(umurMin!, umurMax!) : 0;
+
     const filteredRows = dbRows.filter((row) => {
       if (prosesFilterKey && normalizeSulamProsesKey(row.keteranganProses) !== prosesFilterKey) {
         return false;
+      }
+      if (targetWilayahSet && targetWilayahSet.size > 0) {
+        const rowWil = normalizeSulamWilayah(row.wilayah);
+        if (!rowWil || !targetWilayahSet.has(rowWil)) {
+          return false;
+        }
+      }
+      if (isUmurActive) {
+        if (typeof row.umurForcing !== 'number' || !Number.isFinite(row.umurForcing)) {
+          return false;
+        }
+        const roundedAge = Math.round(row.umurForcing);
+        if (roundedAge < umurLow || roundedAge > umurHigh) {
+          return false;
+        }
       }
       return true;
     });
@@ -171,19 +228,15 @@ export async function GET(request: NextRequest) {
         .filter((row) => row.orderId !== null || Number(row.permintaanRit || 0) > 0)
         .map((row) => {
           const jmlOrder = Number((Number(row.permintaanRit || 0)).toFixed(2));
-          const dropDev = Number(row.dropDev || 0);
-          const cd = findMatchingSpekCd(row.spekBibit, spekCdMap);
-          let realBtg: number | null = null;
-          try {
-            if (cd !== null && Number.isFinite(dropDev)) {
-              realBtg = Number((cd * dropDev).toFixed(1));
-            }
-          } catch {
-            realBtg = null;
-          }
+          const realRit = Number((Number(row.dropReal || 0)).toFixed(2));
           const pct =
-            realBtg !== null && jmlOrder > 0
-              ? Number(((realBtg / jmlOrder) * 100).toFixed(1))
+            jmlOrder > 0
+              ? Number(((realRit / jmlOrder) * 100).toFixed(1))
+              : null;
+
+          const umurForcingVal =
+            typeof row.umurForcing === 'number' && Number.isFinite(row.umurForcing)
+              ? Math.round(row.umurForcing)
               : null;
 
           return {
@@ -196,11 +249,12 @@ export async function GET(request: NextRequest) {
               row.kelasBibit?.trim() ||
               '-',
             jmlOrder,
-            real: realBtg,
+            real: realRit,
             pct,
+            umurForcing: umurForcingVal,
           };
         })
-        .sort((a, b) => a.lokasi.localeCompare(b.lokasi, 'id', { numeric: true }));
+        .sort((a, b) => compareUmurForcingAsc(a.umurForcing, b.umurForcing, a.lokasi, b.lokasi));
     };
 
     const listLokasiSulam = WILAYAH_GROUPS.map(({ kode, wilayah }) => {
@@ -249,16 +303,22 @@ export async function GET(request: NextRequest) {
             sisaSaldoBtg = Number((cd * Number(row.sulamSaldo)).toFixed(1));
           }
 
+          const umurForcingVal =
+            typeof row.umurForcing === 'number' && Number.isFinite(row.umurForcing)
+              ? Math.round(row.umurForcing)
+              : null;
+
           return {
             id: row.id,
             lokasi: row.lokasi,
             drop: Number(dropReal.toFixed(2)),
+            umurForcing: umurForcingVal,
             jmlBtg,
             realSulamBtg,
             sisaSaldoBtg,
           };
         })
-        .sort((a, b) => a.lokasi.localeCompare(b.lokasi, 'id', { numeric: true }));
+        .sort((a, b) => compareUmurForcingAsc(a.umurForcing, b.umurForcing, a.lokasi, b.lokasi));
 
       return {
         kode,

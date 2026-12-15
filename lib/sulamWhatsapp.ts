@@ -8,7 +8,7 @@ import {
   SulamTicketItem,
 } from '@/lib/sulamTicketItems';
 
-export type SulamWaStage = 'kepala_wilayah' | 'ka_bag_planting_pg' | 'manajer_fe';
+export type SulamWaStage = 'kepala_wilayah' | 'ka_bag_planting_pg' | 'manajer_fm';
 
 export interface NotifySulamApprovalParams {
   ticket: any;
@@ -29,7 +29,7 @@ export interface NotifySulamDecisionParams {
 const STAGE_LABEL: Record<SulamWaStage, string> = {
   kepala_wilayah: 'Kawil',
   ka_bag_planting_pg: 'Kabag Planting PG',
-  manajer_fe: 'Manager FE',
+  manajer_fm: 'Manager FM',
 };
 
 function extractUrlOrigin(rawUrl: string): string {
@@ -130,7 +130,9 @@ export function resolveTargetPhonesForStage(
         process.env.FONNTE_KA_BAG_PLANTING_TARGET
     );
   }
-  return normalizeFonnteTargets(process.env.FONNTE_MANAGER_FE_TARGET);
+  return normalizeFonnteTargets(
+    process.env.FONNTE_MANAGER_FM_TARGET || process.env.FONNTE_MANAGER_FE_TARGET
+  );
 }
 
 /**
@@ -263,8 +265,8 @@ function buildWaMessageText(params: {
   }
 
   return [
-    'SULAM Order Disetujui - Mengetahui Manager FE',
-    `${greeting} Manager FE`,
+    'SULAM Order Disetujui - Mengetahui Manager FM',
+    `${greeting} Manager FM`,
     `Berikut link order sulam tanaman untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}, dengan Jenis Bibit ${params.spekText}, yang berjumlah ${params.kebutuhanText}. Mohon segera ditinjau. Terima Kasih`,
     '',
     'Silakan tinjau & ketahui order melalui link berikut:',
@@ -338,7 +340,7 @@ export async function notifySulamApprovalStage({
       return;
     }
 
-    // Stage 2 (ka_bag_planting_pg) or Stage 3 (manajer_fe)
+    // Stage 2 (ka_bag_planting_pg) or Stage 3 (manajer_fm)
     const phoneTarget = resolveTargetPhonesForStage(stage, null);
     if (!phoneTarget) {
       console.warn(`[SulamWA] Nomor WA ${STAGE_LABEL[stage]} belum diatur di .env.`);
@@ -595,13 +597,14 @@ export async function resolveTargetUserForWaToken(
   targetWilayah?: string | null,
   preferredUserName?: string | null
 ) {
-  const cleanRole = String(targetRole || '').trim().toLowerCase();
+  const rawCleanRole = String(targetRole || '').trim().toLowerCase();
+  const cleanRole = rawCleanRole === 'manajer_fe' ? 'manajer_fm' : rawCleanRole;
   const cleanWil = targetWilayah ? String(targetWilayah).trim().toUpperCase() : '';
   const cleanPreferred = preferredUserName
     ? String(preferredUserName).trim().replace(/\s+/g, ' ').toLowerCase()
     : '';
 
-  const users = await prisma.user.findMany({
+  let users = await prisma.user.findMany({
     where: { role: cleanRole },
     orderBy: { id: 'asc' },
     select: {
@@ -614,6 +617,22 @@ export async function resolveTargetUserForWaToken(
       allowedMenus: true,
     },
   });
+
+  if (users.length === 0 && cleanRole === 'manajer_fm') {
+    users = await prisma.user.findMany({
+      where: { role: 'manajer_fe' },
+      orderBy: { id: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        wilayah: true,
+        avatar: true,
+        allowedMenus: true,
+      },
+    });
+  }
 
   if (users.length === 0) return null;
 

@@ -910,7 +910,7 @@ export function filterAndSortListSulamRows(
           .filter(Boolean)
       : [];
     const matchesFreeText = (r: ListSulamCalculatedRow, q: string) =>
-      r.lokasi.toLowerCase().includes(q) ||
+      (q.startsWith('0') && r.lokasi.toLowerCase().startsWith(q)) ||
       r.stsSaatIni.toLowerCase().includes(q) ||
       r.jenisBibit.toLowerCase().includes(q) ||
       r.kelasBibit.toLowerCase().includes(q) ||
@@ -922,7 +922,9 @@ export function filterAndSortListSulamRows(
       const lokUpper = r.lokasi.trim().toUpperCase();
       const matchSelected =
         selectedLocationTokens.length > 0 &&
-        selectedLocationTokens.some((tok) => lokUpper === tok || lokUpper.includes(tok));
+        selectedLocationTokens.some((tok) =>
+          tok.startsWith('0') && (lokUpper === tok || lokUpper.startsWith(tok))
+        );
       const matchQuery =
         searchTokens.length > 0 && searchTokens.some((tok) => matchesFreeText(r, tok));
 
