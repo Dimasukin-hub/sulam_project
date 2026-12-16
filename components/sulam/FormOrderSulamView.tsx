@@ -782,6 +782,9 @@ export default function FormOrderSulamView() {
                 );
             const isLokOpen = openLokasiSlotId === slot.id;
             const isLocationElBlocked = slot.usiaVal !== null && slot.usiaVal > -5;
+            const hasSlotApprovedEl = Boolean(
+              slot.approvedEl || approvedElMap[slot.lokasi.trim().toUpperCase()]
+            );
 
             return (
               <div
@@ -972,17 +975,19 @@ export default function FormOrderSulamView() {
                       value={slot.usiaDisplay}
                       readOnly
                       className={`w-full px-3 py-2 rounded-xl border font-semibold cursor-not-allowed text-xs ${
-                        isLocationElBlocked
+                        isLocationElBlocked && !hasSlotApprovedEl
                           ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-400 dark:border-rose-700 text-rose-700 dark:text-rose-300'
                           : 'bg-slate-100 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
                       }`}
                     />
                     {isLocationElBlocked && (
                       <div className="mt-1 space-y-1">
-                        <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400 leading-snug">
-                          Lokasi {slot.lokasi} sudah melebihi F-5 (Umur Forcing: {slot.usiaVal} / EL), sehingga tidak dapat dilakukan order sulam.
-                        </p>
-                        {(slot.approvedEl || approvedElMap[slot.lokasi.trim().toUpperCase()]) ? (
+                        {!hasSlotApprovedEl && (
+                          <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400 leading-snug">
+                            Lokasi {slot.lokasi} sudah melebihi F-5 (Umur Forcing: {slot.usiaVal} / EL), sehingga tidak dapat dilakukan order sulam.
+                          </p>
+                        )}
+                        {hasSlotApprovedEl ? (
                           <button
                             type="button"
                             onClick={() =>

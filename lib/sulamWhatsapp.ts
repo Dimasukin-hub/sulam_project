@@ -769,8 +769,7 @@ function buildElWaMessageText(params: {
     return [
       'SULAM Pengajuan Exception Letter (EL) - Approval Kawil',
       `${greeting} ${kawilName}`,
-      `Berikut link Form Exception Letter (EL) ${params.nomorEl} untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}. Mohon approval segera. Terima Kasih`,
-      `Kebutuhan: ${params.quantityText}`,
+      `Berikut link Form Exception Letter (EL) ${params.nomorEl} untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}. Kebutuhan: ${params.quantityText}. Mohon approval segera. Terima Kasih`,
       '',
       'Silakan tinjau & setujui Form EL melalui link berikut:',
       params.linkUrl,
@@ -781,8 +780,7 @@ function buildElWaMessageText(params: {
     return [
       'SULAM Exception Letter (EL) Menunggu Konfirmasi - Kabag Planting PG',
       `${greeting} Kabag Planting PG`,
-      `Berikut link Form Exception Letter (EL) ${params.nomorEl} untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}. Mohon konfirmasi & approval segera. Terima Kasih`,
-      `Kebutuhan: ${params.quantityText}`,
+      `Berikut link Form Exception Letter (EL) ${params.nomorEl} untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}. Kebutuhan: ${params.quantityText}. Mohon konfirmasi & approval segera. Terima Kasih`,
       '',
       'Silakan tinjau & setujui Form EL melalui link berikut:',
       params.linkUrl,
@@ -792,8 +790,7 @@ function buildElWaMessageText(params: {
   return [
     'SULAM Exception Letter (EL) Menunggu Persetujuan - Manager FM',
     `${greeting} Manager FM`,
-    `Berikut link Form Exception Letter (EL) ${params.nomorEl} untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}. Mohon persetujuan & approval segera. Terima Kasih`,
-    `Kebutuhan: ${params.quantityText}`,
+    `Berikut link Form Exception Letter (EL) ${params.nomorEl} untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}. Kebutuhan: ${params.quantityText}. Mohon persetujuan & approval segera. Terima Kasih`,
     '',
     'Silakan tinjau & setujui Form EL melalui link berikut:',
     params.linkUrl,

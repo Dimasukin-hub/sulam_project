@@ -1052,7 +1052,7 @@ export default function ApprovalOrderView() {
                   {
                     level: 2 as const,
                     caption: 'Dikonfirmasi,',
-                    label: 'Ka.Bag (Pemilik Proses)',
+                    label: 'Ka.Bag',
                     approvedBy: el.kaBagApprovedByName,
                     approvedAt: el.kaBagApprovedAt,
                   },
@@ -1066,7 +1066,7 @@ export default function ApprovalOrderView() {
                   {
                     level: 4 as const,
                     caption: 'Menyetujui,',
-                    label: 'Sn. Manager (Tanpa WA)',
+                    label: 'Sn. Manager',
                     approvedBy: el.snManagerApprovedByName,
                     approvedAt: el.snManagerApprovedAt,
                   },
@@ -1229,10 +1229,8 @@ export default function ApprovalOrderView() {
                               <div className="mt-1 text-[10px] text-slate-500">
                                 {el.status === 'DITOLAK'
                                   ? 'Ditolak'
-                                  : isCurrent
+                                  : isCurrent || (b.level === 4 && Boolean(el.managerFmApprovedAt))
                                   ? 'Menunggu Approved'
-                                  : b.level === 4
-                                  ? 'Opsional (Tanpa WA)'
                                   : 'Menunggu Tahap Sebelumnya'}
                               </div>
                             )}
