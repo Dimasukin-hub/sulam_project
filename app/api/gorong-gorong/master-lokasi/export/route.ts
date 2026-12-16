@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import ExcelJS from 'exceljs';
+import { applyDynamicMasterStatusLokasiAges } from '@/lib/sulamClassOptions';
 
 export const dynamic = 'force-dynamic';
 
@@ -101,7 +102,8 @@ export async function GET(request: NextRequest) {
       return `${day}-${month}-${year}`;
     };
 
-    records.forEach((r, idx) => {
+    records.forEach((rawRec, idx) => {
+      const r = applyDynamicMasterStatusLokasiAges(rawRec);
       const row = worksheet.addRow({
         no: idx + 1,
         lokasi: r.lokasi,

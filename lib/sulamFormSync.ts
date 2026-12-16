@@ -7,7 +7,11 @@ import {
   hasCustomMenuOverride,
   sanitizeAllowedMenus,
 } from '@/lib/menuAccess';
-import { normalizeSpekBibitLabel } from '@/lib/sulamClassOptions';
+import {
+  computeMonthsFromTodayWib,
+  normalizeSpekBibitLabel,
+  resolveMaxForcingDate,
+} from '@/lib/sulamClassOptions';
 import { syncAllSulamData } from '@/lib/sulamMasterSync';
 
 export { syncAllSulamData, syncAllSulamData as syncListSulamTable };
@@ -338,19 +342,13 @@ export async function validateRegisteredSulamLokasi(
     };
   }
 
-  let usia: number | null = statusLokasi?.umurFProd ?? listSulam?.umurForcing ?? null;
-  if (usia === null) {
-    const tglFProdDate =
-      statusLokasi?.forcingGabungan ||
-      statusLokasi?.forcing2027 ||
-      statusLokasi?.forcingProd2026 ||
-      listSulam?.tglFMax;
-    if (tglFProdDate) {
-      const diffMs = Date.now() - new Date(tglFProdDate).getTime();
-      const diffDays = diffMs / (1000 * 60 * 60 * 24);
-      usia = Math.round(diffDays / 30.4);
-    }
-  }
+  let usia: number | null =
+    computeMonthsFromTodayWib(
+      resolveMaxForcingDate(statusLokasi?.forcingStd, statusLokasi?.forcingProd2026)
+    ) ??
+    statusLokasi?.umurFProd ??
+    listSulam?.umurForcing ??
+    null;
   const roundedUsia =
     usia !== null && usia !== undefined && Number.isFinite(Number(usia))
       ? Math.round(Number(usia))

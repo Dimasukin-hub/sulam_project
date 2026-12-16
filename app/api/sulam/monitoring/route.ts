@@ -71,9 +71,19 @@ export async function GET(request: NextRequest) {
     let dbListRows = initialDbListRows;
     const expectedOrderRowCount = allCalculatedRows.filter((r) => r.orderId !== null).length;
     const actualOrderRowCount = dbListRows.filter((r) => r.orderId !== null).length;
+    const dbUmurByOrderId = new Map<number, number | null>();
+    for (const dbRow of dbListRows) {
+      if (dbRow.orderId !== null) dbUmurByOrderId.set(dbRow.orderId, dbRow.umurForcing ?? null);
+    }
+    const hasUmurDrift = allCalculatedRows.some(
+      (calcRow) =>
+        calcRow.orderId !== null &&
+        (dbUmurByOrderId.get(calcRow.orderId) ?? null) !== (calcRow.umurForcingNum ?? null)
+    );
     const needsListSync =
       dbListRows.length !== allCalculatedRows.length ||
-      actualOrderRowCount !== expectedOrderRowCount;
+      actualOrderRowCount !== expectedOrderRowCount ||
+      hasUmurDrift;
     if (needsListSync) {
       await syncAllSulamData();
       dbListRows = await prisma.listSulam.findMany({

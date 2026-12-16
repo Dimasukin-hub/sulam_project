@@ -418,6 +418,79 @@ export interface SulamSpekBadgeDescriptor {
   tone?: 'emerald' | 'teal';
 }
 
+const MS_PER_DAY = 1000 * 60 * 60 * 24;
+
+/**
+ * Return UTC midnight Date corresponding to today's calendar date in WIB (UTC+7).
+ */
+export function getWibTodayUtcMidnight(now = new Date()): Date {
+  const wibNow = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  return new Date(Date.UTC(wibNow.getUTCFullYear(), wibNow.getUTCMonth(), wibNow.getUTCDate()));
+}
+
+/**
+ * Compute month age dynamically using `(Today WIB - targetDate) / 30.4` rounded to integer months.
+ * Examples:
+ * - Today 15-12-2026 & target 01-01-2027 -> -1
+ * - Today 15-12-2026 & target 01-01-2026 -> 11
+ */
+export function computeMonthsFromTodayWib(
+  targetDate: Date | string | null | undefined,
+  now = new Date()
+): number | null {
+  if (!targetDate) return null;
+  const d = typeof targetDate === 'string' ? new Date(targetDate) : targetDate;
+  if (isNaN(d.getTime())) return null;
+  const targetUtcMidnight = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const todayUtcMidnight = getWibTodayUtcMidnight(now).getTime();
+  const diffDays = (todayUtcMidnight - targetUtcMidnight) / MS_PER_DAY;
+  const rounded = Math.round(diffDays / 30.4);
+  return rounded === 0 ? 0 : rounded;
+}
+
+/**
+ * Return MAX(forcingStd, forcingProd2026) as a valid Date, or the non-null date if only one is set.
+ */
+export function resolveMaxForcingDate(
+  forcingStd?: Date | string | null,
+  forcingProd2026?: Date | string | null
+): Date | null {
+  const toValidDate = (v: Date | string | null | undefined): Date | null => {
+    if (!v) return null;
+    const d = typeof v === 'string' ? new Date(v) : v;
+    return isNaN(d.getTime()) ? null : d;
+  };
+  const dStd = toValidDate(forcingStd);
+  const dProd = toValidDate(forcingProd2026);
+  if (dStd && dProd) {
+    return dStd.getTime() >= dProd.getTime() ? dStd : dProd;
+  }
+  return dStd ?? dProd ?? null;
+}
+
+/**
+ * Apply dynamic Today - tglRawat (`umurRawat`) and Today - MAX(forcingStd, forcingProd2026) (`umurFProd`)
+ * on a MasterStatusLokasi record.
+ */
+export function applyDynamicMasterStatusLokasiAges<
+  T extends {
+    tglRawat?: Date | string | null;
+    forcingStd?: Date | string | null;
+    forcingProd2026?: Date | string | null;
+    umurRawat?: number | null;
+    umurFProd?: number | null;
+  }
+>(record: T, now = new Date()): T {
+  const dynamicUmurRawat = computeMonthsFromTodayWib(record.tglRawat, now);
+  const maxForcingDate = resolveMaxForcingDate(record.forcingStd, record.forcingProd2026);
+  const dynamicUmurFProd = computeMonthsFromTodayWib(maxForcingDate, now);
+  return {
+    ...record,
+    umurRawat: dynamicUmurRawat !== null ? dynamicUmurRawat : (record.umurRawat ?? null),
+    umurFProd: dynamicUmurFProd !== null ? dynamicUmurFProd : (record.umurFProd ?? null),
+  };
+}
+
 /**
  * Build standard 9-spec dropdown options with combined `Ada Order` + `Ada Drop` badges.
  */

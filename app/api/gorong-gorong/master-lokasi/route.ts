@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { applyDynamicMasterStatusLokasiAges } from '@/lib/sulamClassOptions';
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const singleLokasi = searchParams.get('lokasi')?.trim();
     if (singleLokasi) {
-      const record = await prisma.masterStatusLokasi.findUnique({
+      const rawRecord = await prisma.masterStatusLokasi.findUnique({
         where: { lokasi: singleLokasi },
       });
+      const record = rawRecord ? applyDynamicMasterStatusLokasiAges(rawRecord) : null;
 
       const history: any[] = [];
       return NextResponse.json({ success: true, data: record, history });
@@ -80,7 +82,7 @@ export async function GET(request: NextRequest) {
         page,
         pageSize,
         totalPages: Math.ceil(total / pageSize),
-        records,
+        records: records.map((r) => applyDynamicMasterStatusLokasiAges(r)),
       },
     });
   } catch (error: any) {

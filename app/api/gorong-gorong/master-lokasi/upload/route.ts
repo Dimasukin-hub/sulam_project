@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import * as XLSX from 'xlsx';
 import { syncAllSulamData } from '@/lib/sulamMasterSync';
+import { computeMonthsFromTodayWib, resolveMaxForcingDate } from '@/lib/sulamClassOptions';
 
 export const dynamic = 'force-dynamic';
 
@@ -189,7 +190,13 @@ export async function POST(request: NextRequest) {
       const ketForcing2027 = cleanStr(getVal(r, colMap.ketForcing2027));
       const fixForcing = parseExcelDate(getVal(r, colMap.fixForcing)) || forcingProd2026 || forcingStd;
       const umurFStd = cleanNum(getVal(r, colMap.umurFStd));
-      const umurFProd = cleanNum(getVal(r, colMap.umurFProd));
+      const umurFProdExcel = cleanNum(getVal(r, colMap.umurFProd));
+      const computedUmurRawat =
+        computeMonthsFromTodayWib(tglRawat) ??
+        (umurBulan != null ? Math.round(umurBulan) : null);
+      const computedUmurFProd =
+        computeMonthsFromTodayWib(resolveMaxForcingDate(forcingStd, forcingProd2026)) ??
+        (umurFProdExcel != null ? Math.round(umurFProdExcel) : null);
 
       parsedRecords.push({
         lokasi,
@@ -205,14 +212,14 @@ export async function POST(request: NextRequest) {
         perubahanSts,
         tglRawat,
         umurBulan: umurBulan != null ? Math.round(umurBulan) : null,
-        umurRawat: umurBulan != null ? Math.round(umurBulan) : null,
+        umurRawat: computedUmurRawat,
         forcingStd,
         forcingProd2026,
         forcing2027,
         ketForcing2027,
         fixForcing,
         umurFStd: umurFStd != null ? Math.round(umurFStd) : null,
-        umurFProd: umurFProd != null ? Math.round(umurFProd) : null,
+        umurFProd: computedUmurFProd,
       });
     }
 

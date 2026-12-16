@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { formatSulamClassLabel, normalizeSpekBibitLabel } from '@/lib/sulamClassOptions';
+import {
+  computeMonthsFromTodayWib,
+  formatSulamClassLabel,
+  normalizeSpekBibitLabel,
+  resolveMaxForcingDate,
+} from '@/lib/sulamClassOptions';
 import { computeListSulamRows } from '@/lib/listSulamCalculator';
 import { parseSulamTicketItems } from '@/lib/sulamTicketItems';
 import { getLockedActorWilayah } from '@/lib/sulamFormSync';
@@ -17,7 +22,15 @@ export async function GET(request: NextRequest) {
     if (!lokasiParam) {
       const [statusLokasi, listSulam, spekBibit, allOrders, allDrops, allReals, allTikets] = await Promise.all([
         prisma.masterStatusLokasi.findMany({
-          select: { lokasi: true, strucPlant: true, status: true, statusLengkap: true, umurFProd: true },
+          select: {
+            lokasi: true,
+            strucPlant: true,
+            status: true,
+            statusLengkap: true,
+            umurFProd: true,
+            forcingStd: true,
+            forcingProd2026: true,
+          },
           orderBy: { lokasi: 'asc' },
         }),
         prisma.listSulam.findMany({
@@ -248,16 +261,13 @@ export async function GET(request: NextRequest) {
     const wilayah = normalizedWil || lockedWilayah || null;
     const tglFMax = listSulam?.tglFMax || null;
 
-    let usia: number | null = statusLokasi?.umurFProd ?? listSulam?.umurForcing ?? null;
-    if (usia === null) {
-      const tglFProdDate = statusLokasi?.forcingGabungan || statusLokasi?.forcing2027 || statusLokasi?.forcingProd2026 || listSulam?.tglFMax;
-      if (tglFProdDate) {
-        const today = new Date();
-        const diffMs = today.getTime() - new Date(tglFProdDate).getTime();
-        const diffDays = diffMs / (1000 * 60 * 60 * 24);
-        usia = Math.round(diffDays / 30.4);
-      }
-    }
+    let usia: number | null =
+      computeMonthsFromTodayWib(
+        resolveMaxForcingDate(statusLokasi?.forcingStd, statusLokasi?.forcingProd2026)
+      ) ??
+      statusLokasi?.umurFProd ??
+      listSulam?.umurForcing ??
+      null;
     const usiaRounded = usia !== null && usia !== undefined ? Math.round(usia) : null;
     const usiaDetailStr = usiaRounded !== null ? String(usiaRounded) : '';
 

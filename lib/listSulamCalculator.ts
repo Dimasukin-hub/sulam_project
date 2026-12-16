@@ -1,9 +1,11 @@
 import { prisma } from '@/lib/prisma';
 import {
+  computeMonthsFromTodayWib,
   isDateInSulamPeriod,
   normalizeSpekBibitLabel,
   normalizeSulamWilayah,
   resolveJenisSpekPair,
+  resolveMaxForcingDate,
   SulamPeriodRange,
 } from '@/lib/sulamClassOptions';
 import { compareUtcCalendarDates } from '@/lib/sulamUploadHelper';
@@ -24,6 +26,7 @@ export interface ListSulamCalculatedRow {
   jenisBibit: string;
   kelasBibit: string;
   tglRawat: string;
+  umurRawat?: number | null;
   tglFMax: string;
   tglOrder: string;
   tglOrderDate: Date | null;
@@ -433,24 +436,21 @@ async function computeListSulamInternal(): Promise<{
     const tglRawatStr = matchedMaster?.tglRawat ? formatToDDMMYYYY(matchedMaster.tglRawat, '') : '';
 
     // Tanggal F Max: MAX(forcingStd, forcingProd2026)
-    let tglFMaxDate: Date | null = null;
-    if (matchedMaster?.forcingStd && matchedMaster?.forcingProd2026) {
-      tglFMaxDate =
-        matchedMaster.forcingStd.getTime() >= matchedMaster.forcingProd2026.getTime()
-          ? matchedMaster.forcingStd
-          : matchedMaster.forcingProd2026;
-    } else if (matchedMaster?.forcingStd) {
-      tglFMaxDate = matchedMaster.forcingStd;
-    } else if (matchedMaster?.forcingProd2026) {
-      tglFMaxDate = matchedMaster.forcingProd2026;
-    }
+    const tglFMaxDate = resolveMaxForcingDate(matchedMaster?.forcingStd, matchedMaster?.forcingProd2026);
     const tglFMaxStr = tglFMaxDate ? formatToDDMMYYYY(tglFMaxDate, '') : '';
 
-    // #11 Umur Forcing: langsung dari MasterStatusLokasi.umurFProd (kosong jika umurFProd null)
+    // #11 Umur Forcing: Today - MAX(forcingStd, forcingProd2026) (fallback ke umurFProd bila tanggal forcing kosong)
+    // #6 Umur Rawat: Today - tglRawat (fallback ke umurRawat tersimpan bila tglRawat kosong)
+    const umurRawatNum: number | null =
+      computeMonthsFromTodayWib(matchedMaster?.tglRawat) ??
+      (typeof matchedMaster?.umurRawat === 'number' && Number.isFinite(matchedMaster.umurRawat)
+        ? Math.round(matchedMaster.umurRawat)
+        : null);
     const umurForcingNum: number | null =
-      typeof matchedMaster?.umurFProd === 'number' && Number.isFinite(matchedMaster.umurFProd)
+      computeMonthsFromTodayWib(tglFMaxDate) ??
+      (typeof matchedMaster?.umurFProd === 'number' && Number.isFinite(matchedMaster.umurFProd)
         ? matchedMaster.umurFProd
-        : null;
+        : null);
     const umurForcingStr = umurForcingNum !== null ? String(Math.round(umurForcingNum)) : '';
 
     // Pisahkan Drop milik Order yang ada vs Drop kelas bibit berbeda (membedakan jenis CR vs SC maupun spek)
@@ -596,6 +596,7 @@ async function computeListSulamInternal(): Promise<{
         jenisBibit: ordJenisBibit,
         kelasBibit,
         tglRawat: tglRawatStr,
+        umurRawat: umurRawatNum,
         tglFMax: tglFMaxStr,
         tglOrder: tglOrderStr,
         tglOrderDate: ord?.tanggalOrder ?? null,
@@ -682,6 +683,7 @@ async function computeListSulamInternal(): Promise<{
         jenisBibit: grp.jenisLabel,
         kelasBibit,
         tglRawat: tglRawatStr,
+        umurRawat: umurRawatNum,
         tglFMax: tglFMaxStr,
         tglOrder: '-',
         tglOrderDate: null,

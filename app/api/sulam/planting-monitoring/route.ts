@@ -105,7 +105,20 @@ export async function GET(request: NextRequest) {
     let dbRows = initialDbRows;
     const expectedOrderRowCount = allCalculatedRows.filter((r) => r.orderId !== null).length;
     const actualOrderRowCount = dbRows.filter((r) => r.orderId !== null).length;
-    if (dbRows.length !== allCalculatedRows.length || actualOrderRowCount !== expectedOrderRowCount) {
+    const dbUmurByOrderId = new Map<number, number | null>();
+    for (const dbRow of dbRows) {
+      if (dbRow.orderId !== null) dbUmurByOrderId.set(dbRow.orderId, dbRow.umurForcing ?? null);
+    }
+    const hasUmurDrift = allCalculatedRows.some(
+      (calcRow) =>
+        calcRow.orderId !== null &&
+        (dbUmurByOrderId.get(calcRow.orderId) ?? null) !== (calcRow.umurForcingNum ?? null)
+    );
+    if (
+      dbRows.length !== allCalculatedRows.length ||
+      actualOrderRowCount !== expectedOrderRowCount ||
+      hasUmurDrift
+    ) {
       await syncAllSulamData();
       dbRows = await prisma.listSulam.findMany({
         orderBy: [{ wilayah: 'asc' }, { lokasi: 'asc' }, { id: 'asc' }],

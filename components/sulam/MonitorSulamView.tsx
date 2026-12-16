@@ -395,6 +395,11 @@ export default function MonitorSulamView() {
   const [dailyDropMode, setDailyDropMode] = useState<'both' | 'today' | 'yesterday'>('both');
   const [dailyDropPeriod, setDailyDropPeriod] = useState<SulamPeriodRange | null>(null);
   const [isHoveringDailyDropDonut, setIsHoveringDailyDropDonut] = useState<boolean>(false);
+  const [hoveredTglRawatTooltip, setHoveredTglRawatTooltip] = useState<{
+    text: string;
+    x: number;
+    y: number;
+  } | null>(null);
   const [dailyDropData, setDailyDropData] = useState<{
     meta: { todayYmd: string; yesterdayYmd: string; activeDates: string[] };
     donutSummary: { totalRit: number; totalBtg: number; chartData: any[] };
@@ -2452,8 +2457,27 @@ export default function MonitorSulamView() {
                       {row.kelasBibit}
                     </td>
 
-                    {/* 6. Tanggal Rawat */}
-                    <td className="relative lg:sticky lg:left-[380px] z-10 lg:z-20 py-2 px-1 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[88px] min-w-[88px] max-w-[88px]">
+                    {/* 6. Tanggal Rawat (Hover pop-up menampilkan Umur Rawat rata tengah) */}
+                    <td
+                      onMouseEnter={(e) => {
+                        if (
+                          row.umurRawat !== null &&
+                          row.umurRawat !== undefined &&
+                          Number.isFinite(Number(row.umurRawat))
+                        ) {
+                          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                          setHoveredTglRawatTooltip({
+                            text: `Umur Rawat: ${Math.round(Number(row.umurRawat))} bln`,
+                            x: rect.left + rect.width / 2,
+                            y: rect.top - 8,
+                          });
+                        }
+                      }}
+                      onMouseLeave={() => setHoveredTglRawatTooltip(null)}
+                      className={`relative lg:sticky lg:left-[380px] z-10 lg:z-20 py-2 px-1 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 font-mono text-[11px] w-[88px] min-w-[88px] max-w-[88px] ${
+                        row.umurRawat !== null && row.umurRawat !== undefined ? 'cursor-help' : ''
+                      }`}
+                    >
                       {formatUiDateDDMMYYYY(row.tglRawat)}
                     </td>
 
@@ -3207,6 +3231,19 @@ export default function MonitorSulamView() {
         lokasi={selectedDetailRow?.lokasi || null}
         rowData={selectedDetailRow}
       />
+
+      {/* Pop-up Tooltip Umur Rawat rata tengah saat hover Tgl Rawat */}
+      {hoveredTglRawatTooltip && (
+        <div
+          style={{
+            left: `${hoveredTglRawatTooltip.x}px`,
+            top: `${hoveredTglRawatTooltip.y}px`,
+          }}
+          className="fixed -translate-x-1/2 -translate-y-full z-[9999] pointer-events-none px-3 py-1.5 rounded-xl bg-[#0f172a] text-white border border-slate-700 shadow-2xl text-[11px] font-bold text-center whitespace-nowrap flex items-center justify-center"
+        >
+          <span className="text-center">{hoveredTglRawatTooltip.text}</span>
+        </div>
+      )}
     </div>
   );
 }
