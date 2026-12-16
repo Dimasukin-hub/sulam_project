@@ -10,6 +10,7 @@ export type UserRole =
   | 'user_planting'
   | 'senior_manager'
   | 'kasie_tanam'
+  | 'kasie_pembibitan'
   | 'kasie_transport_bibit'
   | 'mandor_transport_bibit'
   | 'kepala_bagian_fe'

@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import ExcelJS from 'exceljs';
-import { buildSpekCapMap, formatWibDateDDMMYYYY, normalizeSulamWilayah } from '@/lib/sulamClassOptions';
+import {
+  buildNamaPenginputWhereClause,
+  buildSpekCapMap,
+  formatWibDateDDMMYYYY,
+  normalizeSulamWilayah,
+  parseNamaPenginputFilter,
+} from '@/lib/sulamClassOptions';
 import { buildLatestOrderLookupMap, deriveMasterDropFields } from '@/lib/sulamMasterSync';
 
 export const dynamic = 'force-dynamic';
@@ -11,6 +17,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search')?.trim() || '';
     const wilayah = searchParams.get('wilayah')?.trim() || '';
+    const penginputList = parseNamaPenginputFilter(searchParams.get('namaPenginput'));
 
     const where: any = {};
     if (search) {
@@ -19,6 +26,10 @@ export async function GET(request: NextRequest) {
         { bibitOrdered: { contains: search, mode: 'insensitive' } },
         { jenisUnit: { contains: search, mode: 'insensitive' } },
       ];
+    }
+    const penginputClause = buildNamaPenginputWhereClause(penginputList);
+    if (penginputClause) {
+      where.AND = [...(where.AND || []), penginputClause];
     }
 
     const yearParam = searchParams.get('year');

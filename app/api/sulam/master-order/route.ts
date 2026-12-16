@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { extractRecordId, verifySulamMasterDelete } from '@/lib/sulamFormSync';
+import { extractRecordId, getDistinctMasterPenginput, verifySulamMasterDelete } from '@/lib/sulamFormSync';
 import { prisma } from '@/lib/prisma';
-import { buildSpekCapMap, findSpekCapacity, normalizeSulamWilayah } from '@/lib/sulamClassOptions';
+import {
+  buildNamaPenginputWhereClause,
+  buildSpekCapMap,
+  findSpekCapacity,
+  normalizeSulamWilayah,
+  parseNamaPenginputFilter,
+} from '@/lib/sulamClassOptions';
 import { syncAllSulamData } from '@/lib/sulamMasterSync';
 import {
   cleanExcelText,
@@ -54,6 +60,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search')?.trim() || '';
     const wilayah = searchParams.get('wilayah')?.trim() || '';
+    const penginputList = parseNamaPenginputFilter(searchParams.get('namaPenginput'));
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
     const limit = Math.max(1, Math.min(200, parseInt(searchParams.get('limit') || '50', 10)));
     const skip = (page - 1) * limit;
@@ -72,6 +79,10 @@ export async function GET(request: NextRequest) {
       const wilList = wilayah.split(',').map((w) => w.trim().toUpperCase());
       where.wilayah = { in: wilList };
     }
+    const penginputClause = buildNamaPenginputWhereClause(penginputList);
+    if (penginputClause) {
+      where.AND = [...(where.AND || []), penginputClause];
+    }
 
     const yearParam = searchParams.get('year');
     const startMonthParam = searchParams.get('startMonth');
@@ -89,7 +100,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const [total, rawData, speks] = await Promise.all([
+    const [total, rawData, speks, penginputOptions] = await Promise.all([
       prisma.masterDataOrderSulam.count({ where }),
       prisma.masterDataOrderSulam.findMany({
         where,
@@ -100,6 +111,7 @@ export async function GET(request: NextRequest) {
       prisma.masterSpekBibitSulam.findMany({
         select: { spekBBSulamBtg: true, cd: true, fuso: true },
       }),
+      getDistinctMasterPenginput('masterDataOrderSulam'),
     ]);
 
     const spekMap = buildSpekCapMap(speks);
@@ -119,6 +131,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: true,
       data,
+      penginputOptions,
       pagination: {
         page,
         limit,

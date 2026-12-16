@@ -3,9 +3,11 @@ import { prisma } from '@/lib/prisma';
 import ExcelJS from 'exceljs';
 import {
   buildLocationWilayahMap,
+  buildNamaPenginputWhereClause,
   buildSpekCapMap,
   filterRowsByLocationWilayah,
   formatWibDateDDMMYYYY,
+  parseNamaPenginputFilter,
 } from '@/lib/sulamClassOptions';
 import { buildLatestOrderLookupMap, deriveMasterRealFields, resolveRealTenagaKerja } from '@/lib/sulamMasterSync';
 
@@ -17,6 +19,7 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get('search')?.trim() || '';
     const wilayah = searchParams.get('wilayah')?.trim() || '';
     const hasWilayahFilter = Boolean(wilayah && wilayah !== 'ALL' && wilayah !== 'Semua Wilayah');
+    const penginputList = parseNamaPenginputFilter(searchParams.get('namaPenginput'));
 
     const where: any = {};
     if (search) {
@@ -24,6 +27,10 @@ export async function GET(request: NextRequest) {
         { lokasi: { contains: search, mode: 'insensitive' } },
         { bibitOrdered: { contains: search, mode: 'insensitive' } },
       ];
+    }
+    const penginputClause = buildNamaPenginputWhereClause(penginputList);
+    if (penginputClause) {
+      where.AND = [...(where.AND || []), penginputClause];
     }
 
     const yearParam = searchParams.get('year');

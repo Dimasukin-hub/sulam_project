@@ -11,7 +11,11 @@ import {
   validateRegisteredSulamLokasi,
 } from '@/lib/sulamFormSync';
 import { canEditMenu } from '@/lib/menuAccess';
-import { parseSulamPeriodParams } from '@/lib/sulamClassOptions';
+import {
+  normalizeOrderDateYmd,
+  parseOrderDateYmdToUtc,
+  parseSulamPeriodParams,
+} from '@/lib/sulamClassOptions';
 import {
   extractTicketWilayahList,
   MAX_SULAM_TICKET_ITEMS,
@@ -21,6 +25,7 @@ import {
   SulamTicketItem,
   summarizeSulamTicketItems,
 } from '@/lib/sulamTicketItems';
+import { doesElCoverLokasi, parseElItemsJson } from '@/lib/sulamExceptionHelper';
 import {
   notifySulamApprovalStage,
   notifySulamDecision,
@@ -146,7 +151,7 @@ async function insertTicketIntoMasterOrderAndSync(ticket: any) {
       data: {
         lokasi: cleanLok,
         wilayah: resolvedWil,
-        tanggalOrder: ticket.createdAt,
+        tanggalOrder: parseOrderDateYmdToUtc(item.tanggalOrder) || ticket.tanggalOrder || ticket.createdAt,
         tanggalMasukSistem: new Date(),
         namaPenginput: ticket.pemohonName ? String(ticket.pemohonName).trim() : null,
         spekBibit: item.kelasBibit.trim(),
@@ -289,9 +294,25 @@ export async function GET(request: NextRequest) {
       revisi: allStatuses.find((s) => s.status === 'REVISI')?._count.id || 0,
     };
 
-    const enrichedData = data.map((row) => ({
+    const elIds = Array.from(
+      new Set(
+        data
+          .map((r: any) => r.exceptionLetterId)
+          .filter((v: any): v is number => typeof v === 'number' && v > 0)
+      )
+    );
+    const linkedElRows =
+      elIds.length > 0
+        ? await prisma.formExceptionLetterSulam.findMany({ where: { id: { in: elIds } } })
+        : [];
+    const linkedElMap = new Map(
+      linkedElRows.map((el) => [el.id, { ...el, docType: 'EL', items: parseElItemsJson(el) }])
+    );
+
+    const enrichedData = data.map((row: any) => ({
       ...row,
       items: parseSulamTicketItems(row),
+      exceptionLetter: row.exceptionLetterId ? linkedElMap.get(row.exceptionLetterId) || null : null,
     }));
 
     return NextResponse.json({
@@ -360,12 +381,25 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const allElRowsForSubmit = await prisma.formExceptionLetterSulam.findMany({
+      where: { status: { not: 'DITOLAK' } },
+      orderBy: [{ id: 'desc' }],
+    });
+
+    const linkedElIds: number[] = [];
+    const linkedElNos: string[] = [];
     const normalizedItems: SulamTicketItem[] = [];
     for (let i = 0; i < rawItems.length; i++) {
       const it = rawItems[i];
       if (!it?.lokasi || !String(it.lokasi).trim()) {
         return NextResponse.json(
           { success: false, message: `Baris ${i + 1}: Lokasi wajib dipilih!` },
+          { status: 400 }
+        );
+      }
+      if (!normalizeOrderDateYmd(it?.tanggalOrder)) {
+        return NextResponse.json(
+          { success: false, message: `Baris ${i + 1} (${it.lokasi}): Tanggal Order wajib dipilih!` },
           { status: 400 }
         );
       }
@@ -385,13 +419,29 @@ export async function POST(request: NextRequest) {
         );
       }
       if (lokCheck.umurForcing !== null && lokCheck.umurForcing > -5) {
-        return NextResponse.json(
-          {
-            success: false,
-            message: `Lokasi ${lokCheck.lokasi} sudah melebihi F-5 (Umur Forcing: ${lokCheck.umurForcing} / EL), sehingga tidak dapat dilakukan order sulam.`,
-          },
-          { status: 400 }
+        const matchedApprovedEl = allElRowsForSubmit.find(
+          (el) =>
+            String(el.status || '').toUpperCase() === 'APPROVED' &&
+            doesElCoverLokasi(el, lokCheck.lokasi)
         );
+        if (!matchedApprovedEl) {
+          const matchedPendingEl = allElRowsForSubmit.find(
+            (el) =>
+              String(el.status || '').toUpperCase() !== 'APPROVED' &&
+              doesElCoverLokasi(el, lokCheck.lokasi)
+          );
+          return NextResponse.json(
+            {
+              success: false,
+              message: matchedPendingEl
+                ? `Lokasi ${lokCheck.lokasi} melebihi F-5 (Umur Forcing: ${lokCheck.umurForcing} / EL). Form EL ${matchedPendingEl.nomorEl} masih berstatus ${matchedPendingEl.status} dan harus disetujui hingga Manager FM sebelum order dapat diajukan.`
+                : `Lokasi ${lokCheck.lokasi} sudah melebihi F-5 (Umur Forcing: ${lokCheck.umurForcing} / EL). Wajib mengisi & mengajukan Form EL terlebih dahulu hingga Approved sebelum dapat dilakukan order sulam.`,
+            },
+            { status: 400 }
+          );
+        }
+        linkedElIds.push(matchedApprovedEl.id);
+        linkedElNos.push(matchedApprovedEl.nomorEl);
       }
       if (!norm.wilayah && lokCheck.wilayah) {
         norm.wilayah = lokCheck.wilayah;
@@ -427,12 +477,16 @@ export async function POST(request: NextRequest) {
         nomorTiket: ticketNumber,
         lokasi: summary.lokasi,
         wilayah: summary.wilayah,
+        tanggalOrder: summary.tanggalOrder,
         usia: summary.usia,
         kelasBibit: summary.kelasBibit,
         ritFuso: summary.ritFuso,
         ritCD: summary.ritCD,
         keterangan: summary.keterangan,
         itemsJson: JSON.stringify(normalizedItems),
+        exceptionLetterId: linkedElIds[0] ?? null,
+        exceptionLetterNo:
+          linkedElNos.length > 0 ? Array.from(new Set(linkedElNos)).join(', ') : null,
         status: 'DIAJUKAN',
         syncedToMasterOrder: false,
         pemohonName: sharedPemohonName,
@@ -904,11 +958,24 @@ export async function PUT(request: NextRequest) {
       );
     }
 
+    const allElRowsForEdit = await prisma.formExceptionLetterSulam.findMany({
+      where: { status: { not: 'DITOLAK' } },
+      orderBy: [{ id: 'desc' }],
+    });
+    const linkedEditElIds: number[] = [];
+    const linkedEditElNos: string[] = [];
+
     const normalizedEditItems: SulamTicketItem[] = [];
     for (let i = 0; i < rawEditItems.length; i++) {
       const it = rawEditItems[i];
       if (!it?.lokasi || !String(it.lokasi).trim()) {
         return NextResponse.json({ success: false, message: `Baris ${i + 1}: Lokasi wajib dipilih!` }, { status: 400 });
+      }
+      if (!normalizeOrderDateYmd(it?.tanggalOrder)) {
+        return NextResponse.json(
+          { success: false, message: `Baris ${i + 1} (${it.lokasi}): Tanggal Order wajib dipilih!` },
+          { status: 400 }
+        );
       }
       if (!it?.kelasBibit || !String(it.kelasBibit).trim()) {
         return NextResponse.json({ success: false, message: `Baris ${i + 1}: Kelas bibit wajib diisi!` }, { status: 400 });
@@ -923,13 +990,22 @@ export async function PUT(request: NextRequest) {
         );
       }
       if (lokCheck.umurForcing !== null && lokCheck.umurForcing > -5) {
-        return NextResponse.json(
-          {
-            success: false,
-            message: `Lokasi ${lokCheck.lokasi} sudah melebihi F-5 (Umur Forcing: ${lokCheck.umurForcing} / EL), sehingga tidak dapat dilakukan order sulam.`,
-          },
-          { status: 400 }
+        const matchedApprovedEl = allElRowsForEdit.find(
+          (el) =>
+            String(el.status || '').toUpperCase() === 'APPROVED' &&
+            doesElCoverLokasi(el, lokCheck.lokasi)
         );
+        if (!matchedApprovedEl) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: `Lokasi ${lokCheck.lokasi} sudah melebihi F-5 (Umur Forcing: ${lokCheck.umurForcing} / EL). Wajib memiliki Form EL yang sudah Approved sebelum dapat diorder.`,
+            },
+            { status: 400 }
+          );
+        }
+        linkedEditElIds.push(matchedApprovedEl.id);
+        linkedEditElNos.push(matchedApprovedEl.nomorEl);
       }
       if (!norm.wilayah && lokCheck.wilayah) {
         norm.wilayah = lokCheck.wilayah;
@@ -956,12 +1032,16 @@ export async function PUT(request: NextRequest) {
       data: {
         lokasi: summary.lokasi,
         wilayah: summary.wilayah,
+        tanggalOrder: summary.tanggalOrder,
         usia: summary.usia,
         kelasBibit: summary.kelasBibit,
         ritCD: summary.ritCD,
         ritFuso: summary.ritFuso,
         keterangan: summary.keterangan,
         itemsJson: JSON.stringify(normalizedEditItems),
+        exceptionLetterId: linkedEditElIds[0] ?? null,
+        exceptionLetterNo:
+          linkedEditElNos.length > 0 ? Array.from(new Set(linkedEditElNos)).join(', ') : null,
       } as any,
     });
 
@@ -1013,7 +1093,7 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ success: false, message: 'Tiket order sulam tidak ditemukan.' }, { status: 404 });
     }
 
-    await prisma.sulamWaApprovalToken.deleteMany({ where: { ticketId: id } }).catch(() => null);
+    await prisma.sulamWaApprovalToken.deleteMany({ where: { ticketId: id, docType: 'ORDER' } }).catch(() => null);
     await prisma.formTiketOrderSulam.delete({ where: { id } });
 
     if (existing.syncedToMasterOrder) {

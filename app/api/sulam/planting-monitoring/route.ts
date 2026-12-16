@@ -217,7 +217,7 @@ export async function GET(request: NextRequest) {
         const sisaRit = Number(row.dropDev || 0);
         if (sisaRit <= 0) continue;
         const rawSpek = String(row.spekBibit || '').trim();
-        const label = rawSpek && rawSpek !== '-' ? rawSpek : String(row.kelasBibit || '').trim() || 'Belum Ditentukan';
+        const label = rawSpek && rawSpek !== '-' ? rawSpek : 'Belum Ditentukan';
         map.set(label, (map.get(label) || 0) + sisaRit);
       }
       const totalRit = Array.from(map.values()).reduce((sum, v) => sum + v, 0);
@@ -258,9 +258,7 @@ export async function GET(request: NextRequest) {
             wilayah: normalizeSulamWilayah(row.wilayah) || '-',
             tglOrder: formatDateDDMMYYYY(row.tglOrder),
             jenisBB:
-              (row.spekBibit && row.spekBibit.trim() !== '-' ? row.spekBibit.trim() : '') ||
-              row.kelasBibit?.trim() ||
-              '-',
+              row.spekBibit && row.spekBibit.trim() !== '-' ? row.spekBibit.trim() : '-',
             jmlOrder,
             real: realRit,
             pct,

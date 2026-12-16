@@ -35,6 +35,7 @@ export const VALID_USER_ROLES = [
   'user_planting',
   'senior_manager',
   'kasie_tanam',
+  'kasie_pembibitan',
   'kasie_transport_bibit',
   'mandor_transport_bibit',
   'kepala_bagian_fe',
@@ -53,6 +54,7 @@ export const FIELD_WILAYAH_ROLES: string[] = [
   'user_fe',
   'kasbun_wil',
   'kasie_tanam',
+  'kasie_pembibitan',
   'kasie_transport_bibit',
   'mandor_transport_bibit',
 ];

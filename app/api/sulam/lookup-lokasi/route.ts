@@ -9,6 +9,7 @@ import {
 import { computeListSulamRows } from '@/lib/listSulamCalculator';
 import { parseSulamTicketItems } from '@/lib/sulamTicketItems';
 import { getLockedActorWilayah } from '@/lib/sulamFormSync';
+import { parseElItemsJson, parseElLocations } from '@/lib/sulamExceptionHelper';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
 
     // Jika dipanggil untuk mengambil seluruh daftar lokasi & ringkasan order/drop per spek
     if (!lokasiParam) {
-      const [statusLokasi, listSulam, spekBibit, allOrders, allDrops, allReals, allTikets] = await Promise.all([
+      const [statusLokasi, listSulam, spekBibit, allOrders, allDrops, allReals, allTikets, allElRows] = await Promise.all([
         prisma.masterStatusLokasi.findMany({
           select: {
             lokasi: true,
@@ -63,6 +64,12 @@ export async function GET(request: NextRequest) {
           } as any,
           orderBy: [{ id: 'desc' }],
         }),
+        prisma.formExceptionLetterSulam
+          ? prisma.formExceptionLetterSulam.findMany({
+              where: { status: { not: 'DITOLAK' } },
+              orderBy: [{ id: 'desc' }],
+            })
+          : Promise.resolve([]),
       ]);
 
       const spekCdMap = new Map<string, number>();
@@ -203,17 +210,50 @@ export async function GET(request: NextRequest) {
         ? allSorted.filter((entry) => String(entry.wilayah || '').trim().toUpperCase() === lockedWilayah)
         : allSorted;
 
+      const approvedElMap: Record<string, { id: number; nomorEl: string; approvedAt: string | null }> = {};
+      const pendingElMap: Record<string, { id: number; nomorEl: string; status: string }> = {};
+      for (const elRow of allElRows) {
+        const locs = Array.from(
+          new Set([
+            ...parseElLocations(elRow.lokasi),
+            ...parseElItemsJson(elRow).map((it) => it.lokasi),
+          ])
+        );
+        const st = String(elRow.status || '').toUpperCase();
+        for (const lok of locs) {
+          if (st === 'APPROVED') {
+            if (!approvedElMap[lok]) {
+              approvedElMap[lok] = {
+                id: elRow.id,
+                nomorEl: elRow.nomorEl,
+                approvedAt: elRow.approvedAt ? new Date(elRow.approvedAt).toISOString() : null,
+              };
+            }
+          } else if (st !== 'DITOLAK') {
+            if (!pendingElMap[lok]) {
+              pendingElMap[lok] = {
+                id: elRow.id,
+                nomorEl: elRow.nomorEl,
+                status: elRow.status,
+              };
+            }
+          }
+        }
+      }
+
       return NextResponse.json({
         success: true,
         lokasiList: filteredSorted,
         spekBibitList: spekBibit,
         lockedWilayah,
+        approvedElMap,
+        pendingElMap,
       });
     }
 
     const cleanLokasi = lokasiParam.trim().toUpperCase();
 
-    const [statusLokasi, listSulamRows, orders, candidateTickets, allSpek, dropRows, realRows, calcRes] = await Promise.all([
+    const [statusLokasi, listSulamRows, orders, candidateTickets, allSpek, dropRows, realRows, calcRes, matchingElRows] = await Promise.all([
       prisma.masterStatusLokasi.findFirst({
         where: { lokasi: cleanLokasi },
       }),
@@ -243,6 +283,15 @@ export async function GET(request: NextRequest) {
         orderBy: [{ tanggal: 'desc' }, { id: 'desc' }],
       }),
       computeListSulamRows(),
+      prisma.formExceptionLetterSulam
+        ? prisma.formExceptionLetterSulam.findMany({
+            where: {
+              status: { not: 'DITOLAK' },
+              lokasi: { contains: cleanLokasi, mode: 'insensitive' },
+            },
+            orderBy: [{ id: 'desc' }],
+          })
+        : Promise.resolve([]),
     ]);
     const listSulam = listSulamRows[0] || null;
 
@@ -447,10 +496,24 @@ export async function GET(request: NextRequest) {
       ? latestOrder.rit || 0
       : null;
 
+    const matchingElsForLoc = matchingElRows.filter(
+      (el) =>
+        parseElLocations(el.lokasi).includes(cleanLokasi) ||
+        parseElItemsJson(el).some((it) => it.lokasi === cleanLokasi)
+    );
+    const approvedEl = matchingElsForLoc.find((el) => String(el.status || '').toUpperCase() === 'APPROVED') || null;
+    const pendingEl =
+      matchingElsForLoc.find((el) => {
+        const st = String(el.status || '').toUpperCase();
+        return st !== 'APPROVED' && st !== 'DITOLAK';
+      }) || null;
+
     return NextResponse.json({
       success: true,
       data: {
         lokasi: cleanLokasi,
+        approvedEl: approvedEl ? { ...approvedEl, items: parseElItemsJson(approvedEl) } : null,
+        pendingEl: pendingEl ? { id: pendingEl.id, nomorEl: pendingEl.nomorEl, status: pendingEl.status } : null,
         wilayah,
         jenisBibit,
         stsSaatIni: statusLokasi?.statusLengkap || null,

@@ -516,3 +516,122 @@ export function buildOrderAndDropSpekDropdownOptions(
   return [...badged, ...regular];
 }
 
+const MONTH_NAMES_ID_FULL = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+/**
+ * Parse comma-separated `namaPenginput` query values into a clean list of non-empty names.
+ */
+export function parseNamaPenginputFilter(raw?: string | null): string[] {
+  if (!raw) return [];
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === 'ALL' || trimmed === 'Semua Penginput') return [];
+  return Array.from(
+    new Set(
+      trimmed
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0 && s !== 'ALL' && s !== 'Semua Penginput')
+    )
+  );
+}
+
+/**
+ * Build a case-insensitive Prisma `where` condition matching any selected `namaPenginput`.
+ */
+export function buildNamaPenginputWhereClause(names: string[]) {
+  if (!names || names.length === 0) return null;
+  return {
+    OR: names.map((name) => ({
+      namaPenginput: { equals: name, mode: 'insensitive' as const },
+    })),
+  };
+}
+
+/**
+ * Normalize a date string (`YYYY-MM-DD`) or Date object into canonical `YYYY-MM-DD` (UTC date part).
+ */
+export function normalizeOrderDateYmd(val?: Date | string | null): string | null {
+  if (!val) return null;
+  if (typeof val === 'string') {
+    const clean = val.trim();
+    const ymdMatch = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (ymdMatch) return clean;
+    const isoPrefix = clean.match(/^(\d{4})-(\d{2})-(\d{2})T/);
+    if (isoPrefix) return `${isoPrefix[1]}-${isoPrefix[2]}-${isoPrefix[3]}`;
+    const parsed = new Date(clean);
+    if (isNaN(parsed.getTime())) return null;
+    return `${parsed.getUTCFullYear()}-${String(parsed.getUTCMonth() + 1).padStart(2, '0')}-${String(parsed.getUTCDate()).padStart(2, '0')}`;
+  }
+  if (isNaN(val.getTime())) return null;
+  return `${val.getUTCFullYear()}-${String(val.getUTCMonth() + 1).padStart(2, '0')}-${String(val.getUTCDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Convert a `YYYY-MM-DD` string or Date into a UTC-midnight Date suitable for Prisma DATE/DateTime storage.
+ */
+export function parseOrderDateYmdToUtc(val?: Date | string | null): Date | null {
+  const ymd = normalizeOrderDateYmd(val);
+  if (!ymd) return null;
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, 0, 0, 0, 0));
+  return isNaN(dt.getTime()) ? null : dt;
+}
+
+/**
+ * Convert a timestamp (such as `createdAt`) to `YYYY-MM-DD` in Asia/Jakarta (WIB).
+ */
+export function toWibDateYmd(dt?: Date | string | null): string | null {
+  if (!dt) return null;
+  const d = typeof dt === 'string' ? new Date(dt) : dt;
+  if (isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+}
+
+/**
+ * Format an order date (`YYYY-MM-DD` or UTC Date) as `DD Month YYYY` (e.g. `16 Desember 2026`).
+ */
+export function formatOrderDateIndoLong(val?: Date | string | null): string {
+  const ymd = normalizeOrderDateYmd(val);
+  if (!ymd) return '';
+  const [y, m, d] = ymd.split('-').map(Number);
+  if (!y || !m || !d) return '';
+  return `${String(d).padStart(2, '0')} ${MONTH_NAMES_ID_FULL[m - 1] || ''} ${y}`;
+}
+
+/**
+ * Format an order date (`YYYY-MM-DD` or UTC Date) as `DD-MM-YYYY`, falling back to WIB formatting when needed.
+ */
+export function formatOrderDateDDMMYYYY(
+  val?: Date | string | null,
+  fallbackCreatedAt?: Date | string | null
+): string {
+  const ymd = normalizeOrderDateYmd(val);
+  if (ymd) {
+    const [y, m, d] = ymd.split('-');
+    return `${d}-${m}-${y}`;
+  }
+  if (fallbackCreatedAt) {
+    return formatWibDateDDMMYYYY(fallbackCreatedAt);
+  }
+  return '-';
+}
+
+

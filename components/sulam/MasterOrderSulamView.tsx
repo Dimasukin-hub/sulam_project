@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
 import DeleteConfirmationModal from '@/components/DeleteConfirmationModal';
+import SulamPenginputFilter from '@/components/sulam/SulamPenginputFilter';
 import { useMobileDropdownStyle } from '@/lib/useMobileDropdownStyle';
 import { formatWibDateDDMMYYYY } from '@/lib/sulamClassOptions';
 
@@ -52,6 +53,8 @@ export default function MasterOrderSulamView() {
 
   const [search, setSearch] = useState('');
   const [selectedWilayah, setSelectedWilayah] = useState<string[]>([]);
+  const [selectedPenginput, setSelectedPenginput] = useState<string[]>([]);
+  const [penginputOptions, setPenginputOptions] = useState<string[]>([]);
   const [isWilayahOpen, setIsWilayahOpen] = useState(false);
   const wilayahTriggerRef = useRef<HTMLButtonElement>(null);
   const wilayahMobileStyle = useMobileDropdownStyle(isWilayahOpen, wilayahTriggerRef, {
@@ -129,6 +132,7 @@ export default function MasterOrderSulamView() {
       });
       if (search) params.set('search', search);
       if (wilParam) params.set('wilayah', wilParam);
+      if (selectedPenginput.length > 0) params.set('namaPenginput', selectedPenginput.join(','));
       if (orderMonthRange) {
         params.set('year', String(orderMonthRange.year));
         params.set('startMonth', String(orderMonthRange.startMonth));
@@ -139,6 +143,7 @@ export default function MasterOrderSulamView() {
       const json = await res.json();
       if (json.success) {
         setDataList(json.data || []);
+        if (Array.isArray(json.penginputOptions)) setPenginputOptions(json.penginputOptions);
         if (json.pagination) setTotalCount(json.pagination.total);
       }
     } catch (err) {
@@ -150,7 +155,7 @@ export default function MasterOrderSulamView() {
 
   useEffect(() => {
     fetchData();
-  }, [page, search, selectedWilayah, orderMonthRange]);
+  }, [page, search, selectedWilayah, selectedPenginput, orderMonthRange]);
 
   // Real-time synchronization
   useEffect(() => {
@@ -163,7 +168,7 @@ export default function MasterOrderSulamView() {
       window.removeEventListener('sulam_updated', handleSync);
       window.removeEventListener('master_data_updated', handleSync);
     };
-  }, [page, search, selectedWilayah, orderMonthRange]);
+  }, [page, search, selectedWilayah, selectedPenginput, orderMonthRange]);
 
   const handleToggleWilayah = (wil: string) => {
     if (selectedWilayah.includes(wil)) {
@@ -289,6 +294,9 @@ export default function MasterOrderSulamView() {
               if (selectedWilayah.length > 0 && selectedWilayah.length < WILAYAH_LIST.length) {
                 p.set('wilayah', selectedWilayah.join(','));
               }
+              if (selectedPenginput.length > 0) {
+                p.set('namaPenginput', selectedPenginput.join(','));
+              }
               if (orderMonthRange) {
                 p.set('year', String(orderMonthRange.year));
                 p.set('startMonth', String(orderMonthRange.startMonth));
@@ -407,6 +415,16 @@ export default function MasterOrderSulamView() {
               </>
             )}
           </div>
+
+          {/* Filter Nama Penginput Dropdown */}
+          <SulamPenginputFilter
+            options={penginputOptions}
+            selected={selectedPenginput}
+            onChange={(next) => {
+              setSelectedPenginput(next);
+              setPage(1);
+            }}
+          />
 
           {/* Filter Rentang Bulan Order Sulam */}
           <div className="relative order-monthpicker-container">

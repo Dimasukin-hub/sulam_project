@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { extractRecordId, verifySulamMasterDelete } from '@/lib/sulamFormSync';
+import { extractRecordId, getDistinctMasterPenginput, verifySulamMasterDelete } from '@/lib/sulamFormSync';
 import { prisma } from '@/lib/prisma';
 import {
   buildLocationWilayahMap,
+  buildNamaPenginputWhereClause,
   buildSpekCapMap,
   filterRowsByLocationWilayah,
+  parseNamaPenginputFilter,
 } from '@/lib/sulamClassOptions';
 import {
   buildLatestOrderLookupMap,
@@ -58,6 +60,7 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get('search')?.trim() || '';
     const wilayah = searchParams.get('wilayah')?.trim() || '';
     const hasWilayahFilter = Boolean(wilayah && wilayah !== 'ALL' && wilayah !== 'Semua Wilayah');
+    const penginputList = parseNamaPenginputFilter(searchParams.get('namaPenginput'));
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
     const limit = Math.max(1, Math.min(200, parseInt(searchParams.get('limit') || '50', 10)));
     const skip = (page - 1) * limit;
@@ -68,6 +71,10 @@ export async function GET(request: NextRequest) {
         { lokasi: { contains: search, mode: 'insensitive' } },
         { bibitOrdered: { contains: search, mode: 'insensitive' } },
       ];
+    }
+    const penginputClause = buildNamaPenginputWhereClause(penginputList);
+    if (penginputClause) {
+      where.AND = [...(where.AND || []), penginputClause];
     }
 
     const yearParam = searchParams.get('year');
@@ -86,7 +93,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const [dbTotal, fetchedRawData, orders, listSulam, allSpek, statusLokList] = await Promise.all([
+    const [dbTotal, fetchedRawData, orders, listSulam, allSpek, statusLokList, penginputOptions] = await Promise.all([
       hasWilayahFilter ? Promise.resolve(0) : prisma.masterDataRealSulam.count({ where }),
       prisma.masterDataRealSulam.findMany({
         where,
@@ -106,6 +113,7 @@ export async function GET(request: NextRequest) {
       hasWilayahFilter
         ? prisma.masterStatusLokasi.findMany({ select: { lokasi: true, strucPlant: true } })
         : Promise.resolve([]),
+      getDistinctMasterPenginput('masterDataRealSulam'),
     ]);
 
     let total = dbTotal;
@@ -159,6 +167,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: true,
       data: transformed,
+      penginputOptions,
       pagination: {
         page,
         limit,

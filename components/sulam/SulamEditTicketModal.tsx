@@ -1,15 +1,21 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Pencil, X, RefreshCw, Plus, Trash2 } from 'lucide-react';
+import { Pencil, X, RefreshCw, Plus, Trash2, Calendar } from 'lucide-react';
 import SulamSelectDropdown from '@/components/sulam/SulamSelectDropdown';
+import SulamDatePicker from '@/components/sulam/SulamDatePicker';
 import { ALASAN_SULAM_OPTIONS, SPEK_BIBIT_STANDARD_OPTIONS } from '@/lib/sulamClassOptions';
-import { MAX_SULAM_TICKET_ITEMS, parseSulamTicketItems } from '@/lib/sulamTicketItems';
+import {
+  MAX_SULAM_TICKET_ITEMS,
+  parseSulamTicketItems,
+  resolveTicketItemTanggalOrder,
+} from '@/lib/sulamTicketItems';
 
 interface EditItemRow {
   rowId: string;
   lokasi: string;
   wilayah: string;
+  tanggalOrder: string;
   usiaVal: number | null;
   usiaDisplay: string;
   kelasBibit: string;
@@ -48,6 +54,7 @@ export default function SulamEditTicketModal({
         rowId: makeEditRowId(),
         lokasi: it.lokasi || '',
         wilayah: it.wilayah || '',
+        tanggalOrder: resolveTicketItemTanggalOrder(it, ticket),
         usiaVal: it.usia !== null && it.usia !== undefined ? Math.round(Number(it.usia)) : null,
         usiaDisplay: it.usia !== null && it.usia !== undefined ? String(Math.round(Number(it.usia))) : '',
         kelasBibit: it.kelasBibit || SPEK_BIBIT_STANDARD_OPTIONS[0],
@@ -97,6 +104,10 @@ export default function SulamEditTicketModal({
         alert(`Lokasi #${i + 1}: Kode lokasi wajib diisi!`);
         return;
       }
+      if (!editRows[i].tanggalOrder.trim()) {
+        alert(`Lokasi #${i + 1} (${editRows[i].lokasi}): Tanggal Order wajib dipilih!`);
+        return;
+      }
       if (!editRows[i].kelasBibit.trim()) {
         alert(`Lokasi #${i + 1} (${editRows[i].lokasi}): Kelas bibit wajib dipilih!`);
         return;
@@ -113,6 +124,7 @@ export default function SulamEditTicketModal({
           items: editRows.map((r) => ({
             lokasi: r.lokasi.trim().toUpperCase(),
             wilayah: r.wilayah.trim().toUpperCase(),
+            tanggalOrder: r.tanggalOrder.trim(),
             usia: r.usiaVal,
             kelasBibit: r.kelasBibit.trim(),
             ritCD: Number(r.ritCD) || 0,
@@ -140,7 +152,7 @@ export default function SulamEditTicketModal({
       onClick={() => !isSaving && onClose()}
     >
       <div
-        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col animate-in zoom-in-95 duration-150 overflow-hidden"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col animate-in zoom-in-95 duration-150 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
@@ -222,7 +234,17 @@ export default function SulamEditTicketModal({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-slate-500" />
+                      <span>Tanggal Order *</span>
+                    </label>
+                    <SulamDatePicker
+                      value={row.tanggalOrder}
+                      onChange={(val) => updateRow(row.rowId, { tanggalOrder: val })}
+                    />
+                  </div>
                   <div>
                     <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Kelas Bibit *</label>
                     <SulamSelectDropdown
@@ -278,6 +300,7 @@ export default function SulamEditTicketModal({
                           rowId: makeEditRowId(),
                           lokasi: '',
                           wilayah: '',
+                          tanggalOrder: '',
                           usiaVal: null,
                           usiaDisplay: '',
                           kelasBibit: SPEK_BIBIT_STANDARD_OPTIONS[0],

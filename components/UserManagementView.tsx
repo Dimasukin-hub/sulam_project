@@ -64,6 +64,7 @@ const ALL_ASSIGNABLE_ROLES: { role: UserRole; label: string; requireSuperAdmin?:
   { role: 'admin', label: 'Admin FE', requireSuperAdmin: true },
   { role: 'senior_manager', label: 'Senior Manager' },
   { role: 'kasie_tanam', label: 'Kasie Tanam' },
+  { role: 'kasie_pembibitan', label: 'Kasie Pembibitan' },
   { role: 'kasie_transport_bibit', label: 'Kasie Transport Bibit' },
   { role: 'mandor_transport_bibit', label: 'Mandor Transport Bibit' },
   { role: 'kepala_bagian_fe', label: 'Kepala Bagian FE' },
@@ -569,6 +570,7 @@ export default function UserManagementView({ portal }: { portal?: string } = {})
           </span>
         );
       case 'kasie_tanam':
+      case 'kasie_pembibitan':
       case 'kasie_transport_bibit':
       case 'mandor_transport_bibit':
         return (

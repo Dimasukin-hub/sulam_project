@@ -190,6 +190,7 @@ model FormTiketOrderSulam {
   nomorTiket     String    @unique // SLM-YYYYMM-XXXX
   lokasi         String
   wilayah        String?
+  tanggalOrder   DateTime?
   usia           Int?      // Umur Forcing dalam bulan: Math.round((today - tglFMax)/30.4)
   kelasBibit     String    // Gabungan jenis bibit & kelas bibit (contoh: "Sucker No. 2")
   ritFuso        Int       @default(0)
@@ -220,9 +221,59 @@ model FormTiketOrderSulam {
   syncedToMasterOrder           Boolean   @default(false)
   itemsJson                     String?   @db.Text // Daftar seluruh lokasi order dalam 1 tiket (JSON array)
   masterOrderIdsJson            String?   @db.Text // ID baris MasterDataOrderSulam hasil sinkronisasi tiket
+  exceptionLetterId             Int?
+  exceptionLetterNo             String?
   catatan                       String?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
+
+  @@index([lokasi])
+  @@index([wilayah])
+  @@index([status])
+  @@index([createdAt])
+  @@index([exceptionLetterId])
+}
+
+model FormExceptionLetterSulam {
+  id                          Int       @id @default(autoincrement())
+  nomorEl                     String    @unique // EL-YYYYMM-XXXX
+  noSurat                     String?   // Field "No :" pada form F/QAP/03.02
+  tanggal                     DateTime  @default(now())
+  verifikasiCcp               Boolean   @default(false)
+  ketidaksesuaianProses       Boolean   @default(true)
+  lokasi                      String
+  wilayah                     String?
+  prosesAktivitas             String?   @default("Sulam")
+  jenisKetidaksesuaian        String?   @db.Text
+  alasanDigunakan             String?   @db.Text
+  quantityText                String?   @db.Text
+  eksepsiKaliKe               Int?      @default(1)
+  catatan                     String?   @db.Text
+  itemsJson                   String?   @db.Text
+  status                      String    @default("DIAJUKAN") // DIAJUKAN | PROSES_APPROVAL | REVISI | DITOLAK | APPROVED
+  pemohonName                 String?
+  pemohonRole                 String?
+  kaWilApprovedByName         String?
+  kaWilApprovedAt             DateTime?
+  kaBagApprovedByName         String?
+  kaBagApprovedAt             DateTime?
+  managerFmApprovedByName     String?
+  managerFmApprovedAt         DateTime?
+  snManagerApprovedByName     String?
+  snManagerApprovedAt         DateTime?
+  approvedByName              String?
+  approvedAt                  DateTime?
+  rejectedByName              String?
+  rejectedByRole              String?
+  rejectedAt                  DateTime?
+  rejectReason                String?
+  revisionNote                String?
+  revisionByName              String?
+  revisionByRole              String?
+  revisionTargetRole          String?
+  revisionAt                  DateTime?
+  createdAt                   DateTime  @default(now())
+  updatedAt                   DateTime  @updatedAt
 
   @@index([lokasi])
   @@index([wilayah])
@@ -764,6 +815,7 @@ model SulamPriorityConfig {
 model SulamWaApprovalToken {
   id            Int       @id @default(autoincrement())
   token         String    @unique
+  docType       String    @default("ORDER") // "ORDER" | "EL"
   ticketId      Int
   nomorTiket    String
   targetRole    String    // "kepala_wilayah" | "ka_bag_planting_pg" | "manajer_fe"

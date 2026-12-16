@@ -7,6 +7,7 @@ import {
   parseSulamTicketItems,
   SulamTicketItem,
 } from '@/lib/sulamTicketItems';
+import { extractElWilayahList, parseElLocations } from '@/lib/sulamExceptionHelper';
 
 export type SulamWaStage = 'kepala_wilayah' | 'ka_bag_planting_pg' | 'manajer_fm';
 
@@ -716,5 +717,260 @@ export async function resolveTargetUserForWaToken(
     avatar: chosen.avatar || null,
     allowedMenus: sanitizeAllowedMenus(chosen.allowedMenus),
   };
+}
+
+function buildElWaMessageText(params: {
+  stage: SulamWaStage;
+  wilayahText: string;
+  lokasiText: string;
+  nomorEl: string;
+  alasanText: string;
+  quantityText: string;
+  linkUrl: string;
+  greeting?: string;
+  isRevert?: boolean;
+}): string {
+  const greeting = params.greeting || getWibTimeGreeting();
+
+  if (params.isRevert) {
+    if (params.stage === 'kepala_wilayah') {
+      const kawilName = formatKawilRecipientLabel(params.wilayahText);
+      return [
+        'SULAM Pembatalan Approval EL - Approval Kawil',
+        `${greeting} ${kawilName}`,
+        `Berikut link Form Exception Letter (EL) ${params.nomorEl} yang dibatalkan approvalnya untuk Lokasi ${params.lokasiText} pada Wilayah ${params.wilayahText}. Mohon tinjau & approval ulang segera. Terima Kasih`,
+        '',
+        'Silakan tinjau & setujui ulang Form EL melalui link berikut:',
+        params.linkUrl,
+      ].join('\n');
+    }
+    if (params.stage === 'ka_bag_planting_pg') {
+      return [
+        'SULAM Pembatalan Approval EL - Approval Kabag Planting PG',
+        `${greeting} Kabag Planting PG`,
+        `Berikut link Form Exception Letter (EL) ${params.nomorEl} yang dibatalkan approvalnya untuk Lokasi ${params.lokasiText} pada Wilayah ${params.wilayahText}. Mohon tinjau & approval ulang segera. Terima Kasih`,
+        '',
+        'Silakan tinjau & setujui ulang Form EL melalui link berikut:',
+        params.linkUrl,
+      ].join('\n');
+    }
+    return [
+      'SULAM Pembatalan Approval EL - Approval Manager FM',
+      `${greeting} Manager FM`,
+      `Berikut link Form Exception Letter (EL) ${params.nomorEl} yang dibatalkan approvalnya untuk Lokasi ${params.lokasiText} pada Wilayah ${params.wilayahText}. Mohon tinjau & approval ulang segera. Terima Kasih`,
+      '',
+      'Silakan tinjau & setujui ulang Form EL melalui link berikut:',
+      params.linkUrl,
+    ].join('\n');
+  }
+
+  if (params.stage === 'kepala_wilayah') {
+    const kawilName = formatKawilRecipientLabel(params.wilayahText);
+    return [
+      'SULAM Pengajuan Exception Letter (EL) - Approval Kawil',
+      `${greeting} ${kawilName}`,
+      `Berikut link Form Exception Letter (EL) ${params.nomorEl} untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}. Mohon approval segera. Terima Kasih`,
+      `Kebutuhan: ${params.quantityText}`,
+      '',
+      'Silakan tinjau & setujui Form EL melalui link berikut:',
+      params.linkUrl,
+    ].join('\n');
+  }
+
+  if (params.stage === 'ka_bag_planting_pg') {
+    return [
+      'SULAM Exception Letter (EL) Menunggu Konfirmasi - Kabag Planting PG',
+      `${greeting} Kabag Planting PG`,
+      `Berikut link Form Exception Letter (EL) ${params.nomorEl} untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}. Mohon konfirmasi & approval segera. Terima Kasih`,
+      `Kebutuhan: ${params.quantityText}`,
+      '',
+      'Silakan tinjau & setujui Form EL melalui link berikut:',
+      params.linkUrl,
+    ].join('\n');
+  }
+
+  return [
+    'SULAM Exception Letter (EL) Menunggu Persetujuan - Manager FM',
+    `${greeting} Manager FM`,
+    `Berikut link Form Exception Letter (EL) ${params.nomorEl} untuk Lokasi ${params.lokasiText}, Wilayah ${params.wilayahText}. Mohon persetujuan & approval segera. Terima Kasih`,
+    `Kebutuhan: ${params.quantityText}`,
+    '',
+    'Silakan tinjau & setujui Form EL melalui link berikut:',
+    params.linkUrl,
+  ].join('\n');
+}
+
+/**
+ * Send WhatsApp approval notification for Form Exception Letter (EL).
+ * Strictly supports `kepala_wilayah`, `ka_bag_planting_pg`, and `manajer_fm` (never notifies `senior_manager`).
+ */
+export async function notifySulamElStage(params: {
+  elDoc: any;
+  stage: SulamWaStage;
+  baseUrl?: string | null;
+  isRevert?: boolean;
+}): Promise<void> {
+  try {
+    const { elDoc, stage, baseUrl, isRevert = false } = params;
+    if (!elDoc?.id || !elDoc?.nomorEl) return;
+    const cleanBaseUrl = extractUrlOrigin(baseUrl || resolveSulamBaseUrl());
+    const greeting = getWibTimeGreeting(new Date());
+    const locList = parseElLocations(elDoc.lokasi);
+    const wilayahList = extractElWilayahList(elDoc);
+    const lokasiText = locList.length > 0 ? formatIndonesianList(locList) : String(elDoc.lokasi || '-');
+    const wilayahText =
+      wilayahList.length > 0 ? formatIndonesianList(wilayahList) : String(elDoc.wilayah || '-');
+    const quantitySummary =
+      String(elDoc.quantityText || '')
+        .replace(/\s*\n+\s*/g, '; ')
+        .trim() || '-';
+    const alasanSummary =
+      String(elDoc.alasanDigunakan || '')
+        .replace(/\s*\n+\s*/g, ' ')
+        .trim() || '-';
+
+    if (stage === 'kepala_wilayah') {
+      const targetWilList = wilayahList.length > 0 ? wilayahList : [null];
+      for (const wil of targetWilList) {
+        const phoneTarget = resolveTargetPhonesForStage('kepala_wilayah', wil);
+        if (!phoneTarget) {
+          console.warn(
+            `[SulamWA] Nomor WA Kawil untuk wilayah ${wil || 'DEFAULT'} belum diatur di .env.`
+          );
+          continue;
+        }
+        const token = crypto.randomBytes(24).toString('hex');
+        await prisma.sulamWaApprovalToken.create({
+          data: {
+            token,
+            docType: 'EL',
+            ticketId: Number(elDoc.id),
+            nomorTiket: String(elDoc.nomorEl),
+            targetRole: 'kepala_wilayah',
+            targetWilayah: wil,
+            targetPhone: phoneTarget,
+          },
+        });
+        const linkUrl = `${cleanBaseUrl}/sulam/approval-order?wa_token=${encodeURIComponent(token)}`;
+        const message = buildElWaMessageText({
+          stage,
+          wilayahText: wil || wilayahText,
+          lokasiText,
+          nomorEl: String(elDoc.nomorEl),
+          alasanText: alasanSummary,
+          quantityText: quantitySummary,
+          linkUrl,
+          greeting,
+          isRevert,
+        });
+        await sendFonnteWhatsApp({ target: phoneTarget, message });
+      }
+      return;
+    }
+
+    const phoneTarget = resolveTargetPhonesForStage(stage, null);
+    if (!phoneTarget) {
+      console.warn(`[SulamWA] Nomor WA ${STAGE_LABEL[stage]} belum diatur di .env.`);
+      return;
+    }
+    const token = crypto.randomBytes(24).toString('hex');
+    await prisma.sulamWaApprovalToken.create({
+      data: {
+        token,
+        docType: 'EL',
+        ticketId: Number(elDoc.id),
+        nomorTiket: String(elDoc.nomorEl),
+        targetRole: stage,
+        targetWilayah: null,
+        targetPhone: phoneTarget,
+      },
+    });
+    const linkUrl = `${cleanBaseUrl}/sulam/approval-order?wa_token=${encodeURIComponent(token)}`;
+    const message = buildElWaMessageText({
+      stage,
+      wilayahText,
+      lokasiText,
+      nomorEl: String(elDoc.nomorEl),
+      alasanText: alasanSummary,
+      quantityText: quantitySummary,
+      linkUrl,
+      greeting,
+      isRevert,
+    });
+    await sendFonnteWhatsApp({ target: phoneTarget, message });
+  } catch (err) {
+    console.warn('[SulamWA] Non-blocking EL notification error:', err);
+  }
+}
+
+/**
+ * Send WhatsApp rejection/revision notification for Form Exception Letter (EL).
+ */
+export async function notifySulamElDecision(params: {
+  elDoc: any;
+  decision: 'TOLAK' | 'REVISI';
+  targetStage: SulamWaStage;
+  reason?: string | null;
+  baseUrl?: string | null;
+}): Promise<void> {
+  try {
+    const { elDoc, decision, targetStage, reason, baseUrl } = params;
+    if (!elDoc?.id || !elDoc?.nomorEl) return;
+    const cleanBaseUrl = extractUrlOrigin(baseUrl || resolveSulamBaseUrl());
+    const greeting = getWibTimeGreeting(new Date());
+    const cleanReason =
+      String(reason || '').trim() ||
+      (decision === 'REVISI' ? 'Diminta revisi oleh approver' : 'Ditolak saat proses approval');
+    const locList = parseElLocations(elDoc.lokasi);
+    const wilayahList = extractElWilayahList(elDoc);
+    const lokasiText = locList.length > 0 ? formatIndonesianList(locList) : String(elDoc.lokasi || '-');
+    const wilayahText =
+      wilayahList.length > 0 ? formatIndonesianList(wilayahList) : String(elDoc.wilayah || '-');
+
+    const dispatchForTarget = async (wil: string | null) => {
+      const phoneTarget = resolveTargetPhonesForStage(targetStage, wil);
+      if (!phoneTarget) return;
+      const token = crypto.randomBytes(24).toString('hex');
+      await prisma.sulamWaApprovalToken.create({
+        data: {
+          token,
+          docType: 'EL',
+          ticketId: Number(elDoc.id),
+          nomorTiket: String(elDoc.nomorEl),
+          targetRole: targetStage,
+          targetWilayah: wil,
+          targetPhone: phoneTarget,
+        },
+      });
+      const linkUrl = `${cleanBaseUrl}/sulam/approval-order?wa_token=${encodeURIComponent(token)}`;
+      const isRevisi = decision === 'REVISI';
+      const roleHeading = STAGE_LABEL[targetStage] || 'Approver';
+      const recipientLabel =
+        targetStage === 'kepala_wilayah' ? formatKawilRecipientLabel(wil || wilayahText) : roleHeading;
+      const lines = [
+        isRevisi ? `SULAM Revisi Form EL - ${roleHeading}` : `SULAM Form EL Ditolak - ${roleHeading}`,
+        `${greeting} ${recipientLabel}`,
+        isRevisi
+          ? `Berikut link Form Exception Letter (EL) ${elDoc.nomorEl} yang mohon direvisi untuk Lokasi ${lokasiText} pada Wilayah ${wil || wilayahText}. Mohon segera ditindaklanjuti. Terima Kasih`
+          : `Berikut link Form Exception Letter (EL) ${elDoc.nomorEl} yang ditolak untuk Lokasi ${lokasiText} pada Wilayah ${wil || wilayahText}. Mohon menjadi perhatian. Terima Kasih`,
+        isRevisi ? `Catatan Revisi: ${cleanReason}` : `Alasan Tolak: ${cleanReason}`,
+        '',
+        'Silakan tinjau Form EL melalui link berikut:',
+        linkUrl,
+      ].join('\n');
+      await sendFonnteWhatsApp({ target: phoneTarget, message: lines });
+    };
+
+    if (targetStage === 'kepala_wilayah') {
+      const targetWilList = wilayahList.length > 0 ? wilayahList : [null];
+      for (const w of targetWilList) {
+        await dispatchForTarget(w);
+      }
+    } else {
+      await dispatchForTarget(null);
+    }
+  } catch (err) {
+    console.warn('[SulamWA] Non-blocking EL decision notification error:', err);
+  }
 }
 

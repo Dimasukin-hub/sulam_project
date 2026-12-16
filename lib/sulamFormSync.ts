@@ -365,3 +365,42 @@ export async function validateRegisteredSulamLokasi(
   };
 }
 
+/**
+ * Query distinct non-empty `namaPenginput` values from one of the Sulam Master tables,
+ * deduplicated case-insensitively and sorted alphabetically.
+ */
+export async function getDistinctMasterPenginput(
+  table: 'masterDataOrderSulam' | 'masterDataDropBibitSulam' | 'masterDataRealSulam'
+): Promise<string[]> {
+  let rows: Array<{ namaPenginput: string | null }> = [];
+  if (table === 'masterDataOrderSulam') {
+    rows = await prisma.masterDataOrderSulam.findMany({
+      where: { namaPenginput: { not: null } },
+      select: { namaPenginput: true },
+      distinct: ['namaPenginput'],
+    });
+  } else if (table === 'masterDataDropBibitSulam') {
+    rows = await prisma.masterDataDropBibitSulam.findMany({
+      where: { namaPenginput: { not: null } },
+      select: { namaPenginput: true },
+      distinct: ['namaPenginput'],
+    });
+  } else {
+    rows = await prisma.masterDataRealSulam.findMany({
+      where: { namaPenginput: { not: null } },
+      select: { namaPenginput: true },
+      distinct: ['namaPenginput'],
+    });
+  }
+
+  const seen = new Map<string, string>();
+  for (const r of rows) {
+    const clean = r.namaPenginput ? r.namaPenginput.trim() : '';
+    if (!clean || clean === '-') continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) seen.set(key, clean);
+  }
+  return Array.from(seen.values()).sort((a, b) => a.localeCompare(b, 'id'));
+}
+
+

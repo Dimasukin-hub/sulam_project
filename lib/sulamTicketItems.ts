@@ -1,6 +1,9 @@
+import { normalizeOrderDateYmd, parseOrderDateYmdToUtc, toWibDateYmd } from '@/lib/sulamClassOptions';
+
 export interface SulamTicketItem {
   lokasi: string;
   wilayah: string | null;
+  tanggalOrder: string | null;
   usia: number | null;
   kelasBibit: string;
   ritCD: number;
@@ -15,6 +18,7 @@ export function normalizeSulamTicketItem(raw: any): SulamTicketItem | null {
   const lokasi = String(raw.lokasi || '').trim().toUpperCase();
   if (!lokasi) return null;
   const wil = raw.wilayah ? String(raw.wilayah).trim().toUpperCase() : null;
+  const tanggalOrder = normalizeOrderDateYmd(raw.tanggalOrder);
   const usiaRaw = raw.usia;
   const usia =
     usiaRaw !== null && usiaRaw !== undefined && usiaRaw !== '' && Number.isFinite(Number(usiaRaw))
@@ -28,12 +32,25 @@ export function normalizeSulamTicketItem(raw: any): SulamTicketItem | null {
   return {
     lokasi,
     wilayah: wil || null,
+    tanggalOrder: tanggalOrder || null,
     usia,
     kelasBibit,
     ritCD,
     ritFuso,
     keterangan: keterangan || null,
   };
+}
+
+/**
+ * Resolve effective `YYYY-MM-DD` Tanggal Order for an item, falling back to ticket.tanggalOrder or ticket.createdAt (WIB).
+ */
+export function resolveTicketItemTanggalOrder(item: Partial<SulamTicketItem> | null | undefined, ticket: any): string {
+  return (
+    normalizeOrderDateYmd(item?.tanggalOrder) ||
+    normalizeOrderDateYmd(ticket?.tanggalOrder) ||
+    toWibDateYmd(ticket?.createdAt) ||
+    ''
+  );
 }
 
 /**
@@ -67,6 +84,7 @@ export function parseSulamTicketItems(ticket: any): SulamTicketItem[] {
   const single = normalizeSulamTicketItem({
     lokasi: ticket.lokasi,
     wilayah: ticket.wilayah,
+    tanggalOrder: ticket.tanggalOrder,
     usia: ticket.usia,
     kelasBibit: ticket.kelasBibit,
     ritCD: ticket.ritCD,
@@ -118,6 +136,7 @@ export function summarizeSulamTicketItems(items: SulamTicketItem[]) {
   return {
     lokasi: lokasiSummary,
     wilayah: wilayahSet.length > 0 ? wilayahSet.join(', ') : null,
+    tanggalOrder: items[0]?.tanggalOrder ? parseOrderDateYmdToUtc(items[0].tanggalOrder) : null,
     usia: items[0]?.usia ?? null,
     kelasBibit: kelasSet.length > 0 ? kelasSet.join(', ') : '',
     ritCD: items.reduce((acc, i) => acc + (i.ritCD || 0), 0),

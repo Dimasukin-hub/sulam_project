@@ -1804,15 +1804,15 @@ export default function MonitorSulamView() {
 
             <div className="w-full flex-1 h-[180px] max-h-[180px] overflow-y-auto overflow-x-auto scrollbar-thin border border-slate-200/80 dark:border-slate-800 rounded-xl flex flex-col">
               <table className={`w-full text-[10px] border-collapse whitespace-nowrap ${dailyDropData.transactions.length > 0 && dailyDropData.transactions.length <= 4 ? 'h-full flex-1' : ''}`}>
-                <thead>
-                  <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700 font-bold sticky top-0 z-10">
-                    <th className="py-1 px-1.5 text-center">No</th>
-                    <th className="py-1 px-1.5 text-center">Tanggal</th>
-                    <th className="py-1 px-1.5 text-center">Lokasi</th>
-                    <th className="py-1 px-1.5 text-center">Wil</th>
-                    <th className="py-1 px-1.5 text-left">Jenis BB</th>
-                    <th className="py-1 px-1.5 text-center">Rit</th>
-                    <th className="py-1 px-1.5 text-center">Penginput</th>
+                <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
+                  <tr className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700 font-bold">
+                    <th className="py-1.5 px-1.5 text-center bg-slate-100 dark:bg-slate-800">No</th>
+                    <th className="py-1.5 px-1.5 text-center bg-slate-100 dark:bg-slate-800">Tanggal</th>
+                    <th className="py-1.5 px-1.5 text-center bg-slate-100 dark:bg-slate-800">Lokasi</th>
+                    <th className="py-1.5 px-1.5 text-center bg-slate-100 dark:bg-slate-800">Wil</th>
+                    <th className="py-1.5 px-1.5 text-left bg-slate-100 dark:bg-slate-800">Jenis BB</th>
+                    <th className="py-1.5 px-1.5 text-center bg-slate-100 dark:bg-slate-800">Rit</th>
+                    <th className="py-1.5 px-1.5 text-center bg-slate-100 dark:bg-slate-800">Penginput</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">

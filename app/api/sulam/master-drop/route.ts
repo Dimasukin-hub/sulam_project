@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { extractRecordId, verifySulamMasterDelete } from '@/lib/sulamFormSync';
+import { extractRecordId, getDistinctMasterPenginput, verifySulamMasterDelete } from '@/lib/sulamFormSync';
 import { prisma } from '@/lib/prisma';
-import { buildSpekCapMap } from '@/lib/sulamClassOptions';
+import {
+  buildLocationWilayahMap,
+  buildNamaPenginputWhereClause,
+  buildSpekCapMap,
+  filterRowsByLocationWilayah,
+  parseNamaPenginputFilter,
+} from '@/lib/sulamClassOptions';
 import {
   buildLatestOrderLookupMap,
   deriveMasterDropFields,
@@ -54,6 +60,9 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search')?.trim() || '';
+    const wilayah = searchParams.get('wilayah')?.trim() || '';
+    const hasWilayahFilter = Boolean(wilayah && wilayah !== 'ALL' && wilayah !== 'Semua Wilayah');
+    const penginputList = parseNamaPenginputFilter(searchParams.get('namaPenginput'));
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
     const limit = Math.max(1, Math.min(200, parseInt(searchParams.get('limit') || '50', 10)));
     const skip = (page - 1) * limit;
@@ -65,6 +74,10 @@ export async function GET(request: NextRequest) {
         { bibitOrdered: { contains: search, mode: 'insensitive' } },
         { jenisUnit: { contains: search, mode: 'insensitive' } },
       ];
+    }
+    const penginputClause = buildNamaPenginputWhereClause(penginputList);
+    if (penginputClause) {
+      where.AND = [...(where.AND || []), penginputClause];
     }
 
     const yearParam = searchParams.get('year');
@@ -84,20 +97,32 @@ export async function GET(request: NextRequest) {
     }
 
     // Ambil data referensi order & spek bibit untuk enrichment real-time
-    const [total, rawDrops, orders, speks] = await Promise.all([
-      prisma.masterDataDropBibitSulam.count({ where }),
+    const [dbTotal, fetchedDrops, orders, speks, statusLokList, penginputOptions] = await Promise.all([
+      hasWilayahFilter ? Promise.resolve(0) : prisma.masterDataDropBibitSulam.count({ where }),
       prisma.masterDataDropBibitSulam.findMany({
         where,
         orderBy: [{ tanggal: 'desc' }, { id: 'desc' }],
-        skip,
-        take: limit,
+        ...(hasWilayahFilter ? {} : { skip, take: limit }),
       }),
       prisma.masterDataOrderSulam.findMany({
-        select: { lokasi: true, spekBibit: true, tanggalOrder: true },
+        select: { lokasi: true, wilayah: true, spekBibit: true, tanggalOrder: true },
         orderBy: [{ tanggalOrder: 'desc' }, { id: 'desc' }],
       }),
       prisma.masterSpekBibitSulam.findMany({}),
+      hasWilayahFilter
+        ? prisma.masterStatusLokasi.findMany({ select: { lokasi: true, strucPlant: true } })
+        : Promise.resolve([]),
+      getDistinctMasterPenginput('masterDataDropBibitSulam'),
     ]);
+
+    let total = dbTotal;
+    let rawDrops = fetchedDrops;
+    if (hasWilayahFilter) {
+      const wilMap = buildLocationWilayahMap(statusLokList, orders);
+      const filtered = filterRowsByLocationWilayah(fetchedDrops, wilayah, wilMap);
+      total = filtered.length;
+      rawDrops = filtered.slice(skip, skip + limit);
+    }
 
     const orderMap = buildLatestOrderLookupMap(orders);
     const spekCapMap = buildSpekCapMap(speks);
@@ -141,6 +166,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: true,
       data,
+      penginputOptions,
       pagination: {
         page,
         limit,

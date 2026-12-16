@@ -41,12 +41,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const isElDoc = String((tokenRow as any).docType || 'ORDER').toUpperCase() === 'EL';
     const ticketRow =
       tokenRow.targetRole === 'kasbun_wil'
-        ? await prisma.formTiketOrderSulam.findUnique({
-            where: { id: tokenRow.ticketId },
-            select: { pemohonName: true, wilayah: true },
-          })
+        ? isElDoc
+          ? await prisma.formExceptionLetterSulam.findUnique({
+              where: { id: tokenRow.ticketId },
+              select: { pemohonName: true, wilayah: true },
+            })
+          : await prisma.formTiketOrderSulam.findUnique({
+              where: { id: tokenRow.ticketId },
+              select: { pemohonName: true, wilayah: true },
+            })
         : null;
 
     // Cari akun target secara langsung dari tabel User (otomatis aktif saat dibuat di Manajemen User)
@@ -82,7 +88,8 @@ export async function POST(request: NextRequest) {
 
     const targetMenuPath =
       tokenRow.targetRole === 'kasbun_wil' ? '/sulam/form-order' : '/sulam/approval-order';
-    const redirectTo = `${targetMenuPath}?ticket=${encodeURIComponent(tokenRow.nomorTiket)}`;
+    const docQuery = isElDoc ? '&doc=el' : '';
+    const redirectTo = `${targetMenuPath}?ticket=${encodeURIComponent(tokenRow.nomorTiket)}${docQuery}`;
     const response = NextResponse.json({
       success: true,
       user: targetUser,

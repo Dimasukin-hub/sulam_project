@@ -22,16 +22,22 @@ import {
   Trash2,
   Plus,
   RotateCcw,
+  FileWarning,
+  Link2,
+  Calendar,
 } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
 import DeleteConfirmationModal from '@/components/DeleteConfirmationModal';
 import SulamSelectDropdown from '@/components/sulam/SulamSelectDropdown';
+import SulamDatePicker from '@/components/sulam/SulamDatePicker';
 import SulamPrintFormModal, { GeneratedFormDoc } from '@/components/sulam/SulamPrintFormModal';
+import SulamExceptionLetterModal, { ExceptionLetterDoc } from '@/components/sulam/SulamExceptionLetterModal';
 import SulamTicketItemsDisplay, { buildSulamPrintDocFromTicket } from '@/components/sulam/SulamTicketItemsDisplay';
 import SulamEditTicketModal from '@/components/sulam/SulamEditTicketModal';
 import {
   ALASAN_SULAM_OPTIONS,
   buildOrderAndDropSpekDropdownOptions,
+  formatOrderDateIndoLong,
   formatShortSulamIndoDate,
 } from '@/lib/sulamClassOptions';
 import {
@@ -56,6 +62,7 @@ interface OrderSlotState {
   lokasi: string;
   lokasiSearch: string;
   wilayah: string;
+  tanggalOrder: string;
   usiaDisplay: string;
   usiaVal: number | null;
   kelasBibit: string;
@@ -67,6 +74,8 @@ interface OrderSlotState {
   dropRitTotal?: number | null;
   orderedSpeks: string[];
   droppedSpeks: string[];
+  approvedEl?: ExceptionLetterDoc | null;
+  pendingEl?: { id: number; nomorEl: string; status: string } | null;
 }
 
 function createEmptyOrderSlot(): OrderSlotState {
@@ -75,6 +84,7 @@ function createEmptyOrderSlot(): OrderSlotState {
     lokasi: '',
     lokasiSearch: '',
     wilayah: '',
+    tanggalOrder: '',
     usiaDisplay: '',
     usiaVal: null,
     kelasBibit: '',
@@ -86,6 +96,8 @@ function createEmptyOrderSlot(): OrderSlotState {
     dropRitTotal: null,
     orderedSpeks: [],
     droppedSpeks: [],
+    approvedEl: null,
+    pendingEl: null,
   };
 }
 
@@ -131,6 +143,15 @@ export default function FormOrderSulamView() {
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
   const [activeFormDoc, setActiveFormDoc] = useState<GeneratedFormDoc | null>(null);
 
+  // Exception Letter (EL) Modal & Lookup Maps
+  const [approvedElMap, setApprovedElMap] = useState<Record<string, { id: number; nomorEl: string; approvedAt: string | null }>>({});
+  const [pendingElMap, setPendingElMap] = useState<Record<string, { id: number; nomorEl: string; status: string }>>({});
+  const [elModalState, setElModalState] = useState<{
+    isOpen: boolean;
+    mode: 'create' | 'edit' | 'preview';
+    doc: ExceptionLetterDoc | null;
+  }>({ isOpen: false, mode: 'create', doc: null });
+
   // Edit & Delete ticket modal states
   const [editingTicket, setEditingTicket] = useState<any | null>(null);
   const [deletingTicket, setDeletingTicket] = useState<any | null>(null);
@@ -169,6 +190,8 @@ export default function FormOrderSulamView() {
         const json = await res.json();
         if (json.success && json.lokasiList) {
           setLokasiList(json.lokasiList);
+          setApprovedElMap(json.approvedElMap || {});
+          setPendingElMap(json.pendingElMap || {});
         }
       } catch (err) {
         console.error('Error loading locations for form:', err);
@@ -216,6 +239,24 @@ export default function FormOrderSulamView() {
     setSlots((prev) => prev.map((s) => (s.id === slotId ? { ...s, ...patch } : s)));
   };
 
+  useEffect(() => {
+    setFormMessage((prev) => {
+      if (!prev) return prev;
+      const isElLookupMsg =
+        prev.text.includes('melebihi F-5') || prev.text.includes('Form EL Approved');
+      if (!isElLookupMsg) return prev;
+      const matchLok = prev.text.match(/Lokasi\s+([A-Z0-9]+)/i)?.[1]?.toUpperCase();
+      const stillBlocked = slots.some(
+        (s) =>
+          Boolean(s.lokasi.trim()) &&
+          s.usiaVal !== null &&
+          s.usiaVal > -5 &&
+          (!matchLok || s.lokasi.trim().toUpperCase() === matchLok)
+      );
+      return stillBlocked ? prev : null;
+    });
+  }, [slots]);
+
   const handleLokasiChange = async (slotId: string, lok: string) => {
     if (!lok) {
       updateSlot(slotId, {
@@ -233,21 +274,30 @@ export default function FormOrderSulamView() {
         dropRitTotal: null,
         orderedSpeks: [],
         droppedSpeks: [],
+        approvedEl: null,
+        pendingEl: null,
       });
       return;
     }
 
     const meta = lokasiList.find((l) => l.lokasi.trim().toUpperCase() === lok.trim().toUpperCase());
+    const cleanLok = lok.trim().toUpperCase();
     updateSlot(slotId, {
       lokasi: lok,
       lokasiSearch: lok,
       wilayah: meta?.wilayah || lockedWilayah || '',
+      usiaDisplay: '',
+      usiaVal: null,
       lastOrderDate: meta?.lastOrderDate || null,
       lastOrderRit: meta?.lastOrderRit ?? null,
       lastDropDate: meta?.lastDropDate || null,
       dropRitTotal: meta?.dropRitTotal ?? null,
       orderedSpeks: meta?.orderedSpeks || [],
       droppedSpeks: meta?.droppedSpeks || [],
+      approvedEl: approvedElMap[cleanLok]
+        ? ({ id: approvedElMap[cleanLok].id, nomorEl: approvedElMap[cleanLok].nomorEl, lokasi: cleanLok } as ExceptionLetterDoc)
+        : null,
+      pendingEl: pendingElMap[cleanLok] || null,
     });
 
     try {
@@ -265,6 +315,8 @@ export default function FormOrderSulamView() {
         const nextDroppedSpeks: string[] = Array.isArray(d.droppedSpeks)
           ? d.droppedSpeks
           : meta?.droppedSpeks || [];
+        const resolvedApprovedEl = d.approvedEl || null;
+        const resolvedPendingEl = d.pendingEl || null;
         updateSlot(slotId, {
           wilayah: d.wilayah || meta?.wilayah || lockedWilayah || '',
           usiaVal: parsedUsia,
@@ -275,11 +327,17 @@ export default function FormOrderSulamView() {
           dropRitTotal: d.dropRitTotal ?? meta?.dropRitTotal ?? null,
           orderedSpeks: nextOrderedSpeks,
           droppedSpeks: nextDroppedSpeks,
+          approvedEl: resolvedApprovedEl,
+          pendingEl: resolvedPendingEl,
         });
         if (parsedUsia !== null && parsedUsia > -5) {
           setFormMessage({
-            type: 'error',
-            text: `Lokasi ${lok} sudah melebihi F-5 (Umur Forcing: ${parsedUsia} / EL), sehingga tidak dapat dilakukan order sulam.`,
+            type: resolvedApprovedEl ? 'success' : 'error',
+            text: resolvedApprovedEl
+              ? `Lokasi ${lok} sudah memiliki Form EL Approved (${resolvedApprovedEl.nomorEl}), sehingga order sulam diperbolehkan dan otomatis terhubung dengan Form EL tersebut.`
+              : resolvedPendingEl
+              ? `Lokasi ${lok} sudah melebihi F-5 (Umur Forcing: ${parsedUsia} / EL). Form EL ${resolvedPendingEl.nomorEl} masih berstatus ${resolvedPendingEl.status} (menunggu approval hingga Manager FM).`
+              : `Lokasi ${lok} sudah melebihi F-5 (Umur Forcing: ${parsedUsia} / EL), sehingga tidak dapat dilakukan order sulam sebelum mengisi & mendapatkan approval Form EL.`,
           });
         }
       } else if (!res.ok && json?.message) {
@@ -297,6 +355,7 @@ export default function FormOrderSulamView() {
       (s) =>
         s.lokasi.trim() !== '' ||
         s.lokasiSearch.trim() !== '' ||
+        s.tanggalOrder.trim() !== '' ||
         s.kelasBibit.trim() !== '' ||
         s.ritCD !== '' ||
         s.keterangan.trim() !== ''
@@ -345,10 +404,20 @@ export default function FormOrderSulamView() {
         return;
       }
       if (s.usiaVal !== null && s.usiaVal > -5) {
-        setFormMessage({
-          type: 'error',
-          text: `Lokasi ${cleanLok} sudah melebihi F-5 (Umur Forcing: ${s.usiaVal} / EL), sehingga tidak dapat dilakukan order sulam.`,
-        });
+        const hasApprovedEl = Boolean(s.approvedEl || approvedElMap[cleanLok]);
+        if (!hasApprovedEl) {
+          const pending = s.pendingEl || pendingElMap[cleanLok];
+          setFormMessage({
+            type: 'error',
+            text: pending
+              ? `Lokasi ${cleanLok} melebihi F-5 (Umur Forcing: ${s.usiaVal} / EL). Form EL ${pending.nomorEl} masih berstatus ${pending.status} — tunggu sampai Approved oleh Manager FM.`
+              : `Lokasi ${cleanLok} sudah melebihi F-5 (Umur Forcing: ${s.usiaVal} / EL), silakan klik "Isi Form EL" dan tunggu Approval Form EL hingga selesai terlebih dahulu.`,
+          });
+          return;
+        }
+      }
+      if (!s.tanggalOrder.trim()) {
+        setFormMessage({ type: 'error', text: `Lokasi ${cleanLok}: Tanggal Order wajib dipilih!` });
         return;
       }
       if (!s.kelasBibit.trim()) {
@@ -371,6 +440,7 @@ export default function FormOrderSulamView() {
       const items = filled.map((s) => ({
         lokasi: s.lokasi.trim().toUpperCase(),
         wilayah: s.wilayah.trim().toUpperCase(),
+        tanggalOrder: s.tanggalOrder.trim(),
         usia: s.usiaVal,
         kelasBibit: s.kelasBibit.trim(),
         ritCD: Number(s.ritCD) || 0,
@@ -407,7 +477,7 @@ export default function FormOrderSulamView() {
           ritCD: Number(filled[0].ritCD) || 0,
           ritFuso: 0,
           keterangan: filled[0].keterangan,
-          dateStr: getIndonesianDateString(new Date()),
+          dateStr: formatOrderDateIndoLong(filled[0].tanggalOrder) || getIndonesianDateString(new Date()),
           pemohonName: user?.name || user?.email || 'User Wilayah',
         });
 
@@ -427,8 +497,82 @@ export default function FormOrderSulamView() {
   };
 
   const openTicketPreview = (t: any) => {
-    setActiveFormDoc(buildSulamPrintDocFromTicket(t, getIndonesianDateString(new Date(t.createdAt))));
+    setActiveFormDoc(
+      buildSulamPrintDocFromTicket(
+        t,
+        formatOrderDateIndoLong(t.tanggalOrder) || getIndonesianDateString(new Date(t.createdAt))
+      )
+    );
     setIsPreviewModalOpen(true);
+  };
+
+  const openLinkedElPreview = async (elId?: number | null, preloadedEl?: ExceptionLetterDoc | null) => {
+    if (preloadedEl && preloadedEl.alasanDigunakan) {
+      setElModalState({ isOpen: true, mode: 'preview', doc: preloadedEl });
+      return;
+    }
+    if (!elId) return;
+    try {
+      const res = await fetch(`/api/sulam/exception-letter?id=${elId}`);
+      const json = await res.json();
+      if (json.success && Array.isArray(json.data) && json.data[0]) {
+        setElModalState({ isOpen: true, mode: 'preview', doc: json.data[0] });
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const elRequiredSlots = slots.filter((s) => {
+    const cleanLok = s.lokasi.trim().toUpperCase();
+    return Boolean(cleanLok) && s.usiaVal !== null && s.usiaVal > -5;
+  });
+  const unapprovedElSlots = elRequiredSlots.filter((s) => {
+    const cleanLok = s.lokasi.trim().toUpperCase();
+    return !s.approvedEl && !approvedElMap[cleanLok];
+  });
+
+  const openCreateElModal = () => {
+    const targetSlots = unapprovedElSlots.length > 0 ? unapprovedElSlots : elRequiredSlots;
+    const lokasiStr = targetSlots.map((s) => s.lokasi.trim().toUpperCase()).join(', ');
+    const wilayahStr = Array.from(
+      new Set(targetSlots.map((s) => s.wilayah.trim().toUpperCase()).filter(Boolean))
+    ).join(', ');
+    const temuanLines = targetSlots.map(
+      (s, idx) => `${idx === 0 ? '1. ' : '   '}Lok. ${s.lokasi.trim().toUpperCase()} = F${s.usiaVal ?? ''}`
+    );
+    if (temuanLines.length > 0) temuanLines.push('Disulam');
+    const qtyLines = [
+      'Kebutuhan bibit sulam',
+      ...targetSlots.map(
+        (s) => `${s.lokasi.trim().toUpperCase()} = ${Number(s.ritCD) || 0} Rit CD`
+      ),
+    ];
+
+    setElModalState({
+      isOpen: true,
+      mode: 'create',
+      doc: {
+        tanggal: new Date(),
+        verifikasiCcp: false,
+        ketidaksesuaianProses: true,
+        lokasi: lokasiStr,
+        wilayah: wilayahStr,
+        prosesAktivitas: 'Sulam',
+        jenisKetidaksesuaian: temuanLines.join('\n'),
+        alasanDigunakan: '',
+        quantityText: qtyLines.join('\n'),
+        eksepsiKaliKe: 1,
+        catatan: '',
+        items: targetSlots.map((s) => ({
+          lokasi: s.lokasi.trim().toUpperCase(),
+          wilayah: s.wilayah.trim().toUpperCase(),
+          usia: s.usiaVal,
+          ritCD: Number(s.ritCD) || 0,
+          kelasBibit: s.kelasBibit,
+        })),
+      },
+    });
   };
 
   const openEditModal = (t: any) => {
@@ -693,6 +837,8 @@ export default function FormOrderSulamView() {
                               dropRitTotal: null,
                               orderedSpeks: [],
                               droppedSpeks: [],
+                              approvedEl: null,
+                              pendingEl: null,
                             });
                           }
                           setOpenLokasiSlotId(slot.id);
@@ -832,35 +978,61 @@ export default function FormOrderSulamView() {
                       }`}
                     />
                     {isLocationElBlocked && (
-                      <p className="mt-1 text-[10px] font-bold text-rose-600 dark:text-rose-400 leading-snug">
-                        Lokasi {slot.lokasi} sudah melebihi F-5 (Umur Forcing: {slot.usiaVal} / EL), sehingga tidak dapat dilakukan order sulam.
-                      </p>
+                      <div className="mt-1 space-y-1">
+                        <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400 leading-snug">
+                          Lokasi {slot.lokasi} sudah melebihi F-5 (Umur Forcing: {slot.usiaVal} / EL), sehingga tidak dapat dilakukan order sulam.
+                        </p>
+                        {(slot.approvedEl || approvedElMap[slot.lokasi.trim().toUpperCase()]) ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openLinkedElPreview(
+                                (slot.approvedEl?.id || approvedElMap[slot.lokasi.trim().toUpperCase()]?.id),
+                                slot.approvedEl || null
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-700 text-[10px] font-extrabold cursor-pointer"
+                          >
+                            <Link2 className="w-3 h-3" />
+                            <span>
+                              EL Approved ({slot.approvedEl?.nomorEl || approvedElMap[slot.lokasi.trim().toUpperCase()]?.nomorEl}) — Siap Diorder
+                            </span>
+                          </button>
+                        ) : (slot.pendingEl || pendingElMap[slot.lokasi.trim().toUpperCase()]) ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-[10px] font-bold">
+                            <Clock className="w-3 h-3" />
+                            <span>
+                              Form EL {(slot.pendingEl || pendingElMap[slot.lokasi.trim().toUpperCase()])?.nomorEl}:{' '}
+                              {(slot.pendingEl || pendingElMap[slot.lokasi.trim().toUpperCase()])?.status}
+                            </span>
+                          </span>
+                        ) : null}
+                      </div>
                     )}
                   </div>
                 </div>
 
-                {/* Deret 2: Kelas Bibit, Rit CD, Alasan Sulam */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
-                  {/* 4. Kelas Bibit (dengan badge Ada Order & Ada Drop di paling atas) */}
+                {/* Deret 2: Tanggal Order, Kelas Bibit, Rit CD, Alasan Sulam */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                  {/* 4. Tanggal Order */}
                   <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between gap-2 flex-wrap">
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-slate-500" />
                       <span>
-                        Kelas Bibit <span className="text-rose-500">*</span>
+                        Tanggal Order <span className="text-rose-500">*</span>
                       </span>
-                      {(slot.orderedSpeks.length > 0 || slot.droppedSpeks.length > 0) && (
-                        <span className="flex items-center gap-2 flex-wrap text-[10px] font-bold">
-                          {slot.orderedSpeks.length > 0 && (
-                            <span className="text-emerald-600 dark:text-emerald-400">
-                              Ada order: {slot.orderedSpeks.join(', ')}
-                            </span>
-                          )}
-                          {slot.droppedSpeks.length > 0 && (
-                            <span className="text-teal-600 dark:text-teal-400">
-                              Ada drop: {slot.droppedSpeks.join(', ')}
-                            </span>
-                          )}
-                        </span>
-                      )}
+                    </label>
+                    <SulamDatePicker
+                      value={slot.tanggalOrder}
+                      onChange={(val) => updateSlot(slot.id, { tanggalOrder: val })}
+                      disabled={!canFormEdit}
+                    />
+                  </div>
+
+                  {/* 5. Kelas Bibit (dengan keterangan Ada Order & Ada Drop di bawah kotak input agar sejajar rapi) */}
+                  <div>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Kelas Bibit <span className="text-rose-500">*</span>
                     </label>
                     <SulamSelectDropdown
                       value={slot.kelasBibit}
@@ -869,6 +1041,20 @@ export default function FormOrderSulamView() {
                       placeholder="Pilih Kelas Bibit"
                       triggerClassName="py-2 bg-white dark:bg-slate-800 border"
                     />
+                    {(slot.orderedSpeks.length > 0 || slot.droppedSpeks.length > 0) && (
+                      <div className="mt-1 space-y-0.5 text-[10px] font-bold leading-snug">
+                        {slot.orderedSpeks.length > 0 && (
+                          <div className="text-emerald-600 dark:text-emerald-400 break-words">
+                            Ada order: {slot.orderedSpeks.join(', ')}
+                          </div>
+                        )}
+                        {slot.droppedSpeks.length > 0 && (
+                          <div className="text-teal-600 dark:text-teal-400 break-words">
+                            Ada drop: {slot.droppedSpeks.join(', ')}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* 5. Rit CD */}
@@ -950,7 +1136,9 @@ export default function FormOrderSulamView() {
                     ritCD: Number(filled[0].ritCD) || 0,
                     ritFuso: 0,
                     keterangan: filled[0].keterangan,
-                    dateStr: getIndonesianDateString(new Date()),
+                    dateStr:
+                      formatOrderDateIndoLong(filled[0].tanggalOrder) ||
+                      getIndonesianDateString(new Date()),
                     pemohonName: user?.name || user?.email || 'User Wilayah',
                   });
                   setIsPreviewModalOpen(true);
@@ -960,6 +1148,17 @@ export default function FormOrderSulamView() {
                 <Printer className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span>Generate Form Fisik (Preview &amp; Cetak)</span>
               </button>
+
+              {unapprovedElSlots.length > 0 && canFormEdit && (
+                <button
+                  type="button"
+                  onClick={openCreateElModal}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-rose-300 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 font-bold transition-all shadow-xs cursor-pointer text-xs"
+                >
+                  <FileWarning className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                  <span>Isi Form EL</span>
+                </button>
+              )}
 
               <button
                 type="submit"
@@ -1083,6 +1282,17 @@ export default function FormOrderSulamView() {
                       <Printer className="w-3.5 h-3.5 text-emerald-600" />
                       <span>Form Cetak</span>
                     </button>
+
+                    {(t.exceptionLetterId || t.exceptionLetterNo) && (
+                      <button
+                        type="button"
+                        onClick={() => openLinkedElPreview(t.exceptionLetterId, t.exceptionLetter)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-rose-700 dark:text-rose-300 font-bold text-[11px] transition-colors cursor-pointer"
+                      >
+                        <Link2 className="w-3 h-3" />
+                        <span>Form EL ({t.exceptionLetterNo || 'EL'})</span>
+                      </button>
+                    )}
 
                     {canEditTicket && (
                       <button
@@ -1230,6 +1440,37 @@ export default function FormOrderSulamView() {
         isOpen={isPreviewModalOpen}
         onClose={() => setIsPreviewModalOpen(false)}
         doc={activeFormDoc}
+      />
+
+      {/* 3B. MODAL FORM EXCEPTION LETTER (F/QAP/03.02) */}
+      <SulamExceptionLetterModal
+        isOpen={elModalState.isOpen}
+        mode={elModalState.mode}
+        initialDoc={elModalState.doc}
+        onClose={() => setElModalState((prev) => ({ ...prev, isOpen: false }))}
+        onSubmitted={async (savedDoc, message) => {
+          setElModalState((prev) => ({ ...prev, isOpen: false }));
+          setFormMessage({ type: 'success', text: message });
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('sulam_updated'));
+          }
+          const res = await fetch('/api/sulam/lookup-lokasi').catch(() => null);
+          const json = res ? await res.json().catch(() => null) : null;
+          if (json?.success) {
+            setApprovedElMap(json.approvedElMap || {});
+            setPendingElMap(json.pendingElMap || {});
+            if (savedDoc?.nomorEl && savedDoc?.status) {
+              setSlots((prev) =>
+                prev.map((s) => {
+                  const cleanLok = s.lokasi.trim().toUpperCase();
+                  return cleanLok && json.pendingElMap?.[cleanLok]
+                    ? { ...s, pendingEl: json.pendingElMap[cleanLok] }
+                    : s;
+                })
+              );
+            }
+          }
+        }}
       />
 
       {/* 4. MODAL EDIT ORDER SULAM (Mendukung multi-lokasi dalam 1 tiket) */}
