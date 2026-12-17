@@ -95,7 +95,6 @@ export async function GET(request: NextRequest) {
       { header: 'Bibit Ordered', key: 'bibitOrdered', width: 22 },
       { header: 'Std Rit (CD)', key: 'stdRit', width: 14 },
       { header: 'Rit Planted', key: 'ritPlanted', width: 14 },
-      { header: 'Sulam Manual', key: 'sulamManual', width: 14 },
       { header: 'Nama Penginput', key: 'namaPenginput', width: 18 },
     ];
 
@@ -156,7 +155,6 @@ export async function GET(request: NextRequest) {
         bibitOrdered: bibitOrdered || '-',
         stdRit: stdRit !== null && stdRit !== undefined ? stdRit : '-',
         ritPlanted: ritPlanted !== null && ritPlanted !== undefined ? ritPlanted : '-',
-        sulamManual: d.sulamManual ?? 0,
         namaPenginput: (d as any).namaPenginput || '-',
       });
 

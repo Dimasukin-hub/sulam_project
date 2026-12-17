@@ -46,6 +46,10 @@ export async function GET(request: NextRequest) {
   try {
     const { lockedWilayah } = await getLockedActorWilayah(request);
     const { searchParams } = new URL(request.url);
+    if (searchParams.get('nextNumber') === 'true') {
+      const nextNomorEl = await generateNomorElSequence();
+      return NextResponse.json({ success: true, nextNomorEl });
+    }
     const search = searchParams.get('search')?.trim() || '';
     const status = searchParams.get('status')?.trim() || '';
     const wilayah = searchParams.get('wilayah')?.trim().toUpperCase() || '';
@@ -247,7 +251,7 @@ export async function POST(request: NextRequest) {
     const created = await prisma.formExceptionLetterSulam.create({
       data: {
         nomorEl,
-        noSurat: body?.noSurat ? String(body.noSurat).trim() : null,
+        noSurat: nomorEl,
         tanggal: validTanggal,
         verifikasiCcp: Boolean(body?.verifikasiCcp),
         ketidaksesuaianProses:

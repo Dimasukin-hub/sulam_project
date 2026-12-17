@@ -120,13 +120,13 @@ interface ElCardState {
   kelasBibit?: string;
 }
 
-function makeEmptyElCard(defaultWilayah = ''): ElCardState {
+function makeEmptyElCard(defaultWilayah = '', defaultNoSurat = ''): ElCardState {
   const cleanWil = defaultWilayah.trim().toUpperCase();
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     verifikasiCcp: false,
     ketidaksesuaianProses: true,
-    noSurat: '',
+    noSurat: defaultNoSurat,
     tanggalInput: toInputDateValue(new Date()),
     eksepsiKaliKe: 1,
     lokasi: '',
@@ -225,11 +225,45 @@ function buildCardsFromInitialDoc(doc: ExceptionLetterDoc, lockedWilayah: string
   ];
 }
 
-function summarizeCardField(cards: ElCardState[], getter: (c: ElCardState) => string): string {
-  const nonEmpty = cards.map((c) => ({ lok: c.lokasi.trim().toUpperCase(), val: getter(c).trim() })).filter((x) => x.val);
+function summarizeCardField(
+  cards: ElCardState[],
+  getter: (c: ElCardState) => string,
+  kind: 'temuan' | 'quantity' | 'text' = 'text'
+): string {
+  const nonEmpty = cards
+    .map((c) => ({ lok: c.lokasi.trim().toUpperCase(), val: getter(c).trim() }))
+    .filter((x) => x.val);
   if (nonEmpty.length === 0) return '';
-  if (cards.length <= 1 || nonEmpty.length === 1) return nonEmpty[0].val;
-  return nonEmpty.map((x, idx) => `${idx + 1}. [${x.lok || `Lokasi #${idx + 1}`}]\n${x.val}`).join('\n\n');
+
+  const normalizeLokWord = (text: string) => text.replace(/\bLok\.\s*/gi, 'Lokasi ');
+
+  if (cards.length <= 1 || nonEmpty.length === 1) {
+    return kind === 'temuan' ? normalizeLokWord(nonEmpty[0].val) : nonEmpty[0].val;
+  }
+
+  return nonEmpty
+    .map((x, idx) => {
+      const locHeader = `${idx + 1}. Lokasi ${x.lok || `#${idx + 1}`}`;
+      if (kind === 'temuan') {
+        const cleaned = normalizeLokWord(x.val);
+        if (/^\d+\.\s*Lokasi\b/i.test(cleaned)) {
+          return cleaned.replace(/^\d+\.\s*/, `${idx + 1}. `);
+        }
+        if (/^Lokasi\b/i.test(cleaned)) {
+          return `${idx + 1}. ${cleaned}`;
+        }
+        return `${locHeader}\n${cleaned}`;
+      }
+      if (kind === 'quantity') {
+        const escLok = x.lok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const cleanedQty = x.lok
+          ? x.val.replace(new RegExp(`^\\s*${escLok}\\s*=\\s*`, 'gim'), '')
+          : x.val;
+        return `${locHeader}\n${cleanedQty}`;
+      }
+      return `${locHeader}\n${x.val}`;
+    })
+    .join('\n\n');
 }
 
 /**
@@ -260,6 +294,7 @@ export default function SulamExceptionLetterModal({
   const [showPrintPreviewInEdit, setShowPrintPreviewInEdit] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [autoNomorEl, setAutoNomorEl] = useState('');
 
   useEffect(() => {
     setMounted(true);
@@ -267,11 +302,35 @@ export default function SulamExceptionLetterModal({
 
   useEffect(() => {
     if (!isOpen || !initialDoc) return;
-    setCards(buildCardsFromInitialDoc(initialDoc, lockedWilayah));
+    const initialCards = buildCardsFromInitialDoc(initialDoc, lockedWilayah);
+    setCards(initialCards);
+    setAutoNomorEl(initialDoc.noSurat || initialDoc.nomorEl || '');
     setOpenLokasiCardId(null);
     setShowPrintPreviewInEdit(false);
     setErrorText(null);
   }, [isOpen, initialDoc, lockedWilayah]);
+
+  useEffect(() => {
+    if (!isOpen || mode !== 'create') return;
+    let active = true;
+    fetch('/api/sulam/exception-letter?nextNumber=true', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((json) => {
+        if (!active || !json?.success || !json?.nextNomorEl) return;
+        const nextNo = String(json.nextNomorEl).trim();
+        setAutoNomorEl(nextNo);
+        setCards((prev) =>
+          prev.map((c) => ({
+            ...c,
+            noSurat: c.noSurat?.trim() ? c.noSurat : nextNo,
+          }))
+        );
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [isOpen, mode]);
 
   useEffect(() => {
     if (!isOpen || (mode !== 'create' && mode !== 'edit')) return;
@@ -279,8 +338,13 @@ export default function SulamExceptionLetterModal({
     fetch('/api/sulam/lookup-lokasi')
       .then((res) => res.json())
       .then((json) => {
-        if (!active || !json?.success || !Array.isArray(json.data)) return;
-        const mapped: ElLokasiOption[] = json.data
+        const rawList = Array.isArray(json?.lokasiList)
+          ? json.lokasiList
+          : Array.isArray(json?.data)
+          ? json.data
+          : null;
+        if (!active || !json?.success || !rawList) return;
+        const mapped: ElLokasiOption[] = rawList
           .map((d: any) => ({
             lokasi: String(d?.lokasi || '').trim().toUpperCase(),
             wilayah: d?.wilayah ? String(d.wilayah).trim().toUpperCase() : null,
@@ -358,21 +422,39 @@ export default function SulamExceptionLetterModal({
   };
 
   const printCards: ExceptionLetterDoc[] = isEditable
-    ? cards.map((c) => ({
-        ...initialDoc,
-        noSurat: c.noSurat,
-        tanggal: c.tanggalInput ? new Date(`${c.tanggalInput}T00:00:00Z`) : initialDoc.tanggal,
-        verifikasiCcp: c.verifikasiCcp,
-        ketidaksesuaianProses: c.ketidaksesuaianProses,
-        lokasi: c.lokasi || c.lokasiSearch || '-',
-        wilayah: c.wilayah || lockedWilayah || '-',
-        prosesAktivitas: c.prosesAktivitas || 'Sulam',
-        jenisKetidaksesuaian: c.jenisKetidaksesuaian,
-        alasanDigunakan: c.alasanDigunakan,
-        quantityText: c.quantityText,
-        eksepsiKaliKe: c.eksepsiKaliKe,
-        catatan: c.catatan,
-      }))
+    ? (() => {
+        const firstCard = cards[0] || makeEmptyElCard(lockedWilayah, autoNomorEl);
+        const combinedLokasi = cards
+          .map((c) => (c.lokasi || c.lokasiSearch).trim().toUpperCase())
+          .filter(Boolean)
+          .join(', ');
+        const combinedWilayah = Array.from(
+          new Set(cards.map((c) => c.wilayah.trim().toUpperCase()).filter(Boolean))
+        ).join(', ');
+        const combinedProses = Array.from(
+          new Set(cards.map((c) => c.prosesAktivitas.trim()).filter(Boolean))
+        ).join(', ');
+        return [
+          {
+            ...initialDoc,
+            noSurat: firstCard.noSurat || autoNomorEl || initialDoc.noSurat || initialDoc.nomorEl,
+            nomorEl: firstCard.noSurat || autoNomorEl || initialDoc.nomorEl,
+            tanggal: firstCard.tanggalInput
+              ? new Date(`${firstCard.tanggalInput}T00:00:00Z`)
+              : initialDoc.tanggal,
+            verifikasiCcp: cards.some((c) => c.verifikasiCcp),
+            ketidaksesuaianProses: cards.some((c) => c.ketidaksesuaianProses),
+            lokasi: combinedLokasi || '-',
+            wilayah: combinedWilayah || lockedWilayah || '-',
+            prosesAktivitas: combinedProses || 'Sulam',
+            jenisKetidaksesuaian: summarizeCardField(cards, (c) => c.jenisKetidaksesuaian, 'temuan'),
+            alasanDigunakan: summarizeCardField(cards, (c) => c.alasanDigunakan, 'text'),
+            quantityText: summarizeCardField(cards, (c) => c.quantityText, 'quantity'),
+            eksepsiKaliKe: Math.max(1, Number(firstCard.eksepsiKaliKe) || 1),
+            catatan: summarizeCardField(cards, (c) => c.catatan, 'text'),
+          },
+        ];
+      })()
     : (() => {
         const items = Array.isArray(initialDoc.items) ? initialDoc.items : [];
         const hasRich = items.some(
@@ -384,26 +466,31 @@ export default function SulamExceptionLetterModal({
             it.noSurat !== undefined ||
             it.tanggal !== undefined
         );
-        if (hasRich && items.length > 0) {
-          return items.map((it) => ({
-            ...initialDoc,
-            noSurat: it.noSurat ?? initialDoc.noSurat,
-            tanggal: it.tanggal ? new Date(`${it.tanggal}T00:00:00Z`) : initialDoc.tanggal,
-            verifikasiCcp:
-              it.verifikasiCcp !== undefined ? it.verifikasiCcp : initialDoc.verifikasiCcp,
-            ketidaksesuaianProses:
-              it.ketidaksesuaianProses !== undefined
-                ? it.ketidaksesuaianProses
-                : initialDoc.ketidaksesuaianProses,
-            lokasi: it.lokasi,
-            wilayah: it.wilayah,
-            prosesAktivitas: it.prosesAktivitas ?? initialDoc.prosesAktivitas,
-            jenisKetidaksesuaian: it.jenisKetidaksesuaian ?? initialDoc.jenisKetidaksesuaian,
-            alasanDigunakan: it.alasanDigunakan ?? initialDoc.alasanDigunakan,
-            quantityText: it.quantityText ?? initialDoc.quantityText,
-            eksepsiKaliKe: it.eksepsiKaliKe ?? initialDoc.eksepsiKaliKe,
-            catatan: it.catatan ?? initialDoc.catatan,
-          }));
+        if (hasRich && items.length > 1) {
+          const itemCards = buildCardsFromInitialDoc(initialDoc, lockedWilayah);
+          const combinedLokasi =
+            initialDoc.lokasi?.trim() ||
+            itemCards
+              .map((c) => c.lokasi.trim().toUpperCase())
+              .filter(Boolean)
+              .join(', ');
+          return [
+            {
+              ...initialDoc,
+              noSurat: initialDoc.noSurat || initialDoc.nomorEl || itemCards[0]?.noSurat,
+              lokasi: combinedLokasi || '-',
+              jenisKetidaksesuaian:
+                initialDoc.jenisKetidaksesuaian ||
+                summarizeCardField(itemCards, (c) => c.jenisKetidaksesuaian, 'temuan'),
+              alasanDigunakan:
+                initialDoc.alasanDigunakan ||
+                summarizeCardField(itemCards, (c) => c.alasanDigunakan, 'text'),
+              quantityText:
+                initialDoc.quantityText ||
+                summarizeCardField(itemCards, (c) => c.quantityText, 'quantity'),
+              catatan: initialDoc.catatan || summarizeCardField(itemCards, (c) => c.catatan, 'text'),
+            },
+          ];
         }
         return [initialDoc];
       })();
@@ -422,10 +509,6 @@ export default function SulamExceptionLetterModal({
       const typed = (c.lokasi || c.lokasiSearch).trim().toUpperCase();
       if (!typed) {
         setErrorText(`Lokasi #${i + 1}: Lokasi pada Form Exception Letter wajib dipilih dari dropdown.`);
-        return;
-      }
-      if (!typed.startsWith('0')) {
-        setErrorText(`Lokasi #${i + 1}: Kode lokasi wajib diawali angka 0 dan dipilih dari daftar dropdown.`);
         return;
       }
       if (!c.lokasi.trim()) {
@@ -494,11 +577,11 @@ export default function SulamExceptionLetterModal({
         lokasi: combinedLokasi,
         wilayah: combinedWilayah,
         prosesAktivitas: firstCard.prosesAktivitas.trim() || 'Sulam',
-        jenisKetidaksesuaian: summarizeCardField(cards, (c) => c.jenisKetidaksesuaian),
-        alasanDigunakan: summarizeCardField(cards, (c) => c.alasanDigunakan),
-        quantityText: summarizeCardField(cards, (c) => c.quantityText),
+        jenisKetidaksesuaian: summarizeCardField(cards, (c) => c.jenisKetidaksesuaian, 'temuan'),
+        alasanDigunakan: summarizeCardField(cards, (c) => c.alasanDigunakan, 'text'),
+        quantityText: summarizeCardField(cards, (c) => c.quantityText, 'quantity'),
         eksepsiKaliKe: Math.max(1, Number(firstCard.eksepsiKaliKe) || 1),
-        catatan: summarizeCardField(cards, (c) => c.catatan) || null,
+        catatan: summarizeCardField(cards, (c) => c.catatan, 'text') || null,
         items: itemsPayload,
       };
 
@@ -620,7 +703,10 @@ export default function SulamExceptionLetterModal({
               {cards.map((card, cardIdx) => {
                 const isCardOpen = openLokasiCardId === card.id;
                 const query = card.lokasiSearch.trim().toUpperCase();
-                const isMissingLeadingZero = Boolean(query && !query.startsWith('0'));
+                const matchingCardLocations = scopedLokasiList.filter((item) =>
+                  !query ? true : item.lokasi.startsWith(query)
+                );
+                const isUnregisteredQuery = Boolean(query && matchingCardLocations.length === 0);
                 const hasMasterWilayah =
                   Boolean(lockedWilayah) ||
                   scopedLokasiList.some(
@@ -685,9 +771,10 @@ export default function SulamExceptionLetterModal({
                         <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">No</label>
                         <input
                           type="text"
-                          value={card.noSurat}
-                          onChange={(e) => updateCard(card.id, { noSurat: e.target.value })}
-                          className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-semibold text-center"
+                          value={card.noSurat || autoNomorEl}
+                          readOnly
+                          disabled
+                          className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold text-center cursor-not-allowed"
                         />
                       </div>
                       <div>
@@ -737,7 +824,7 @@ export default function SulamExceptionLetterModal({
                             onChange={(e) => {
                               const val = e.target.value.toUpperCase();
                               const trimmed = val.trim();
-                              const exactMatch = trimmed.startsWith('0')
+                              const exactMatch = trimmed
                                 ? scopedLokasiList.find((l) => l.lokasi === trimmed)
                                 : undefined;
                               if (exactMatch) {
@@ -787,9 +874,9 @@ export default function SulamExceptionLetterModal({
                             />
                           </button>
                         </div>
-                        {isMissingLeadingZero && (
+                        {isUnregisteredQuery && (
                           <p className="mt-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
-                            Kode lokasi harus diawali angka 0
+                            Kode lokasi tidak ditemukan pada daftar dropdown
                           </p>
                         )}
                       </div>
@@ -890,12 +977,10 @@ export default function SulamExceptionLetterModal({
                   const activeCard = cards.find((c) => c.id === openLokasiCardId);
                   if (!activeCard) return null;
                   const query = activeCard.lokasiSearch.trim().toUpperCase();
-                  const isMissingLeadingZero = Boolean(query && !query.startsWith('0'));
-                  const filtered = isMissingLeadingZero
-                    ? []
-                    : scopedLokasiList.filter((item) =>
-                        !query ? true : item.lokasi.startsWith(query)
-                      );
+                  const filtered = scopedLokasiList.filter((item) =>
+                    !query ? true : item.lokasi.startsWith(query)
+                  );
+                  const isUnregisteredQuery = Boolean(query && filtered.length === 0);
                   return createPortal(
                     <div
                       ref={dropdownPopupRef}
@@ -903,9 +988,9 @@ export default function SulamExceptionLetterModal({
                       onClick={(e) => e.stopPropagation()}
                       className="fixed z-[130] max-h-52 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl divide-y divide-slate-100 dark:divide-slate-800"
                     >
-                      {isMissingLeadingZero ? (
+                      {isUnregisteredQuery ? (
                         <div className="p-3 text-center text-rose-600 dark:text-rose-400 font-semibold text-xs">
-                          Kode lokasi harus diawali angka 0 dan dipilih dari daftar dropdown
+                          Kode lokasi tidak terdaftar pada daftar dropdown wilayah tugas Anda
                         </div>
                       ) : filtered.length === 0 ? (
                         <div className="p-3 text-center text-slate-400 text-xs">
@@ -954,7 +1039,7 @@ export default function SulamExceptionLetterModal({
                   setCards((prev) =>
                     prev.length >= MAX_EL_LOCATIONS
                       ? prev
-                      : [...prev, makeEmptyElCard(lockedWilayah)]
+                      : [...prev, makeEmptyElCard(lockedWilayah, prev[0]?.noSurat || autoNomorEl)]
                   )
                 }
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 py-2 px-3.5 rounded-xl border border-dashed border-emerald-400 dark:border-emerald-700 bg-emerald-50/60 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 disabled:opacity-45 disabled:cursor-not-allowed text-emerald-700 dark:text-emerald-300 font-bold transition-colors cursor-pointer text-xs"

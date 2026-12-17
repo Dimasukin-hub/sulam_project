@@ -639,6 +639,8 @@ export async function GET(request: NextRequest) {
               keteranganRitase: dbRow?.keteranganRitase || r.keteranganRitase || '-',
               dropDates: r.dropDates || [],
               realDates: r.realDates || [],
+              dropDetails: r.dropDetails || [],
+              realDetails: r.realDetails || [],
             };
           }),
       },

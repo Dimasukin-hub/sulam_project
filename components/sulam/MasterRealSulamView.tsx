@@ -569,9 +569,6 @@ export default function MasterRealSulamView() {
                 <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[110px] text-teal-700 dark:text-teal-400">
                   Rit Planted
                 </th>
-                <th className="py-3 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[110px] text-teal-700 dark:text-teal-400">
-                  Sulam Manual
-                </th>
                 <th className={`py-3 px-3 text-center ${canDeleteMaster ? 'border-r ' : ''}border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 min-w-[140px]`}>
                   Nama Penginput
                 </th>
@@ -585,7 +582,7 @@ export default function MasterRealSulamView() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
               {loading ? (
                 <tr>
-                  <td colSpan={canDeleteMaster ? 13 : 12} className="py-16 text-center text-slate-400">
+                  <td colSpan={canDeleteMaster ? 12 : 11} className="py-16 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <RefreshCw className="w-6 h-6 animate-spin text-emerald-500" />
                       <p className="text-xs font-semibold">Memuat master real sulam...</p>
@@ -594,7 +591,7 @@ export default function MasterRealSulamView() {
                 </tr>
               ) : dataList.length === 0 ? (
                 <tr>
-                  <td colSpan={canDeleteMaster ? 13 : 12} className="py-16 text-center text-slate-400">
+                  <td colSpan={canDeleteMaster ? 12 : 11} className="py-16 text-center text-slate-400">
                     <p className="text-xs font-semibold">Tidak ada data real sulam yang cocok.</p>
                   </td>
                 </tr>
@@ -640,9 +637,6 @@ export default function MasterRealSulamView() {
                             maximumFractionDigits: 1,
                           })} Rit`
                         : '-'}
-                    </td>
-                    <td className="py-2.5 px-3 text-center font-bold text-teal-700 dark:text-teal-300 border-r border-slate-200/70 dark:border-slate-800/70">
-                      {row.sulamManual ?? 0}
                     </td>
                     <td className={`py-2.5 px-3 text-center font-semibold text-slate-700 dark:text-slate-300${canDeleteMaster ? ' border-r border-slate-200/70 dark:border-slate-800/70' : ''}`}>
                       {row.namaPenginput || '-'}

@@ -17,6 +17,17 @@ import {
   SulamPrioritySettings,
 } from '@/lib/sulamPriorityConfig';
 
+export interface ListSulamDropDateDetail {
+  date: string;
+  rit: number;
+}
+
+export interface ListSulamRealDateDetail {
+  date: string;
+  rit: number;
+  btg: number;
+}
+
 export interface ListSulamCalculatedRow {
   orderId: number | null;
   prioritas?: SulamPrioritas;
@@ -35,7 +46,6 @@ export interface ListSulamCalculatedRow {
   hasOrder: boolean;
   permintaanJumlah: number;
   permintaanRit: number;
-  orderRealRit: number;
   dropReal: number;
   dropDev: number;
   dropPct: number | null;
@@ -54,6 +64,8 @@ export interface ListSulamCalculatedRow {
   keteranganRitase: string;
   dropDates?: string[];
   realDates?: string[];
+  dropDetails?: ListSulamDropDateDetail[];
+  realDetails?: ListSulamRealDateDetail[];
 }
 
 function formatToDDMMYYYY(dt: Date | string | null | undefined, emptyVal = '-'): string {
@@ -78,6 +90,54 @@ function extractChronologicalDates(
     })
     .map((r) => formatToDDMMYYYY(r.tanggal))
     .filter((s) => s !== '-');
+}
+
+function extractDropDateDetails(
+  records: Array<{ id: number; tanggal?: Date | null; jumlahRit?: number | null }>
+): ListSulamDropDateDetail[] {
+  const byDate = new Map<string, number>();
+  const sorted = [...records]
+    .filter((r) => Boolean(r?.tanggal))
+    .sort((a, b) => {
+      const ta = a.tanggal ? a.tanggal.getTime() : 0;
+      const tb = b.tanggal ? b.tanggal.getTime() : 0;
+      return ta !== tb ? ta - tb : a.id - b.id;
+    });
+  for (const r of sorted) {
+    const key = formatToDDMMYYYY(r.tanggal);
+    if (!key || key === '-') continue;
+    byDate.set(key, (byDate.get(key) || 0) + (r.jumlahRit || 0));
+  }
+  return Array.from(byDate.entries()).map(([date, rit]) => ({
+    date,
+    rit: Number(rit.toFixed(2)),
+  }));
+}
+
+function extractRealDateDetails(
+  records: Array<{ id: number; tanggal?: Date | null; ritPlanted?: number | null; hasilBtg?: number | null }>
+): ListSulamRealDateDetail[] {
+  const byDate = new Map<string, { rit: number; btg: number }>();
+  const sorted = [...records]
+    .filter((r) => Boolean(r?.tanggal))
+    .sort((a, b) => {
+      const ta = a.tanggal ? a.tanggal.getTime() : 0;
+      const tb = b.tanggal ? b.tanggal.getTime() : 0;
+      return ta !== tb ? ta - tb : a.id - b.id;
+    });
+  for (const r of sorted) {
+    const key = formatToDDMMYYYY(r.tanggal);
+    if (!key || key === '-') continue;
+    const prev = byDate.get(key) || { rit: 0, btg: 0 };
+    prev.rit += r.ritPlanted || 0;
+    prev.btg += r.hasilBtg || 0;
+    byDate.set(key, prev);
+  }
+  return Array.from(byDate.entries()).map(([date, val]) => ({
+    date,
+    rit: Number(val.rit.toFixed(2)),
+    btg: Math.round(val.btg),
+  }));
 }
 
 function cleanOptionalText(val: string | null | undefined): string | null {
@@ -384,13 +444,11 @@ async function computeListSulamInternal(): Promise<{
   };
 
   const summarizeRealBucket = (bucket: typeof allReals) => {
-    let bucketManual = 0;
     let bucketPlanted = 0;
     let bucketHasilBtg = 0;
     let bucketTenagaKerja = 0;
     let lastDate: Date | null = null;
     for (const rel of bucket) {
-      bucketManual += rel.sulamManual || 0;
       bucketPlanted += rel.ritPlanted || 0;
       bucketHasilBtg += rel.hasilBtg || 0;
       const tk = parseRealTkCount((rel as any).tenagaKerja, rel.keterangan);
@@ -401,11 +459,10 @@ async function computeListSulamInternal(): Promise<{
         lastDate = rel.tanggal;
       }
     }
-    const raw = bucketManual > 0 ? bucketManual : bucketPlanted;
     const jumlahBibitPerTk =
       bucketTenagaKerja > 0 ? Number((bucketHasilBtg / bucketTenagaKerja).toFixed(1)) : null;
     return {
-      sulamReal: Number(raw.toFixed(2)),
+      sulamReal: Number(bucketPlanted.toFixed(2)),
       totalHasilBtg: Math.round(bucketHasilBtg),
       totalTenagaKerja: Math.round(bucketTenagaKerja),
       jumlahBibitPerTk,
@@ -553,14 +610,13 @@ async function computeListSulamInternal(): Promise<{
       } = summarizeRealBucket(ordReals);
       const dropDates = extractChronologicalDates(ordDrops);
       const realDates = extractChronologicalDates(ordReals);
+      const dropDetails = extractDropDateDetails(ordDrops);
+      const realDetails = extractRealDateDetails(ordReals);
       const sulamLastDateStr = formatToDDMMYYYY(rowLastDate);
       const tglOrderStr = formatToDDMMYYYY(ord?.tanggalOrder);
       const permintaanJumlah = ord?.jumlah ?? 0;
       const permintaanRit = ord?.rit ?? 0;
-      const orderRealRit = ord?.permintaanRealRit ?? 0;
-      // Jika baris order ini memiliki permintaanRealRit > 0 gunakan itu; jika 0 hanya gunakan drop bucket milik order ini
-      const effectiveBucketDropRit = orderRealRit > 0 ? 0 : drpBucketRit;
-      const dropReal = Number((orderRealRit + effectiveBucketDropRit).toFixed(2));
+      const dropReal = Number(drpBucketRit.toFixed(2));
       const dropDev = Number((permintaanRit - dropReal).toFixed(2));
       let dropPct: number | null = null;
       if (permintaanRit > 0) {
@@ -605,7 +661,6 @@ async function computeListSulamInternal(): Promise<{
         hasOrder: Boolean(ord),
         permintaanJumlah,
         permintaanRit,
-        orderRealRit,
         dropReal,
         dropDev,
         dropPct,
@@ -624,9 +679,11 @@ async function computeListSulamInternal(): Promise<{
         keteranganRitase: ord?.keteranganRitase || '-',
         dropDates,
         realDates,
+        dropDetails,
+        realDetails,
       });
 
-      // Simpan 1 baris per baris Order di tabel database ListSulam agar tidak menggabungkan permintaanRealRit antar order di lokasi sama
+      // Simpan 1 baris per baris Order di tabel database ListSulam
       dbSyncRows.push({
         orderId: ord?.id ?? null,
         wilayah: cleanOptionalText(rowWil || wil),
@@ -692,7 +749,6 @@ async function computeListSulamInternal(): Promise<{
         hasOrder: false,
         permintaanJumlah: 0,
         permintaanRit: 0,
-        orderRealRit: 0,
         dropReal,
         dropDev,
         dropPct: null,
@@ -714,6 +770,8 @@ async function computeListSulamInternal(): Promise<{
         keteranganRitase: '-',
         dropDates: extractChronologicalDates(grp.drops),
         realDates: extractChronologicalDates(grp.reals),
+        dropDetails: extractDropDateDetails(grp.drops),
+        realDetails: extractRealDateDetails(grp.reals),
       });
 
       dbSyncRows.push({
@@ -872,7 +930,7 @@ export function filterAndSortListSulamRows(
     typeof uMax === 'number' &&
     Number.isFinite(uMin) &&
     Number.isFinite(uMax) &&
-    !(uMin <= -12 && uMax >= 0);
+    !(uMin <= -17 && uMax >= 0);
   if (isUmurActive) {
     const low = Math.min(uMin!, uMax!);
     const high = Math.max(uMin!, uMax!);
@@ -912,7 +970,7 @@ export function filterAndSortListSulamRows(
           .filter(Boolean)
       : [];
     const matchesFreeText = (r: ListSulamCalculatedRow, q: string) =>
-      (q.startsWith('0') && r.lokasi.toLowerCase().startsWith(q)) ||
+      r.lokasi.toLowerCase().startsWith(q) ||
       r.stsSaatIni.toLowerCase().includes(q) ||
       r.jenisBibit.toLowerCase().includes(q) ||
       r.kelasBibit.toLowerCase().includes(q) ||
@@ -924,9 +982,7 @@ export function filterAndSortListSulamRows(
       const lokUpper = r.lokasi.trim().toUpperCase();
       const matchSelected =
         selectedLocationTokens.length > 0 &&
-        selectedLocationTokens.some((tok) =>
-          tok.startsWith('0') && (lokUpper === tok || lokUpper.startsWith(tok))
-        );
+        selectedLocationTokens.some((tok) => lokUpper === tok || lokUpper.startsWith(tok));
       const matchQuery =
         searchTokens.length > 0 && searchTokens.some((tok) => matchesFreeText(r, tok));
 

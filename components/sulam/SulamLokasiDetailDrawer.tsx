@@ -29,6 +29,8 @@ interface SulamDetailRecord {
   keteranganRitase: string;
   dropDates: string[];
   realDates: string[];
+  dropDetails?: Array<{ date: string; rit: number }>;
+  realDetails?: Array<{ date: string; rit: number; btg: number }>;
 }
 
 function formatDateDisplay(val: string | null | undefined): string {
@@ -181,26 +183,85 @@ export default function SulamLokasiDetailDrawer({
         : Array.isArray(rowData?.realDates)
         ? rowData.realDates
         : [],
+    dropDetails:
+      Array.isArray(matchedApiRow?.dropDetails) && matchedApiRow.dropDetails.length > 0
+        ? matchedApiRow.dropDetails
+        : Array.isArray(rowData?.dropDetails)
+        ? rowData.dropDetails
+        : [],
+    realDetails:
+      Array.isArray(matchedApiRow?.realDetails) && matchedApiRow.realDetails.length > 0
+        ? matchedApiRow.realDetails
+        : Array.isArray(rowData?.realDetails)
+        ? rowData.realDetails
+        : [],
   };
 
-  const maxDateRows = Math.max(1, activeRecord.dropDates.length, activeRecord.realDates.length);
-  const tableRows = Array.from({ length: maxDateRows }, (_, idx) => ({
-    isPrimary: idx === 0,
-    permintaanRit: idx === 0 ? formatNumberCell(activeRecord.permintaanRit) : '-',
-    dropReal: idx === 0 ? formatNumberCell(activeRecord.dropReal) : '-',
-    sulamReal: idx === 0 ? formatNumberCell(activeRecord.sulamReal) : '-',
-    totalHasilBtg:
-      idx === 0
-        ? Number(activeRecord.totalHasilBtg || 0).toLocaleString('id-ID')
-        : '-',
-    tglOrder: idx === 0 ? formatDateDisplay(activeRecord.tglOrder) : '-',
-    tglDrop: activeRecord.dropDates[idx] ? formatDateDisplay(activeRecord.dropDates[idx]) : '-',
-    tglSulam: activeRecord.realDates[idx] ? formatDateDisplay(activeRecord.realDates[idx]) : '-',
-    namaPenginput: idx === 0 ? activeRecord.namaPenginput || '-' : '-',
-    keteranganProses: idx === 0 ? activeRecord.keteranganProses || '-' : '-',
-    keteranganMati: idx === 0 ? activeRecord.keteranganMati || '-' : '-',
-    keteranganRitase: idx === 0 ? activeRecord.keteranganRitase || '-' : '-',
-  }));
+  const dropItems: Array<{ date: string; rit: number | null }> =
+    activeRecord.dropDetails && activeRecord.dropDetails.length > 0
+      ? activeRecord.dropDetails.map((d) => ({ date: formatDateDisplay(d.date), rit: d.rit }))
+      : activeRecord.dropDates.map((d, idx) => ({
+          date: formatDateDisplay(d),
+          rit:
+            idx === 0 && activeRecord.dropDates.length === 1
+              ? Number(activeRecord.dropReal ?? 0)
+              : null,
+        }));
+
+  const realItems: Array<{ date: string; rit: number | null; btg: number | null }> =
+    activeRecord.realDetails && activeRecord.realDetails.length > 0
+      ? activeRecord.realDetails.map((r) => ({
+          date: formatDateDisplay(r.date),
+          rit: r.rit,
+          btg: r.btg,
+        }))
+      : activeRecord.realDates.map((d, idx) => ({
+          date: formatDateDisplay(d),
+          rit:
+            idx === 0 && activeRecord.realDates.length === 1
+              ? Number(activeRecord.sulamReal ?? 0)
+              : null,
+          btg:
+            idx === 0 && activeRecord.realDates.length === 1
+              ? Number(activeRecord.totalHasilBtg ?? 0)
+              : null,
+        }));
+
+  const maxDateRows = Math.max(1, dropItems.length, realItems.length);
+  const tableRows = Array.from({ length: maxDateRows }, (_, idx) => {
+    const orderDateVal = idx === 0 ? formatDateDisplay(activeRecord.tglOrder) : '-';
+    const orderRitVal = idx === 0 ? Number(activeRecord.permintaanRit ?? 0) : null;
+    const dropEntry =
+      dropItems[idx] ||
+      (idx === 0 && Number(activeRecord.dropReal ?? 0) > 0
+        ? { date: '-', rit: Number(activeRecord.dropReal ?? 0) }
+        : null);
+    const realEntry =
+      realItems[idx] ||
+      (idx === 0 &&
+      (Number(activeRecord.sulamReal ?? 0) > 0 || Number(activeRecord.totalHasilBtg ?? 0) > 0)
+        ? {
+            date: '-',
+            rit: Number(activeRecord.sulamReal ?? 0),
+            btg: Number(activeRecord.totalHasilBtg ?? 0),
+          }
+        : null);
+
+    return {
+      isPrimary: idx === 0,
+      tglOrder: orderDateVal,
+      orderRit: orderRitVal,
+      tglDrop: dropEntry?.date || '-',
+      dropRit: dropEntry?.rit ?? null,
+      tglSulam: realEntry?.date || '-',
+      sulamRit: realEntry?.rit ?? null,
+      sulamBtg: realEntry?.btg ?? null,
+      namaPenginput: idx === 0 ? activeRecord.namaPenginput || '-' : '-',
+      keteranganProses: idx === 0 ? activeRecord.keteranganProses || '-' : '-',
+      keteranganMati: idx === 0 ? activeRecord.keteranganMati || '-' : '-',
+      keteranganRitase: idx === 0 ? activeRecord.keteranganRitase || '-' : '-',
+    };
+  });
 
   const wilayahLabel = activeRecord.wilayah || '-';
   const stsLabel = activeRecord.stsSaatIni || '-';
@@ -329,18 +390,6 @@ export default function SulamLokasiDetailDrawer({
                   <table className="w-full text-center border-collapse text-xs whitespace-nowrap">
                     <thead className="bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 font-bold border-b border-slate-200 dark:border-slate-700">
                       <tr>
-                        <th rowSpan={2} className="px-3 py-2 border-r border-slate-200 dark:border-slate-700 text-center">
-                          Order
-                        </th>
-                        <th rowSpan={2} className="px-3 py-2 border-r border-slate-200 dark:border-slate-700 text-center">
-                          Drop
-                        </th>
-                        <th rowSpan={2} className="px-3 py-2 border-r border-slate-200 dark:border-slate-700 text-center">
-                          Sulam
-                        </th>
-                        <th rowSpan={2} className="px-3 py-2 border-r border-slate-200 dark:border-slate-700 text-center">
-                          Jumlah Batang
-                        </th>
                         <th
                           colSpan={3}
                           className="px-3 py-1.5 border-r border-slate-200 dark:border-slate-700 text-center bg-slate-200/50 dark:bg-slate-700/50"
@@ -375,26 +424,52 @@ export default function SulamLokasiDetailDrawer({
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-800 dark:text-slate-200">
                       {tableRows.map((tr, idx) => (
                         <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
-                          <td className="px-3 py-2.5 border-r border-slate-200/70 dark:border-slate-800/70 text-center font-mono font-bold">
-                            {tr.permintaanRit}
+                          <td className="px-3 py-2.5 border-r border-slate-200/70 dark:border-slate-800/70 text-center">
+                            {tr.tglOrder !== '-' || (tr.orderRit !== null && tr.orderRit > 0) ? (
+                              <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
+                                <span className="font-mono text-slate-700 dark:text-slate-200">{tr.tglOrder}</span>
+                                {tr.orderRit !== null && (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold font-mono bg-slate-500/15 text-slate-700 dark:text-slate-200 border border-slate-400/30">
+                                    {formatNumberCell(tr.orderRit)} Rit
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              '-'
+                            )}
                           </td>
-                          <td className="px-3 py-2.5 border-r border-slate-200/70 dark:border-slate-800/70 text-center font-mono font-bold text-blue-600 dark:text-blue-400">
-                            {tr.dropReal}
+                          <td className="px-3 py-2.5 border-r border-slate-200/70 dark:border-slate-800/70 text-center">
+                            {tr.tglDrop !== '-' || tr.dropRit !== null ? (
+                              <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
+                                <span className="font-mono text-blue-700 dark:text-blue-300">{tr.tglDrop}</span>
+                                {tr.dropRit !== null && (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold font-mono bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30">
+                                    {formatNumberCell(tr.dropRit)} Rit
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              '-'
+                            )}
                           </td>
-                          <td className="px-3 py-2.5 border-r border-slate-200/70 dark:border-slate-800/70 text-center font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                            {tr.sulamReal}
-                          </td>
-                          <td className="px-3 py-2.5 border-r border-slate-200/70 dark:border-slate-800/70 text-center font-mono font-bold text-teal-600 dark:text-teal-400">
-                            {tr.totalHasilBtg}
-                          </td>
-                          <td className="px-3 py-2.5 border-r border-slate-200/70 dark:border-slate-800/70 text-center font-mono text-slate-600 dark:text-slate-400">
-                            {tr.tglOrder}
-                          </td>
-                          <td className="px-3 py-2.5 border-r border-slate-200/70 dark:border-slate-800/70 text-center font-mono text-blue-700 dark:text-blue-300">
-                            {tr.tglDrop}
-                          </td>
-                          <td className="px-3 py-2.5 border-r border-slate-200/70 dark:border-slate-800/70 text-center font-mono text-emerald-700 dark:text-emerald-300">
-                            {tr.tglSulam}
+                          <td className="px-3 py-2.5 border-r border-slate-200/70 dark:border-slate-800/70 text-center">
+                            {tr.tglSulam !== '-' || tr.sulamRit !== null || tr.sulamBtg !== null ? (
+                              <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
+                                <span className="font-mono text-emerald-700 dark:text-emerald-300">{tr.tglSulam}</span>
+                                {tr.sulamRit !== null && (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold font-mono bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                                    {formatNumberCell(tr.sulamRit)} Rit
+                                  </span>
+                                )}
+                                {tr.sulamBtg !== null && (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold font-mono bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-500/30">
+                                    {Number(tr.sulamBtg || 0).toLocaleString('id-ID')} Btg
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              '-'
+                            )}
                           </td>
                           <td className="px-3 py-2.5 border-r border-slate-200/70 dark:border-slate-800/70 text-center font-semibold text-slate-700 dark:text-slate-300">
                             {tr.namaPenginput}

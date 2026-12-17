@@ -42,7 +42,6 @@ type RealColKey =
   | 'bibitOrdered'
   | 'stdRit'
   | 'ritPlanted'
-  | 'sulamManual'
   | 'namaPenginput';
 
 const REAL_COLUMN_RULES: ExcelColumnRule<RealColKey>[] = [
@@ -53,7 +52,6 @@ const REAL_COLUMN_RULES: ExcelColumnRule<RealColKey>[] = [
   { key: 'tanggal', exactAliases: ['tanggal', 'tgl', 'tanggal realisasi', 'tgl realisasi', 'tanggal sulam', 'date'], includesAliases: ['tgl realisasi', 'tanggal sulam'], excludes: ['order'] },
   { key: 'bibitOrdered', exactAliases: ['bibit ordered', 'bibit_ordered', 'spek bibit', 'bibit'], includesAliases: ['bibit'] },
   { key: 'stdRit', exactAliases: ['std rit (cd)', 'std rit', 'std_rit', 'std cd'], includesAliases: ['std rit', 'std'] },
-  { key: 'sulamManual', exactAliases: ['sulam manual', 'sulam_manual', 'manual', 'sulammanual'], includesAliases: ['manual'] },
   { key: 'ritPlanted', exactAliases: ['rit planted', 'rit_planted', 'planted', 'rit'], includesAliases: ['planted'], excludes: ['std', 'manual'] },
   { key: 'namaPenginput', exactAliases: ['nama penginput', 'penginput', 'created by'], includesAliases: ['penginput'] },
 ];
@@ -164,7 +162,6 @@ export async function GET(request: NextRequest) {
         bibitOrdered: derived.bibitOrdered || '-',
         stdRit: derived.stdRit !== null ? derived.stdRit : '-',
         ritPlanted: derived.ritPlanted !== null ? derived.ritPlanted : '-',
-        sulamManual: d.sulamManual ?? 0,
         namaPenginput: (d as any).namaPenginput || null,
       };
     });
@@ -264,7 +261,6 @@ export async function POST(request: NextRequest) {
       const uploadedBibit = cleanExcelText(getCell(row, 'bibitOrdered'));
       const uploadedStd = parseExcelNumber(getCell(row, 'stdRit'));
       const uploadedPlanted = parseExcelNumber(getCell(row, 'ritPlanted'));
-      const sulamManual = Math.max(0, parseExcelNumber(getCell(row, 'sulamManual')) ?? 0);
       const rawPenginput = cleanExcelText(getCell(row, 'namaPenginput'));
       const namaPenginput = rawPenginput && rawPenginput !== '-' ? rawPenginput : null;
 
@@ -295,7 +291,6 @@ export async function POST(request: NextRequest) {
         bibitOrdered: derived.bibitOrdered,
         stdRit: derived.stdRit,
         ritPlanted: derived.ritPlanted,
-        sulamManual,
         namaPenginput,
       });
     }

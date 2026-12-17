@@ -34,7 +34,6 @@ type OrderColKey =
   | 'tanggalOrder'
   | 'jumlah'
   | 'rit'
-  | 'realRit'
   | 'ritCD'
   | 'ritFuso'
   | 'spek'
@@ -50,7 +49,6 @@ const ORDER_COLUMN_RULES: ExcelColumnRule<OrderColKey>[] = [
   { key: 'jumlah', exactAliases: ['permintaan ritase jumlah', 'jumlah', 'jml', 'jumlah batang'], includesAliases: ['jumlah', 'batang', 'btg'] },
   { key: 'ritCD', exactAliases: ['rit cd', 'rit_cd', 'cd'] },
   { key: 'ritFuso', exactAliases: ['rit fuso', 'rit_fuso', 'fuso'] },
-  { key: 'realRit', exactAliases: ['real rit', 'real_rit', 'permintaan real rit', 'permintaanrealrit'] },
   { key: 'rit', exactAliases: ['rit', 'permintaan rit', 'ritase'], includesAliases: ['permintaan rit'], excludes: ['real', 'cd', 'fuso', 'ket', 'std'] },
   { key: 'spek', exactAliases: ['spek bibit', 'spek bb', 'spek', 'bibit'], includesAliases: ['spek', 'bibit'] },
   { key: 'ketProses', exactAliases: ['keterangan proses', 'ket proses', 'ket. proses', 'keterangan', 'ket'], includesAliases: ['ket proses', 'keterangan proses'] },
@@ -213,7 +211,6 @@ export async function POST(request: NextRequest) {
       const ritFuso = Math.max(0, parseExcelNumber(getCell(row, 'ritFuso')) ?? 0);
       const rawRit = Math.max(0, parseExcelNumber(getCell(row, 'rit')) ?? 0);
       const rit = ritCD > 0 || ritFuso > 0 ? ritCD + ritFuso : rawRit;
-      const realRit = Math.max(0, parseExcelNumber(getCell(row, 'realRit')) ?? 0);
 
       const rawJml = Math.max(0, Math.round(parseExcelNumber(getCell(row, 'jumlah')) ?? 0));
       const { cd: stdRitCD, fuso: stdRitFuso } = findSpekCapacity(spekMap, spek);
@@ -237,7 +234,6 @@ export async function POST(request: NextRequest) {
         tanggalMasukSistem: new Date(),
         jumlah: jml,
         rit,
-        permintaanRealRit: realRit,
         spekBibit: spek,
         keteranganProses: ketProses,
         keteranganMati: ketMati,

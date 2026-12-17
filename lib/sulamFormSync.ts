@@ -286,8 +286,7 @@ export async function verifySulamMasterDelete(
 }
 
 /**
- * Verify that `rawLokasi` starts with `0` and exists in the Sulam dropdown pool
- * (`MasterStatusLokasi` or `ListSulam`).
+ * Verify that `rawLokasi` exists in the Sulam dropdown pool (`MasterStatusLokasi` or `ListSulam`).
  */
 export async function validateRegisteredSulamLokasi(
   rawLokasi?: string | null
@@ -306,15 +305,6 @@ export async function validateRegisteredSulamLokasi(
       wilayah: null,
       umurForcing: null,
       reason: 'Lokasi wajib dipilih dari daftar dropdown!',
-    };
-  }
-  if (!clean.startsWith('0')) {
-    return {
-      ok: false,
-      lokasi: clean,
-      wilayah: null,
-      umurForcing: null,
-      reason: `Lokasi "${clean}" tidak valid — kode lokasi harus diawali angka 0 dan dipilih dari daftar dropdown.`,
     };
   }
 

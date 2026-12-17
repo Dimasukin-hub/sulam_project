@@ -8,12 +8,12 @@ interface UmurForcingSliderProps {
   onChange: (nextMin: number, nextMax: number) => void;
 }
 
-const MIN_AGE = -12;
+const MIN_AGE = -17;
 const MAX_AGE = 0;
-const TOTAL_SPAN = MAX_AGE - MIN_AGE; // 12
+const TOTAL_SPAN = MAX_AGE - MIN_AGE; // 17
 
 /**
- * Dual-handle range volume slider untuk Filter Umur Forcing (-12 s.d. 0).
+ * Dual-handle range volume slider untuk Filter Umur Forcing (-17 s.d. 0).
  * Menggunakan pointer drag handler & `.range-slider-thumb` bergaya Dashboard Labita
  * agar klik/geser di titik mana pun terasa mulus.
  */
@@ -131,7 +131,7 @@ export default function UmurForcingSlider({ minVal, maxVal, onChange }: UmurForc
             if (v !== minVal) onChange(v, maxVal);
           }}
           className={`range-slider-thumb absolute left-0 right-0 w-full appearance-none bg-transparent pointer-events-none focus:outline-none ${
-            minVal > -6 ? 'z-30' : 'z-20'
+            minVal > -8 ? 'z-30' : 'z-20'
           }`}
         />
 
@@ -148,14 +148,14 @@ export default function UmurForcingSlider({ minVal, maxVal, onChange }: UmurForc
             if (v !== maxVal) onChange(minVal, v);
           }}
           className={`range-slider-thumb absolute left-0 right-0 w-full appearance-none bg-transparent pointer-events-none focus:outline-none ${
-            minVal > -6 ? 'z-20' : 'z-30'
+            minVal > -8 ? 'z-20' : 'z-30'
           }`}
         />
       </div>
 
       <div className="flex items-center justify-between text-[9.5px] font-mono text-slate-400 px-0.5">
-        <span>-12</span>
-        <span>-6</span>
+        <span>-17</span>
+        <span>-8</span>
         <span>0</span>
       </div>
     </div>

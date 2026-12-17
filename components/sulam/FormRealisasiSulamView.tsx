@@ -347,12 +347,8 @@ export default function FormRealisasiSulamView() {
       if (!cleanLok) {
         setFormMessage({
           type: 'error',
-          text: `Kotak Realisasi #${i + 1}: Kode lokasi wajib diawali 0 dan dipilih dari daftar dropdown!`,
+          text: `Kotak Realisasi #${i + 1}: Lokasi wajib dipilih dari daftar dropdown!`,
         });
-        return;
-      }
-      if (!cleanLok.startsWith('0')) {
-        setFormMessage({ type: 'error', text: `Lokasi ${cleanLok}: Kode lokasi wajib diawali angka 0.` });
         return;
       }
       if (!scopedList.some((item) => item.lokasi.trim().toUpperCase() === cleanLok)) {
@@ -576,12 +572,10 @@ export default function FormRealisasiSulamView() {
               ? lokasiList.filter((item) => String(item.wilayah || '').trim().toUpperCase() === lockedWilayah)
               : lokasiList;
             const lokasiQuery = slot.lokasiSearch.trim().toUpperCase();
-            const isMissingLeadingZero = Boolean(lokasiQuery && !lokasiQuery.startsWith('0'));
-            const filteredLokasiList = isMissingLeadingZero
-              ? []
-              : scopedLokasiList.filter((item) =>
-                  !lokasiQuery ? true : item.lokasi.trim().toUpperCase().startsWith(lokasiQuery)
-                );
+            const filteredLokasiList = scopedLokasiList.filter((item) =>
+              !lokasiQuery ? true : item.lokasi.trim().toUpperCase().startsWith(lokasiQuery)
+            );
+            const isUnregisteredQuery = Boolean(lokasiQuery && filteredLokasiList.length === 0);
             const isLokOpen = openLokasiSlotId === slot.id;
             const isCalOpen = openCalendarSlotId === slot.id;
             const jenisDropOpts = buildJenisDropOptions(slot.orderedSpeks, slot.droppedSpeks);
@@ -625,7 +619,7 @@ export default function FormRealisasiSulamView() {
                         onChange={(e) => {
                           const val = e.target.value.toUpperCase();
                           const trimmed = val.trim();
-                          const match = trimmed.startsWith('0')
+                          const match = trimmed
                             ? scopedLokasiList.find((item) => item.lokasi.trim().toUpperCase() === trimmed)
                             : undefined;
                           if (match) {
@@ -676,9 +670,9 @@ export default function FormRealisasiSulamView() {
 
                     {isLokOpen && (
                       <div className="absolute left-0 right-0 top-full mt-1.5 max-h-48 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border-2 border-slate-300 dark:border-slate-700 shadow-xl z-50 divide-y divide-slate-100 dark:divide-slate-800">
-                        {isMissingLeadingZero ? (
+                        {isUnregisteredQuery ? (
                           <div className="px-3 py-2.5 text-xs font-semibold text-rose-600 dark:text-rose-400 text-center">
-                            Kode lokasi harus diawali angka 0 dan dipilih dari daftar dropdown
+                            Kode lokasi tidak terdaftar pada daftar dropdown wilayah tugas Anda
                           </div>
                         ) : filteredLokasiList.length === 0 ? (
                           <div className="px-3 py-2 text-xs text-slate-400 text-center">

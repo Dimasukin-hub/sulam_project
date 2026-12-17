@@ -452,14 +452,7 @@ export default function FormOrderSulamView() {
       if (!cleanLok) {
         setFormMessage({
           type: 'error',
-          text: `Kotak Lokasi #${i + 1}: Kode lokasi wajib diawali 0 dan dipilih dari daftar dropdown!`,
-        });
-        return;
-      }
-      if (!cleanLok.startsWith('0')) {
-        setFormMessage({
-          type: 'error',
-          text: `Lokasi ${cleanLok}: Kode lokasi wajib diawali angka 0.`,
+          text: `Kotak Lokasi #${i + 1}: Lokasi wajib dipilih dari daftar dropdown!`,
         });
         return;
       }
@@ -607,15 +600,19 @@ export default function FormOrderSulamView() {
       new Set(targetSlots.map((s) => s.wilayah.trim().toUpperCase()).filter(Boolean))
     ).join(', ');
     const temuanLines = targetSlots.map(
-      (s, idx) => `${idx === 0 ? '1. ' : '   '}Lok. ${s.lokasi.trim().toUpperCase()} = F${s.usiaVal ?? ''}`
+      (s, idx) => `${idx + 1}. Lokasi ${s.lokasi.trim().toUpperCase()} = F${s.usiaVal ?? ''}`
     );
     if (temuanLines.length > 0) temuanLines.push('Disulam');
-    const qtyLines = [
-      'Kebutuhan bibit sulam',
-      ...targetSlots.map(
-        (s) => `${s.lokasi.trim().toUpperCase()} = ${Number(s.ritCD) || 0} Rit CD`
-      ),
-    ];
+    const formatQtyDetail = (s: (typeof targetSlots)[number]) => {
+      const rit = Number(s.ritCD) || 0;
+      const kelas = (s.kelasBibit || '').trim();
+      return kelas && kelas !== '-' ? `${rit} Rit CD (${kelas})` : `${rit} Rit CD`;
+    };
+    const formatQtyLine = (s: (typeof targetSlots)[number]) => {
+      const lok = s.lokasi.trim().toUpperCase();
+      return `${lok} = ${formatQtyDetail(s)}`;
+    };
+    const qtyLines = ['Kebutuhan bibit sulam', ...targetSlots.map(formatQtyLine)];
 
     setElModalState({
       isOpen: true,
@@ -632,12 +629,17 @@ export default function FormOrderSulamView() {
         quantityText: qtyLines.join('\n'),
         eksepsiKaliKe: 1,
         catatan: '',
-        items: targetSlots.map((s) => ({
+        items: targetSlots.map((s, idx) => ({
           lokasi: s.lokasi.trim().toUpperCase(),
           wilayah: s.wilayah.trim().toUpperCase(),
           usia: s.usiaVal,
           ritCD: Number(s.ritCD) || 0,
           kelasBibit: s.kelasBibit,
+          jenisKetidaksesuaian: `${idx + 1}. Lokasi ${s.lokasi.trim().toUpperCase()} = F${s.usiaVal ?? ''}\nDisulam`,
+          quantityText:
+            targetSlots.length > 1
+              ? `Kebutuhan bibit sulam\n${formatQtyDetail(s)}`
+              : `Kebutuhan bibit sulam\n${formatQtyLine(s)}`,
         })),
       },
     });
@@ -842,12 +844,10 @@ export default function FormOrderSulamView() {
               ? lokasiList.filter((item) => String(item.wilayah || '').trim().toUpperCase() === lockedWilayah)
               : lokasiList;
             const lokasiQuery = slot.lokasiSearch.trim().toUpperCase();
-            const isMissingLeadingZero = Boolean(lokasiQuery && !lokasiQuery.startsWith('0'));
-            const filteredLokasiList = isMissingLeadingZero
-              ? []
-              : scopedLokasiList.filter((item) =>
-                  !lokasiQuery ? true : item.lokasi.trim().toUpperCase().startsWith(lokasiQuery)
-                );
+            const filteredLokasiList = scopedLokasiList.filter((item) =>
+              !lokasiQuery ? true : item.lokasi.trim().toUpperCase().startsWith(lokasiQuery)
+            );
+            const isUnregisteredQuery = Boolean(lokasiQuery && filteredLokasiList.length === 0);
             const isLokOpen = openLokasiSlotId === slot.id;
             const isLocationElBlocked = slot.usiaVal !== null && slot.usiaVal > -5;
             const hasSlotApprovedEl = Boolean(
@@ -890,7 +890,7 @@ export default function FormOrderSulamView() {
                         onChange={(e) => {
                           const val = e.target.value.toUpperCase();
                           const trimmed = val.trim();
-                          const exactMatch = trimmed.startsWith('0')
+                          const exactMatch = trimmed
                             ? scopedLokasiList.find((l) => l.lokasi.trim().toUpperCase() === trimmed)
                             : undefined;
                           if (exactMatch) {
@@ -936,9 +936,9 @@ export default function FormOrderSulamView() {
 
                     {isLokOpen && (
                       <div className="absolute left-0 right-0 top-full mt-1 max-h-52 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl z-50 divide-y divide-slate-100 dark:divide-slate-800">
-                        {isMissingLeadingZero ? (
+                        {isUnregisteredQuery ? (
                           <div className="p-3 text-center text-rose-600 dark:text-rose-400 font-semibold text-xs">
-                            Kode lokasi harus diawali angka 0 dan dipilih dari daftar dropdown
+                            Kode lokasi tidak terdaftar pada daftar dropdown wilayah tugas Anda
                           </div>
                         ) : filteredLokasiList.length === 0 ? (
                           <div className="p-3 text-center text-slate-400 text-xs">

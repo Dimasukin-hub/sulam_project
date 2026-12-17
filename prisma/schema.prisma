@@ -123,8 +123,7 @@ model MasterDataOrderSulam {
   tanggalOrder     DateTime? // 3. Tanggal Order
   jumlah             Int       @default(0) // 4. Jumlah
   rit                Float     @default(0) // 5. Rit
-  permintaanRealRit  Float     @default(0) // 6. Real Rit
-  spekBibit          String?   // 7. Spek Bibit
+  spekBibit          String?   // 6. Spek Bibit
   keteranganProses String?   // 7. Keterangan Proses
   keteranganMati   String?   // 8. Keterangan Mati
   keteranganRitase String?   // 9. Keterangan Ritase
@@ -173,7 +172,6 @@ model MasterDataRealSulam {
   bibitOrdered String?   // Spek BB dari List Sulam / Drop
   stdRit       Int?      // Nilai CD dari MasterSpekBibitSulam
   ritPlanted   Float?    // hasilBtg / stdRit
-  sulamManual  Float     @default(0)
   keterangan   String?
   tanggalMasukSistem DateTime? @default(now()) // Tanggal Masuk Sistem
   namaPenginput String?  // Nama Penginput

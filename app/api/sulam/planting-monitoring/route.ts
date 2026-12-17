@@ -64,7 +64,7 @@ function parseOptionalInt(val: string | null): number | null {
   return isNaN(n) ? null : n;
 }
 
-function compareUmurForcingAsc(
+function compareUmurForcingDesc(
   aUmur: number | null | undefined,
   bUmur: number | null | undefined,
   aLokasi: string,
@@ -73,7 +73,7 @@ function compareUmurForcingAsc(
   const aValid = typeof aUmur === 'number' && Number.isFinite(aUmur);
   const bValid = typeof bUmur === 'number' && Number.isFinite(bUmur);
   if (aValid && bValid && aUmur !== bUmur) {
-    return aUmur - bUmur; // -12 s/d 0 (kecil ke besar)
+    return bUmur - aUmur; // 0 s/d -17 (nilai terbesar di paling atas)
   }
   if (aValid !== bValid) {
     return aValid ? -1 : 1;
@@ -105,19 +105,33 @@ export async function GET(request: NextRequest) {
     let dbRows = initialDbRows;
     const expectedOrderRowCount = allCalculatedRows.filter((r) => r.orderId !== null).length;
     const actualOrderRowCount = dbRows.filter((r) => r.orderId !== null).length;
-    const dbUmurByOrderId = new Map<number, number | null>();
+    const dbMetricByOrderId = new Map<
+      number,
+      { umur: number | null; dropReal: number; sulamReal: number }
+    >();
     for (const dbRow of dbRows) {
-      if (dbRow.orderId !== null) dbUmurByOrderId.set(dbRow.orderId, dbRow.umurForcing ?? null);
+      if (dbRow.orderId !== null) {
+        dbMetricByOrderId.set(dbRow.orderId, {
+          umur: dbRow.umurForcing ?? null,
+          dropReal: Number(dbRow.dropReal || 0),
+          sulamReal: Number(dbRow.sulamReal || 0),
+        });
+      }
     }
-    const hasUmurDrift = allCalculatedRows.some(
-      (calcRow) =>
-        calcRow.orderId !== null &&
-        (dbUmurByOrderId.get(calcRow.orderId) ?? null) !== (calcRow.umurForcingNum ?? null)
-    );
+    const hasDrift = allCalculatedRows.some((calcRow) => {
+      if (calcRow.orderId === null) return false;
+      const stored = dbMetricByOrderId.get(calcRow.orderId);
+      if (!stored) return true;
+      return (
+        stored.umur !== (calcRow.umurForcingNum ?? null) ||
+        Math.abs(stored.dropReal - Number(calcRow.dropReal || 0)) > 0.001 ||
+        Math.abs(stored.sulamReal - Number(calcRow.sulamReal || 0)) > 0.001
+      );
+    });
     if (
       dbRows.length !== allCalculatedRows.length ||
       actualOrderRowCount !== expectedOrderRowCount ||
-      hasUmurDrift
+      hasDrift
     ) {
       await syncAllSulamData();
       dbRows = await prisma.listSulam.findMany({
@@ -125,17 +139,32 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // Lookup totalHasilBtg per orderId (or lokasi + spek fallback) for Opsi B realSulamBtg
+    // Lookup live MasterDataDropBibitSulam.jumlahRit & hasilBtg per orderId (or lokasi + spek fallback)
+    const calcDropByOrderId = new Map<number, number>();
+    const calcDropByLocSpek = new Map<string, number>();
     const hasilBtgByOrderId = new Map<number, number>();
     const hasilBtgByLocSpek = new Map<string, number>();
     for (const calc of allCalculatedRows) {
       if (calc.orderId !== null) {
+        calcDropByOrderId.set(calc.orderId, Number(calc.dropReal || 0));
         hasilBtgByOrderId.set(calc.orderId, calc.totalHasilBtg || 0);
       } else {
         const key = `${calc.lokasi.trim().toUpperCase()}||${String(calc.spekBibit || '').trim().toLowerCase()}`;
+        calcDropByLocSpek.set(key, Number(((calcDropByLocSpek.get(key) || 0) + Number(calc.dropReal || 0)).toFixed(2)));
         hasilBtgByLocSpek.set(key, (hasilBtgByLocSpek.get(key) || 0) + (calc.totalHasilBtg || 0));
       }
     }
+
+    const resolveRowDropReal = (row: (typeof dbRows)[number]): number => {
+      if (row.orderId !== null && calcDropByOrderId.has(row.orderId)) {
+        return Number((calcDropByOrderId.get(row.orderId) ?? 0).toFixed(2));
+      }
+      const key = `${row.lokasi.trim().toUpperCase()}||${String(row.spekBibit || '').trim().toLowerCase()}`;
+      if (calcDropByLocSpek.has(key)) {
+        return Number((calcDropByLocSpek.get(key) ?? 0).toFixed(2));
+      }
+      return Number(Number(row.dropReal ?? 0).toFixed(2));
+    };
 
     // Map MasterSpekBibitSulam.spekBBSulamBtg -> cd
     const spekCdMap = new Map<string, number>();
@@ -158,8 +187,8 @@ export async function GET(request: NextRequest) {
     const isUmurActive =
       umurMin !== null &&
       umurMax !== null &&
-      !(umurMin <= -12 && umurMax >= 0);
-    const umurLow = isUmurActive ? Math.min(umurMin!, umurMax!) : -12;
+      !(umurMin <= -17 && umurMax >= 0);
+    const umurLow = isUmurActive ? Math.min(umurMin!, umurMax!) : -17;
     const umurHigh = isUmurActive ? Math.max(umurMin!, umurMax!) : 0;
 
     const filteredRows = dbRows.filter((row) => {
@@ -191,7 +220,7 @@ export async function GET(request: NextRequest) {
       for (const row of filteredRows) {
         if (classifyTimurBarat(row.lokasi) !== region) continue;
         sulamRit += Number(row.sulamReal || 0);
-        dropRit += Number(row.dropReal || 0);
+        dropRit += resolveRowDropReal(row);
         orderRit += Number(row.permintaanRit || 0);
       }
       const cleanSulam = Number(sulamRit.toFixed(2));
@@ -241,7 +270,7 @@ export async function GET(request: NextRequest) {
         .filter((row) => row.orderId !== null || Number(row.permintaanRit || 0) > 0)
         .map((row) => {
           const jmlOrder = Number((Number(row.permintaanRit || 0)).toFixed(2));
-          const realRit = Number((Number(row.dropReal || 0)).toFixed(2));
+          const realRit = resolveRowDropReal(row);
           const pct =
             jmlOrder > 0
               ? Number(((realRit / jmlOrder) * 100).toFixed(1))
@@ -265,14 +294,14 @@ export async function GET(request: NextRequest) {
             umurForcing: umurForcingVal,
           };
         })
-        .sort((a, b) => compareUmurForcingAsc(a.umurForcing, b.umurForcing, a.lokasi, b.lokasi));
+        .sort((a, b) => compareUmurForcingDesc(a.umurForcing, b.umurForcing, a.lokasi, b.lokasi));
     };
 
     const listLokasiSulam = WILAYAH_GROUPS.map(({ kode, wilayah }) => {
       const rows = filteredRows
         .filter((row) => normalizeSulamWilayah(row.wilayah) === wilayah)
         .map((row) => {
-          const dropReal = Number(row.dropReal ?? 0);
+          const dropReal = resolveRowDropReal(row);
           const cd = findMatchingSpekCd(row.spekBibit, spekCdMap);
 
           let jmlBtg: number | null = null;
@@ -329,7 +358,7 @@ export async function GET(request: NextRequest) {
             sisaSaldoBtg,
           };
         })
-        .sort((a, b) => compareUmurForcingAsc(a.umurForcing, b.umurForcing, a.lokasi, b.lokasi));
+        .sort((a, b) => compareUmurForcingDesc(a.umurForcing, b.umurForcing, a.lokasi, b.lokasi));
 
       return {
         kode,
