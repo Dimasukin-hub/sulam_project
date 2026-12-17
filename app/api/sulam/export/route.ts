@@ -52,6 +52,7 @@ const COLUMNS: Array<{ header: string; width: number; style: HeaderStyleSpec }> 
   { header: 'SULAM SALDO', width: 13, style: EMERALD_HEADER },
   { header: '%SULAM', width: 11, style: EMERALD_HEADER },
   { header: 'LAST SULAM', width: 14, style: EMERALD_HEADER },
+  { header: 'TK', width: 10, style: EMERALD_HEADER },
   { header: 'JUMLAH BIBIT/TK', width: 16, style: EMERALD_HEADER },
   { header: 'KET PROSES', width: 15, style: SLATE_HEADER },
   { header: 'ALASAN SULAM', width: 22, style: SLATE_HEADER },
@@ -153,6 +154,7 @@ export async function GET(request: NextRequest) {
         row.sulamSaldo ?? 0,
         row.sulamPct !== '-' ? `${row.sulamPct}%` : '-',
         row.sulamLastDate || '-',
+        row.tk !== null && row.tk !== undefined && row.tk > 0 ? Number(row.tk) : '-',
         row.jumlahBibitPerTk !== null && row.jumlahBibitPerTk !== undefined
           ? Number(row.jumlahBibitPerTk)
           : '-',

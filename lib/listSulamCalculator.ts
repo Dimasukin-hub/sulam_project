@@ -28,6 +28,17 @@ export interface ListSulamRealDateDetail {
   btg: number;
 }
 
+export interface ListSulamTransactionDetail {
+  id: number;
+  date: string;
+  dateIso: string;
+  keterangan: 'Order' | 'Drop' | 'Sulam';
+  ritase: number;
+  jenisRit: string;
+  btg: number;
+  jenisBibit: string;
+}
+
 export interface ListSulamCalculatedRow {
   orderId: number | null;
   prioritas?: SulamPrioritas;
@@ -56,6 +67,7 @@ export interface ListSulamCalculatedRow {
   sulamLastDate: string;
   totalHasilBtg: number;
   totalTenagaKerja: number;
+  tk: number | null;
   jumlahBibitPerTk: number | null;
   spekBibit: string;
   namaPenginput?: string;
@@ -66,6 +78,7 @@ export interface ListSulamCalculatedRow {
   realDates?: string[];
   dropDetails?: ListSulamDropDateDetail[];
   realDetails?: ListSulamRealDateDetail[];
+  transactionTimeline?: ListSulamTransactionDetail[];
 }
 
 function formatToDDMMYYYY(dt: Date | string | null | undefined, emptyVal = '-'): string {
@@ -140,6 +153,14 @@ function extractRealDateDetails(
   }));
 }
 
+function normalizeDropJenisRit(val?: string | null): string {
+  const raw = (val || '').trim().toUpperCase();
+  if (!raw || raw === '-') return '-';
+  if (raw === 'FUSO' || raw === 'FS') return 'FS';
+  if (raw === 'CD + FUSO' || raw === 'CD + FS') return 'CD + FS';
+  return raw;
+}
+
 function cleanOptionalText(val: string | null | undefined): string | null {
   const trimmed = (val || '').trim();
   return trimmed && trimmed !== '-' ? trimmed : null;
@@ -170,6 +191,7 @@ interface ListSulamDbSyncRow {
   sulamSaldo: number;
   sulamPct: number | null;
   sulamLastDate: Date | null;
+  tk: number | null;
   jumlahBibitPerTk: number | null;
   spekBibit: string | null;
   keteranganProses: string | null;
@@ -193,7 +215,7 @@ async function computeListSulamInternal(): Promise<{
   prosesList: string[];
   dbSyncRows: ListSulamDbSyncRow[];
 }> {
-  const [masterLocations, allOrders, allDrops, allReals, formDrops] = await Promise.all([
+  const [masterLocations, allOrders, allDrops, allReals, formDrops, allSpek] = await Promise.all([
     prisma.masterStatusLokasi.findMany({
       orderBy: [{ strucPlant: 'asc' }, { lokasi: 'asc' }],
     }),
@@ -210,7 +232,119 @@ async function computeListSulamInternal(): Promise<{
       select: { lokasi: true, wilayah: true },
       orderBy: [{ id: 'desc' }],
     }),
+    prisma.masterSpekBibitSulam.findMany({
+      select: { spekBBSulamBtg: true, cd: true },
+    }),
   ]);
+
+  const spekCdMap = new Map<string, number>();
+  for (const sp of allSpek) {
+    spekCdMap.set(sp.spekBBSulamBtg.trim().toLowerCase(), sp.cd || 2000);
+  }
+  const resolveSpekCd = (spekName?: string | null): number => {
+    if (!spekName) return 2000;
+    const norm = normalizeSpekBibitLabel(spekName).toLowerCase();
+    return spekCdMap.get(spekName.trim().toLowerCase()) || spekCdMap.get(norm) || 2000;
+  };
+
+  const buildTransactionTimeline = (
+    ord: (typeof allOrders)[number] | null,
+    drops: typeof allDrops,
+    reals: typeof allReals,
+    fallbackSpek: string
+  ): ListSulamTransactionDetail[] => {
+    const fallbackLabel = fallbackSpek && fallbackSpek.trim() && fallbackSpek.trim() !== '-' ? fallbackSpek.trim() : '-';
+    const items: ListSulamTransactionDetail[] = [];
+
+    if (ord) {
+      const ordSpekLabel = ord.spekBibit && ord.spekBibit.trim() && ord.spekBibit.trim() !== '-'
+        ? normalizeSpekBibitLabel(ord.spekBibit)
+        : fallbackLabel;
+      const ordRit = Number((ord.rit || 0).toFixed(2));
+      const ordBtg =
+        ord.jumlah && ord.jumlah > 0
+          ? Math.round(ord.jumlah)
+          : ordRit > 0
+          ? Math.round(ordRit * resolveSpekCd(ordSpekLabel))
+          : 0;
+      items.push({
+        id: ord.id,
+        date: formatToDDMMYYYY(ord.tanggalOrder),
+        dateIso: ord.tanggalOrder ? ord.tanggalOrder.toISOString().slice(0, 10) : '',
+        keterangan: 'Order',
+        ritase: ordRit,
+        jenisRit: 'CD',
+        btg: ordBtg,
+        jenisBibit: ordSpekLabel,
+      });
+    }
+
+    for (const drp of drops) {
+      const spekText = isValidDropSpekText(drp.bibitOrdered)
+        ? normalizeSpekBibitLabel(drp.bibitOrdered)
+        : fallbackLabel;
+      const drpRit = Number((drp.jumlahRit || 0).toFixed(2));
+      const drpBtg =
+        drp.hasilBtg && drp.hasilBtg > 0
+          ? Math.round(drp.hasilBtg)
+          : drpRit > 0
+          ? Math.round(drpRit * (drp.stdRit || resolveSpekCd(spekText)))
+          : 0;
+      items.push({
+        id: drp.id,
+        date: formatToDDMMYYYY(drp.tanggal),
+        dateIso: drp.tanggal ? drp.tanggal.toISOString().slice(0, 10) : '',
+        keterangan: 'Drop',
+        ritase: drpRit,
+        jenisRit: normalizeDropJenisRit(drp.jenisUnit),
+        btg: drpBtg,
+        jenisBibit: spekText,
+      });
+    }
+
+    for (const rel of reals) {
+      const spekText = isValidDropSpekText(rel.bibitOrdered)
+        ? normalizeSpekBibitLabel(rel.bibitOrdered)
+        : fallbackLabel;
+      const relRit = Number((rel.ritPlanted || 0).toFixed(2));
+      const relBtg =
+        rel.hasilBtg && rel.hasilBtg > 0
+          ? Math.round(rel.hasilBtg)
+          : relRit > 0
+          ? Math.round(relRit * (rel.stdRit || resolveSpekCd(spekText)))
+          : 0;
+      items.push({
+        id: rel.id,
+        date: formatToDDMMYYYY(rel.tanggal),
+        dateIso: rel.tanggal ? rel.tanggal.toISOString().slice(0, 10) : '',
+        keterangan: 'Sulam',
+        ritase: relRit,
+        jenisRit: 'CD',
+        btg: relBtg,
+        jenisBibit: spekText,
+      });
+    }
+
+    const typeRank: Record<ListSulamTransactionDetail['keterangan'], number> = {
+      Order: 0,
+      Drop: 1,
+      Sulam: 2,
+    };
+
+    items.sort((a, b) => {
+      if (a.dateIso !== b.dateIso) {
+        if (!a.dateIso) return 1;
+        if (!b.dateIso) return -1;
+        return b.dateIso.localeCompare(a.dateIso);
+      }
+      if (typeRank[a.keterangan] !== typeRank[b.keterangan]) {
+        return typeRank[a.keterangan] - typeRank[b.keterangan];
+      }
+      return b.id - a.id;
+    });
+
+    return items;
+  };
 
   // Map MasterStatusLokasi by Lokasi (statically ordered)
   const masterByLocationMap = new Map<string, (typeof masterLocations)[number]>();
@@ -643,6 +777,8 @@ async function computeListSulamInternal(): Promise<{
       const ordPair = resolveJenisSpekPair(ord?.spekBibit, jenisBibit);
       const ordJenisBibit = ordPair.jenis || jenisBibit;
       const ordSpekDisplay = ordPair.spek !== '-' ? ordPair.spek : (ord?.spekBibit || '-');
+      const tkValue = totalTenagaKerja > 0 ? totalTenagaKerja : null;
+      const transactionTimeline = buildTransactionTimeline(ord, ordDrops, ordReals, ordSpekDisplay);
 
       allCalculatedRows.push({
         orderId: ord?.id ?? null,
@@ -671,6 +807,7 @@ async function computeListSulamInternal(): Promise<{
         sulamLastDate: sulamLastDateStr,
         totalHasilBtg,
         totalTenagaKerja,
+        tk: tkValue,
         jumlahBibitPerTk,
         spekBibit: ordSpekDisplay,
         namaPenginput: ord?.namaPenginput ? String(ord.namaPenginput).trim() : '-',
@@ -681,6 +818,7 @@ async function computeListSulamInternal(): Promise<{
         realDates,
         dropDetails,
         realDetails,
+        transactionTimeline,
       });
 
       // Simpan 1 baris per baris Order di tabel database ListSulam
@@ -704,6 +842,7 @@ async function computeListSulamInternal(): Promise<{
         sulamSaldo,
         sulamPct: sulamPct === '-' ? null : sulamPctNum,
         sulamLastDate: rowLastDate,
+        tk: tkValue,
         jumlahBibitPerTk,
         spekBibit: cleanOptionalText(ordSpekDisplay),
         keteranganProses: cleanOptionalText(canonicalKp),
@@ -732,6 +871,9 @@ async function computeListSulamInternal(): Promise<{
         sulamPct = sulamPctNum;
       }
 
+      const grpTkValue = totalTenagaKerja > 0 ? totalTenagaKerja : null;
+      const grpTimeline = buildTransactionTimeline(null, grp.drops, grp.reals, grp.spekLabel);
+
       allCalculatedRows.push({
         orderId: null,
         wilayah: wil,
@@ -759,6 +901,7 @@ async function computeListSulamInternal(): Promise<{
         sulamLastDate: sulamLastDateStr,
         totalHasilBtg,
         totalTenagaKerja,
+        tk: grpTkValue,
         jumlahBibitPerTk,
         spekBibit: grp.spekLabel,
         namaPenginput:
@@ -772,6 +915,7 @@ async function computeListSulamInternal(): Promise<{
         realDates: extractChronologicalDates(grp.reals),
         dropDetails: extractDropDateDetails(grp.drops),
         realDetails: extractRealDateDetails(grp.reals),
+        transactionTimeline: grpTimeline,
       });
 
       dbSyncRows.push({
@@ -794,6 +938,7 @@ async function computeListSulamInternal(): Promise<{
         sulamSaldo,
         sulamPct: sulamPct === '-' ? null : sulamPctNum,
         sulamLastDate: rowLastDate,
+        tk: grpTkValue,
         jumlahBibitPerTk,
         spekBibit: cleanOptionalText(grp.spekLabel),
         keteranganProses: null,
@@ -1097,6 +1242,9 @@ export function filterAndSortListSulamRows(
           break;
         case 'sulamLastDate':
           cmp = compareDates(a.sulamLastDate, b.sulamLastDate, sortOrder);
+          break;
+        case 'tk':
+          cmp = compareNumbers(a.tk, b.tk, sortOrder);
           break;
         case 'jumlahBibitPerTk':
           cmp = compareNumbers(a.jumlahBibitPerTk, b.jumlahBibitPerTk, sortOrder);

@@ -641,6 +641,7 @@ export async function GET(request: NextRequest) {
               realDates: r.realDates || [],
               dropDetails: r.dropDetails || [],
               realDetails: r.realDetails || [],
+              transactionTimeline: r.transactionTimeline || [],
             };
           }),
       },

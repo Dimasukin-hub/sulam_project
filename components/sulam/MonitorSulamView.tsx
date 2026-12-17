@@ -1912,7 +1912,7 @@ export default function MonitorSulamView() {
                 <th colSpan={3} className="py-2 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 font-extrabold">
                   Monitor Drop
                 </th>
-                <th colSpan={5} className="py-2 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-100 dark:bg-emerald-950 text-emerald-900 dark:text-emerald-200 font-extrabold">
+                <th colSpan={6} className="py-2 px-3 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-100 dark:bg-emerald-950 text-emerald-900 dark:text-emerald-200 font-extrabold">
                   Monitor Sulam
                 </th>
                 <th
@@ -2035,6 +2035,15 @@ export default function MonitorSulamView() {
                   </div>
                 </th>
                 <th
+                  onClick={() => handleSort('tk')}
+                  className="py-1.5 px-2 text-center border-r border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-50 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-bold min-w-[68px] cursor-pointer select-none"
+                >
+                  <div className="inline-flex items-center justify-center gap-0.5">
+                    <span>TK</span>
+                    {renderSortArrows('tk')}
+                  </div>
+                </th>
+                <th
                   onClick={() => handleSort('jumlahBibitPerTk')}
                   className="py-1.5 px-2 text-center border-b border-slate-200/80 dark:border-slate-700/80 bg-emerald-50 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-100 font-bold min-w-[116px] cursor-pointer select-none"
                 >
@@ -2048,7 +2057,7 @@ export default function MonitorSulamView() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
               {loading ? (
                 <tr>
-                  <td colSpan={24} className="py-16 text-center text-slate-400">
+                  <td colSpan={25} className="py-16 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <RefreshCw className="w-6 h-6 animate-spin text-emerald-500" />
                       <p className="text-xs font-semibold">Mengkalkulasi summary list sulam...</p>
@@ -2057,7 +2066,7 @@ export default function MonitorSulamView() {
                 </tr>
               ) : dataRows.length === 0 ? (
                 <tr>
-                  <td colSpan={24} className="py-16 text-center text-slate-400">
+                  <td colSpan={25} className="py-16 text-center text-slate-400">
                     <p className="text-xs font-semibold">Tidak ada data lokasi yang cocok.</p>
                   </td>
                 </tr>
@@ -2245,6 +2254,11 @@ export default function MonitorSulamView() {
                     </td>
                     <td className="py-2 px-2 text-center text-slate-600 dark:text-slate-400 border-r border-slate-200/70 dark:border-slate-800/70 font-mono text-[11px] bg-emerald-50/20 dark:bg-emerald-950/10">
                       {formatUiDateDDMMYYYY(row.sulamLastDate)}
+                    </td>
+                    <td className="py-2 px-2 text-center font-bold text-slate-700 dark:text-slate-200 border-r border-slate-200/70 dark:border-slate-800/70 font-mono text-[11px] bg-emerald-50/20 dark:bg-emerald-950/10">
+                      {row.tk !== null && row.tk !== undefined && Number(row.tk) > 0
+                        ? Number(row.tk).toLocaleString('id-ID')
+                        : '-'}
                     </td>
                     <td className="py-2 px-2 text-center font-bold text-indigo-700 dark:text-indigo-300 border-r border-slate-200/70 dark:border-slate-800/70 font-mono text-[11px] bg-emerald-50/20 dark:bg-emerald-950/10">
                       {row.jumlahBibitPerTk !== null && row.jumlahBibitPerTk !== undefined
