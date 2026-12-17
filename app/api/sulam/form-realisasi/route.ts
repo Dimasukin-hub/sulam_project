@@ -40,8 +40,7 @@ async function resolveMatchingOrderForReal(
 // GET: Ambil daftar riwayat input form realisasi sulam
 export async function GET(request: NextRequest) {
   try {
-    const { actor, lockedWilayah } = await getLockedActorWilayah(request);
-    const namaPenginput = actor?.displayName ? actor.displayName.trim() : null;
+    const { lockedWilayah } = await getLockedActorWilayah(request);
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search')?.trim() || '';
     const wilayah = searchParams.get('wilayah')?.trim().toUpperCase() || '';
@@ -55,6 +54,7 @@ export async function GET(request: NextRequest) {
         { lokasi: { contains: search, mode: 'insensitive' } },
         { wilayah: { contains: search, mode: 'insensitive' } },
         { jenisBibitDrop: { contains: search, mode: 'insensitive' } },
+        { namaPenginput: { contains: search, mode: 'insensitive' } },
       ];
     }
     const effectiveWilayah = lockedWilayah || (wilayah && wilayah !== 'ALL' ? wilayah : '');
@@ -62,7 +62,7 @@ export async function GET(request: NextRequest) {
       where.wilayah = { equals: effectiveWilayah, mode: 'insensitive' };
     }
 
-    const [total, data] = await Promise.all([
+    const [total, rawData] = await Promise.all([
       prisma.formRealisasiSulam.count({ where }),
       prisma.formRealisasiSulam.findMany({
         where,
@@ -71,6 +71,46 @@ export async function GET(request: NextRequest) {
         take: limit,
       }),
     ]);
+
+    const missingRows = rawData.filter((r) => !r.namaPenginput);
+    let data = rawData;
+    if (missingRows.length > 0) {
+      const missingLocs = Array.from(new Set(missingRows.map((r) => r.lokasi)));
+      const masterCandidates = await prisma.masterDataRealSulam.findMany({
+        where: {
+          lokasi: { in: missingLocs },
+          namaPenginput: { not: null },
+        },
+        select: {
+          lokasi: true,
+          tanggal: true,
+          hasilBtg: true,
+          namaPenginput: true,
+        },
+        orderBy: { id: 'desc' },
+      });
+      data = rawData.map((row) => {
+        if (row.namaPenginput) return row;
+        const rowDate = row.tanggal ? row.tanggal.toISOString().slice(0, 10) : '';
+        const matchExact = masterCandidates.find((m) => {
+          if (m.lokasi !== row.lokasi || !m.namaPenginput) return false;
+          const mDate = m.tanggal ? m.tanggal.toISOString().slice(0, 10) : '';
+          if (rowDate && mDate && rowDate !== mDate) return false;
+          return Number(m.hasilBtg || 0) === Number(row.jumlahBibit || 0);
+        });
+        const matchSameDate =
+          matchExact ||
+          masterCandidates.find((m) => {
+            if (m.lokasi !== row.lokasi || !m.namaPenginput) return false;
+            const mDate = m.tanggal ? m.tanggal.toISOString().slice(0, 10) : '';
+            return Boolean(rowDate && mDate && rowDate === mDate);
+          });
+        return {
+          ...row,
+          namaPenginput: matchSameDate?.namaPenginput || null,
+        };
+      });
+    }
 
     return NextResponse.json({
       success: true,
@@ -200,6 +240,7 @@ export async function POST(request: NextRequest) {
           jumlahBibit: nBibit,
           jenisBibitDrop: cleanJenisDrop,
           orderId: resolvedOrderId,
+          namaPenginput,
         },
       });
       createdList.push(createdForm);
@@ -309,6 +350,26 @@ export async function PUT(request: NextRequest) {
     const newSpec = await resolveLocationRealSpec(cleanLokasi, cleanJenisDrop, resolvedOrderId);
     const newRitPlanted = Number((nBibit / newSpec.stdRit).toFixed(1));
 
+    const editActor = await resolveSulamSessionActor(request);
+    const fallbackPenginput = editActor?.displayName ? editActor.displayName.trim() : null;
+
+    let masterRow = await prisma.masterDataRealSulam.findFirst({
+      where: {
+        lokasi: existing.lokasi,
+        hasilBtg: existing.jumlahBibit,
+        ...(existing.tanggal ? { tanggal: existing.tanggal } : {}),
+      },
+      orderBy: { id: 'desc' },
+    });
+    if (!masterRow) {
+      masterRow = await prisma.masterDataRealSulam.findFirst({
+        where: { lokasi: existing.lokasi, hasilBtg: existing.jumlahBibit },
+        orderBy: { id: 'desc' },
+      });
+    }
+    const preservedPenginput =
+      existing.namaPenginput || masterRow?.namaPenginput || fallbackPenginput;
+
     const updated = await prisma.formRealisasiSulam.update({
       where: { id: existing.id },
       data: {
@@ -319,27 +380,11 @@ export async function PUT(request: NextRequest) {
         jumlahBibit: nBibit,
         jenisBibitDrop: cleanJenisDrop,
         orderId: resolvedOrderId,
+        namaPenginput: preservedPenginput,
       },
     });
 
-    const editActor = await resolveSulamSessionActor(request);
-    const fallbackPenginput = editActor?.displayName ? editActor.displayName.trim() : null;
-
     try {
-      let masterRow = await prisma.masterDataRealSulam.findFirst({
-        where: {
-          lokasi: existing.lokasi,
-          hasilBtg: existing.jumlahBibit,
-          ...(existing.tanggal ? { tanggal: existing.tanggal } : {}),
-        },
-        orderBy: { id: 'desc' },
-      });
-      if (!masterRow) {
-        masterRow = await prisma.masterDataRealSulam.findFirst({
-          where: { lokasi: existing.lokasi, hasilBtg: existing.jumlahBibit },
-          orderBy: { id: 'desc' },
-        });
-      }
       if (masterRow) {
         await prisma.masterDataRealSulam.update({
           where: { id: masterRow.id },
@@ -353,7 +398,7 @@ export async function PUT(request: NextRequest) {
             stdRit: newSpec.stdRit,
             ritPlanted: newRitPlanted,
             keterangan: `Realisasi Sulam (TK: ${nTK}, Bibit: ${nBibit})`,
-            namaPenginput: masterRow.namaPenginput || fallbackPenginput,
+            namaPenginput: preservedPenginput,
           },
         });
       } else {
@@ -369,7 +414,7 @@ export async function PUT(request: NextRequest) {
             ritPlanted: newRitPlanted,
             keterangan: `Realisasi Sulam (TK: ${nTK}, Bibit: ${nBibit})`,
             tanggalMasukSistem: existing.createdAt || new Date(),
-            namaPenginput: fallbackPenginput,
+            namaPenginput: preservedPenginput,
           },
         });
       }

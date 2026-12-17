@@ -291,6 +291,7 @@ model FormDropSulam {
   kelasBibit      String?   // 6. Kelas Bibit
   jenisBibitOrder String?   // 7. Jenis Bibit Order (9 spek standar)
   orderId         Int?      // Tautan ID MasterDataOrderSulam
+  namaPenginput   String?   // Nama Penginput Form Drop Sulam
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -309,6 +310,7 @@ model FormRealisasiSulam {
   jumlahBibit    Int       @default(0) // 5. Jumlah Bibit
   jenisBibitDrop String?   // Jenis Bibit Drop (9 spek standar)
   orderId        Int?      // Tautan ID MasterDataOrderSulam
+  namaPenginput  String?   // Nama Penginput Form Realisasi Sulam
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 

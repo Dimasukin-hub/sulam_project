@@ -2,8 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { AlertCircle, Loader2, LogIn } from 'lucide-react';
+import { AlertCircle, LogIn } from 'lucide-react';
 import Header from '@/components/Header';
+import PageLoadingScreen from '@/components/PageLoadingScreen';
 import MonitorSulamView from '@/components/sulam/MonitorSulamView';
 import FormOrderSulamView from '@/components/sulam/FormOrderSulamView';
 import FormDropSulamView from '@/components/sulam/FormDropSulamView';
@@ -254,20 +255,15 @@ export default function SulamPage() {
   // Tampilan loading / pemeriksaan hak akses Portal Sulam
   if (waTokenState === 'claiming' || authLoading || !user || !canAccessSulam) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
-        <div className="flex flex-col items-center gap-3">
-          <Loader2 className="w-8 h-8 text-teal-600 animate-spin" />
-          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-            {waTokenState === 'claiming'
-              ? 'Membuka Approval Order Sulam...'
-              : !user
-              ? 'Memeriksa sesi pengguna...'
-              : !canAccessSulam
-              ? 'Anda tidak memiliki akses Portal Sulam. Mengalihkan...'
-              : 'Memeriksa hak akses pengguna...'}
-          </span>
-        </div>
-      </div>
+      <PageLoadingScreen
+        portal="sulam"
+        targetLabel={waTokenState === 'claiming' ? 'Approval Order Sulam' : undefined}
+        subtitle={
+          !authLoading && user && !canAccessSulam && waTokenState !== 'claiming'
+            ? 'Anda tidak memiliki akses Portal Sulam. Mengalihkan'
+            : undefined
+        }
+      />
     );
   }
 

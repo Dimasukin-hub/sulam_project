@@ -132,6 +132,7 @@ export default function FormDropSulamView() {
   const [editLokasi, setEditLokasi] = useState('');
   const [editWilayah, setEditWilayah] = useState('');
   const [editTanggal, setEditTanggal] = useState('');
+  const [editNamaPenginput, setEditNamaPenginput] = useState('');
   const [editJenisOrder, setEditJenisOrder] = useState('');
   const [editRitCD, setEditRitCD] = useState<string>('');
   const [editRitFuso, setEditRitFuso] = useState<string>('');
@@ -372,6 +373,7 @@ export default function FormDropSulamView() {
     setEditLokasi(item.lokasi || '');
     setEditWilayah(item.wilayah || '');
     setEditTanggal(item.tanggal ? new Date(item.tanggal).toISOString().slice(0, 10) : '');
+    setEditNamaPenginput(item.namaPenginput || '-');
     setEditJenisOrder(item.jenisBibitOrder || '');
     setEditRitCD(item.cd !== null && item.cd !== undefined ? String(item.cd) : '0');
     setEditRitFuso(item.fuso !== null && item.fuso !== undefined ? String(item.fuso) : '0');
@@ -940,20 +942,21 @@ export default function FormDropSulamView() {
                 <th className="py-2.5 px-3 text-center">CD (Rit)</th>
                 <th className="py-2.5 px-3 text-center">Fuso (Rit)</th>
                 <th className="py-2.5 px-3 text-center">Total (Rit CD)</th>
+                <th className="py-2.5 px-3 text-center">Nama Penginput</th>
                 {canShowActionCol && <th className="py-2.5 px-3 text-center w-36">Aksi</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {isHistoryLoading ? (
                 <tr>
-                  <td colSpan={canShowActionCol ? 9 : 8} className="py-8 text-center text-slate-400">
+                  <td colSpan={canShowActionCol ? 10 : 9} className="py-8 text-center text-slate-400">
                     <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-emerald-600" />
                     <span>Memuat riwayat transaksi drop...</span>
                   </td>
                 </tr>
               ) : dropHistory.length === 0 ? (
                 <tr>
-                  <td colSpan={canShowActionCol ? 9 : 8} className="py-8 text-center text-slate-400">
+                  <td colSpan={canShowActionCol ? 10 : 9} className="py-8 text-center text-slate-400">
                     Belum ada riwayat drop sulam yang tersimpan.
                   </td>
                 </tr>
@@ -981,6 +984,9 @@ export default function FormDropSulamView() {
                       <td className="py-2.5 px-3 text-center font-mono font-bold text-blue-600">{item.fuso}</td>
                       <td className="py-2.5 px-3 text-center font-mono font-extrabold text-slate-900 dark:text-slate-100 bg-emerald-50/40 dark:bg-emerald-950/20">
                         {totalConverted}
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-semibold text-slate-600 dark:text-slate-300">
+                        {item.namaPenginput || '-'}
                       </td>
                       {canShowActionCol && (
                         <td className="py-2.5 px-3 text-center">
@@ -1071,15 +1077,27 @@ export default function FormDropSulamView() {
                 </div>
               </div>
 
-              <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Tanggal Drop *</label>
-                <input
-                  type="date"
-                  value={editTanggal}
-                  onChange={(e) => setEditTanggal(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold text-slate-900 dark:text-slate-100"
-                  required
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Tanggal Drop *</label>
+                  <input
+                    type="date"
+                    value={editTanggal}
+                    onChange={(e) => setEditTanggal(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold text-slate-900 dark:text-slate-100"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Nama Penginput</label>
+                  <input
+                    type="text"
+                    value={editNamaPenginput}
+                    readOnly
+                    disabled
+                    className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 font-semibold text-slate-500 dark:text-slate-400 cursor-not-allowed"
+                  />
+                </div>
               </div>
 
               <div>

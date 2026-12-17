@@ -2,8 +2,9 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Loader2, AlertCircle, CheckCircle2, LogIn } from 'lucide-react';
+import { AlertCircle, CheckCircle2, LogIn } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
+import PageLoadingScreen from '@/components/PageLoadingScreen';
 
 // Mencegah eksekusi ganda pada React StrictMode sehingga token 1x klik tidak terkonsumsi dua kali
 const inFlightWaTokenClaims = new Map<string, Promise<any>>();
@@ -78,21 +79,13 @@ export default function WaApprovalLandingPage() {
     ? `/sulam/approval-order?ticket=${encodeURIComponent(targetTicket)}`
     : '/sulam/approval-order';
 
+  if (status === 'loading') {
+    return <PageLoadingScreen portal="sulam" targetLabel="Approval Order Sulam" />;
+  }
+
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4">
       <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg p-6 text-center space-y-4">
-        {status === 'loading' && (
-          <>
-            <div className="mx-auto w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 flex items-center justify-center text-[#00873D]">
-              <Loader2 className="w-6 h-6 animate-spin" />
-            </div>
-            <h1 className="text-base font-extrabold text-slate-900 dark:text-white">
-              Membuka Approval Order Sulam
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">{message}</p>
-          </>
-        )}
-
         {status === 'success' && (
           <>
             <div className="mx-auto w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 flex items-center justify-center text-[#00873D]">

@@ -226,8 +226,7 @@ async function findLinkedMasterDropRows(existing: {
 // GET: Ambil daftar riwayat input form drop sulam
 export async function GET(request: NextRequest) {
   try {
-    const { actor, lockedWilayah } = await getLockedActorWilayah(request);
-    const namaPenginput = actor?.displayName ? actor.displayName.trim() : null;
+    const { lockedWilayah } = await getLockedActorWilayah(request);
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search')?.trim() || '';
     const wilayah = searchParams.get('wilayah')?.trim().toUpperCase() || '';
@@ -242,6 +241,7 @@ export async function GET(request: NextRequest) {
         { wilayah: { contains: search, mode: 'insensitive' } },
         { kelasBibit: { contains: search, mode: 'insensitive' } },
         { jenisBibitOrder: { contains: search, mode: 'insensitive' } },
+        { namaPenginput: { contains: search, mode: 'insensitive' } },
       ];
     }
     const effectiveWilayah = lockedWilayah || (wilayah && wilayah !== 'ALL' ? wilayah : '');
@@ -249,7 +249,7 @@ export async function GET(request: NextRequest) {
       where.wilayah = { equals: effectiveWilayah, mode: 'insensitive' };
     }
 
-    const [total, data] = await Promise.all([
+    const [total, rawData] = await Promise.all([
       prisma.formDropSulam.count({ where }),
       prisma.formDropSulam.findMany({
         where,
@@ -258,6 +258,50 @@ export async function GET(request: NextRequest) {
         take: limit,
       }),
     ]);
+
+    const missingRows = rawData.filter((r) => !r.namaPenginput);
+    let data = rawData;
+    if (missingRows.length > 0) {
+      const missingLocs = Array.from(new Set(missingRows.map((r) => r.lokasi)));
+      const masterCandidates = await prisma.masterDataDropBibitSulam.findMany({
+        where: {
+          lokasi: { in: missingLocs },
+          namaPenginput: { not: null },
+        },
+        select: {
+          lokasi: true,
+          tanggal: true,
+          jenisUnit: true,
+          jumlahRit: true,
+          namaPenginput: true,
+        },
+        orderBy: { id: 'desc' },
+      });
+      data = rawData.map((row) => {
+        if (row.namaPenginput) return row;
+        const rowDate = row.tanggal ? row.tanggal.toISOString().slice(0, 10) : '';
+        const matchExact = masterCandidates.find((m) => {
+          if (m.lokasi !== row.lokasi || !m.namaPenginput) return false;
+          const mDate = m.tanggal ? m.tanggal.toISOString().slice(0, 10) : '';
+          if (rowDate && mDate && rowDate !== mDate) return false;
+          const unitUpper = (m.jenisUnit || '').toUpperCase();
+          if ((row.cd || 0) > 0 && (row.fuso || 0) === 0 && unitUpper !== 'CD') return false;
+          if ((row.fuso || 0) > 0 && (row.cd || 0) === 0 && unitUpper !== 'FUSO' && unitUpper !== 'FS') return false;
+          return true;
+        });
+        const matchSameDate =
+          matchExact ||
+          masterCandidates.find((m) => {
+            if (m.lokasi !== row.lokasi || !m.namaPenginput) return false;
+            const mDate = m.tanggal ? m.tanggal.toISOString().slice(0, 10) : '';
+            return Boolean(rowDate && mDate && rowDate === mDate);
+          });
+        return {
+          ...row,
+          namaPenginput: matchSameDate?.namaPenginput || null,
+        };
+      });
+    }
 
     return NextResponse.json({
       success: true,
@@ -412,6 +456,7 @@ export async function POST(request: NextRequest) {
           kelasBibit: resolvedKelasBibit,
           jenisBibitOrder: cleanJenisOrder,
           orderId: resolvedOrderId,
+          namaPenginput,
         },
       });
       createdList.push(createdForm);
@@ -514,6 +559,14 @@ export async function PUT(request: NextRequest) {
     );
     const resolvedOrderId = matchedOrder?.id ?? null;
 
+    const editActor = await resolveSulamSessionActor(request);
+    const fallbackPenginput = editActor?.displayName ? editActor.displayName.trim() : null;
+    const linkedRows = await findLinkedMasterDropRows(existing);
+    const preservedPenginput =
+      existing.namaPenginput ||
+      linkedRows.find((r) => Boolean(r.namaPenginput))?.namaPenginput ||
+      fallbackPenginput;
+
     const updated = await prisma.formDropSulam.update({
       where: { id: existing.id },
       data: {
@@ -525,19 +578,14 @@ export async function PUT(request: NextRequest) {
         kelasBibit: resolvedKelasBibit,
         jenisBibitOrder: cleanJenisOrder,
         orderId: resolvedOrderId,
+        namaPenginput: preservedPenginput,
       },
     });
 
-    const editActor = await resolveSulamSessionActor(request);
-    const fallbackPenginput = editActor?.displayName ? editActor.displayName.trim() : null;
-
     let newConvertedRit = 0;
     try {
-      const linkedRows = await findLinkedMasterDropRows(existing);
       const preservedSistemDate =
         linkedRows[0]?.tanggalMasukSistem || existing.createdAt || new Date();
-      const preservedPenginput =
-        linkedRows.find((r) => Boolean(r.namaPenginput))?.namaPenginput || fallbackPenginput;
 
       const built = await buildMasterDropUnitPayloads({
         cleanLokasi,
