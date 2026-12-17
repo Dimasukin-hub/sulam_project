@@ -32,6 +32,7 @@ import SulamSelectDropdown from '@/components/sulam/SulamSelectDropdown';
 import SulamDatePicker from '@/components/sulam/SulamDatePicker';
 import SulamPrintFormModal, { GeneratedFormDoc } from '@/components/sulam/SulamPrintFormModal';
 import SulamExceptionLetterModal, { ExceptionLetterDoc } from '@/components/sulam/SulamExceptionLetterModal';
+import SulamAnchoredTour, { AnchoredTourStep } from '@/components/sulam/SulamElTutorialModal';
 import SulamTicketItemsDisplay, { buildSulamPrintDocFromTicket } from '@/components/sulam/SulamTicketItemsDisplay';
 import SulamEditTicketModal from '@/components/sulam/SulamEditTicketModal';
 import {
@@ -151,6 +152,13 @@ export default function FormOrderSulamView() {
     mode: 'create' | 'edit' | 'preview';
     doc: ExceptionLetterDoc | null;
   }>({ isOpen: false, mode: 'create', doc: null });
+  const [elTutorialState, setElTutorialState] = useState<{
+    isOpen: boolean;
+    slotId: string;
+    lokasi: string;
+    usia: number | null;
+    triggerSeq: number;
+  }>({ isOpen: false, slotId: '', lokasi: '', usia: null, triggerSeq: 0 });
 
   // Edit & Delete ticket modal states
   const [editingTicket, setEditingTicket] = useState<any | null>(null);
@@ -399,6 +407,15 @@ export default function FormOrderSulamView() {
           pendingEl: resolvedPendingEl,
         });
         if (parsedUsia !== null && parsedUsia > -5) {
+          if (!resolvedApprovedEl) {
+            setElTutorialState((prev) => ({
+              isOpen: true,
+              slotId,
+              lokasi: lok,
+              usia: parsedUsia,
+              triggerSeq: prev.triggerSeq + 1,
+            }));
+          }
           setFormMessage({
             type: resolvedApprovedEl ? 'success' : 'error',
             text: resolvedApprovedEl
@@ -613,12 +630,14 @@ export default function FormOrderSulamView() {
       return `${lok} = ${formatQtyDetail(s)}`;
     };
     const qtyLines = ['Kebutuhan bibit sulam', ...targetSlots.map(formatQtyLine)];
+    const firstOrderDate = targetSlots.find((s) => s.tanggalOrder?.trim())?.tanggalOrder?.trim() || '';
 
+    setElTutorialState((prev) => ({ ...prev, isOpen: false }));
     setElModalState({
       isOpen: true,
       mode: 'create',
       doc: {
-        tanggal: new Date(),
+        tanggal: firstOrderDate || new Date(),
         verifikasiCcp: false,
         ketidaksesuaianProses: true,
         lokasi: lokasiStr,
@@ -632,6 +651,7 @@ export default function FormOrderSulamView() {
         items: targetSlots.map((s, idx) => ({
           lokasi: s.lokasi.trim().toUpperCase(),
           wilayah: s.wilayah.trim().toUpperCase(),
+          tanggal: s.tanggalOrder?.trim() || firstOrderDate || undefined,
           usia: s.usiaVal,
           ritCD: Number(s.ritCD) || 0,
           kelasBibit: s.kelasBibit,
@@ -1088,7 +1108,7 @@ export default function FormOrderSulamView() {
                 {/* Deret 2: Tanggal Order, Kelas Bibit, Rit CD, Alasan Sulam */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
                   {/* 4. Tanggal Order */}
-                  <div>
+                  <div data-el-tour={`order-tanggal-${slot.id}`}>
                     <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
                       <Calendar className="w-3.5 h-3.5 text-slate-500" />
                       <span>
@@ -1103,7 +1123,7 @@ export default function FormOrderSulamView() {
                   </div>
 
                   {/* 5. Kelas Bibit (dengan keterangan Ada Order & Ada Drop di bawah kotak input agar sejajar rapi) */}
-                  <div>
+                  <div data-el-tour={`order-kelas-${slot.id}`}>
                     <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                       Kelas Bibit <span className="text-rose-500">*</span>
                     </label>
@@ -1131,7 +1151,7 @@ export default function FormOrderSulamView() {
                   </div>
 
                   {/* 5. Rit CD */}
-                  <div>
+                  <div data-el-tour={`order-rit-${slot.id}`}>
                     <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Rit CD</label>
                     <input
                       type="number"
@@ -1225,6 +1245,7 @@ export default function FormOrderSulamView() {
               {unapprovedElSlots.length > 0 && canFormEdit && (
                 <button
                   type="button"
+                  data-el-tour="order-isi-el-btn"
                   onClick={openCreateElModal}
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-rose-300 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 font-bold transition-all shadow-xs cursor-pointer text-xs"
                 >
@@ -1544,6 +1565,59 @@ export default function FormOrderSulamView() {
             }
           }
         }}
+      />
+
+      {/* 3C. TOOLTIP POINTER TUTORIAL FORM EXCEPTION LETTER (FASE 1: FORM ORDER) */}
+      <SulamAnchoredTour
+        isOpen={elTutorialState.isOpen && !elModalState.isOpen}
+        resetKey={elTutorialState.triggerSeq}
+        onClose={() => setElTutorialState((prev) => ({ ...prev, isOpen: false }))}
+        steps={(() => {
+          const cleanLok = elTutorialState.lokasi.trim().toUpperCase() || 'ini';
+          const usiaLbl =
+            elTutorialState.usia !== null && elTutorialState.usia !== undefined
+              ? `F${Math.round(elTutorialState.usia)}`
+              : 'melebihi F-5';
+          const sid = elTutorialState.slotId;
+          const items: AnchoredTourStep[] = [
+            {
+              id: 'order-tanggal',
+              targetSelector: `[data-el-tour="order-tanggal-${sid}"]`,
+              badge: 'Fase 1 • Tahap 1',
+              title: '1. Pilih Tanggal Order',
+              description: `Lokasi ${cleanLok} terdeteksi ${usiaLbl} (melebihi F-5), sedangkan Wilayah dan Usia telah terisi otomatis. Lengkapi dulu Form Order di kartu ini agar otomatis terbawa ke Form EL & pratinjaunya, dimulai dengan memilih Tanggal Order.`,
+              preferredPlacement: 'top',
+            },
+            {
+              id: 'order-kelas',
+              targetSelector: `[data-el-tour="order-kelas-${sid}"]`,
+              badge: 'Fase 1 • Tahap 2',
+              title: '2. Pilih Kelas Bibit',
+              description:
+                'Klik dropdown ini lalu pilih Kelas Bibit sesuai kebutuhan bibit sulam. Pilihan ini akan otomatis mengisi detail kelas bibit pada kolom Quantity Form EL dan lembar cetak.',
+              preferredPlacement: 'top',
+            },
+            {
+              id: 'order-rit',
+              targetSelector: `[data-el-tour="order-rit-${sid}"]`,
+              badge: 'Fase 1 • Tahap 3',
+              title: '3. Isi Jumlah Rit CD',
+              description:
+                'Masukkan jumlah kebutuhan rit pada kolom Rit CD (persiapan untuk Form EL cukup diisi sampai kolom ini saja tanpa perlu mengisi Alasan Sulam dulu).',
+              preferredPlacement: 'top',
+            },
+            {
+              id: 'order-isi-el',
+              targetSelector: '[data-el-tour="order-isi-el-btn"]',
+              badge: 'Fase 1 • Tahap 4',
+              title: '4. Klik Tombol Isi Form EL',
+              description:
+                'Setelah Tanggal Order, Kelas Bibit, dan Rit CD terisi, klik tombol Isi Form EL ini. Data Form Order akan langsung masuk ke Form EL (F/QAP/03.02), dan panduan tooltip akan berlanjut menunjuk kotak pengisian di dalam Form EL.',
+              preferredPlacement: 'top',
+            },
+          ];
+          return items;
+        })()}
       />
 
       {/* 4. MODAL EDIT ORDER SULAM (Mendukung multi-lokasi dalam 1 tiket) */}

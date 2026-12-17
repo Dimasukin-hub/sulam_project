@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronDown, FileWarning, Plus, Printer, RefreshCw, Send, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
 import SulamDatePicker from '@/components/sulam/SulamDatePicker';
+import SulamAnchoredTour, { AnchoredTourStep } from '@/components/sulam/SulamElTutorialModal';
 import type { ElLocationDetail } from '@/lib/sulamExceptionHelper';
 
 export interface ExceptionLetterDoc {
@@ -295,20 +296,31 @@ export default function SulamExceptionLetterModal({
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [autoNomorEl, setAutoNomorEl] = useState('');
+  const [isPhase2TourOpen, setIsPhase2TourOpen] = useState(false);
+  const [phase2TourSeq, setPhase2TourSeq] = useState(0);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
   useEffect(() => {
-    if (!isOpen || !initialDoc) return;
+    if (!isOpen || !initialDoc) {
+      setIsPhase2TourOpen(false);
+      return;
+    }
     const initialCards = buildCardsFromInitialDoc(initialDoc, lockedWilayah);
     setCards(initialCards);
     setAutoNomorEl(initialDoc.noSurat || initialDoc.nomorEl || '');
     setOpenLokasiCardId(null);
     setShowPrintPreviewInEdit(false);
     setErrorText(null);
-  }, [isOpen, initialDoc, lockedWilayah]);
+    if (mode === 'create') {
+      setIsPhase2TourOpen(true);
+      setPhase2TourSeq((n) => n + 1);
+    } else {
+      setIsPhase2TourOpen(false);
+    }
+  }, [isOpen, initialDoc, lockedWilayah, mode]);
 
   useEffect(() => {
     if (!isOpen || mode !== 'create') return;
@@ -604,6 +616,7 @@ export default function SulamExceptionLetterModal({
   };
 
   return (
+    <>
     <div
       className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto animate-in fade-in duration-150"
       onClick={() => !submitting && onClose()}
@@ -661,6 +674,7 @@ export default function SulamExceptionLetterModal({
             {isEditable && (
               <button
                 type="button"
+                data-el-tour="el-preview-btn"
                 onClick={() => setShowPrintPreviewInEdit((p) => !p)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-100 text-[11px] font-bold cursor-pointer hover:bg-slate-50"
               >
@@ -742,7 +756,10 @@ export default function SulamExceptionLetterModal({
                     )}
 
                     {/* Verifikasi CCP & Ketidaksesuaian Proses */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+                    <div
+                      data-el-tour={cardIdx === 0 ? 'el-ccp' : undefined}
+                      className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700"
+                    >
                       <label className="flex items-center gap-2 font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
                         <input
                           type="checkbox"
@@ -766,7 +783,10 @@ export default function SulamExceptionLetterModal({
                     </div>
 
                     {/* No, Tanggal, Surat Eksepsi Kali Ke */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div
+                      data-el-tour={cardIdx === 0 ? 'el-header-meta' : undefined}
+                      className="grid grid-cols-1 sm:grid-cols-3 gap-3"
+                    >
                       <div>
                         <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">No</label>
                         <input
@@ -807,7 +827,10 @@ export default function SulamExceptionLetterModal({
                     </div>
 
                     {/* Lokasi, Wilayah, Proses/Aktivitas */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div
+                      data-el-tour={cardIdx === 0 ? 'el-loc-wil' : undefined}
+                      className="grid grid-cols-1 sm:grid-cols-3 gap-3"
+                    >
                       <div>
                         <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                           Lokasi <span className="text-rose-500">*</span>
@@ -915,7 +938,7 @@ export default function SulamExceptionLetterModal({
                     </div>
 
                     {/* Jenis ketidaksesuaian / temuan */}
-                    <div>
+                    <div data-el-tour={cardIdx === 0 ? 'el-temuan' : undefined}>
                       <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                         Jenis ketidaksesuaian / temuan
                       </label>
@@ -931,7 +954,7 @@ export default function SulamExceptionLetterModal({
 
                     {/* Alasan digunakan & Jumlah yang akan digunakan */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
+                      <div data-el-tour={cardIdx === 0 ? 'el-alasan' : undefined}>
                         <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                           Alasan digunakan <span className="text-rose-500">*</span>
                         </label>
@@ -942,7 +965,7 @@ export default function SulamExceptionLetterModal({
                           className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-medium text-justify"
                         />
                       </div>
-                      <div>
+                      <div data-el-tour={cardIdx === 0 ? 'el-qty' : undefined}>
                         <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                           Jumlah yang akan digunakan (Quantity) <span className="text-rose-500">*</span>
                         </label>
@@ -956,7 +979,7 @@ export default function SulamExceptionLetterModal({
                     </div>
 
                     {/* Catatan */}
-                    <div>
+                    <div data-el-tour={cardIdx === 0 ? 'el-catatan' : undefined}>
                       <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
                         Catatan
                       </label>
@@ -1034,6 +1057,7 @@ export default function SulamExceptionLetterModal({
             <div className="pt-3 border-t border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <button
                 type="button"
+                data-el-tour="el-add-lokasi"
                 disabled={cards.length >= MAX_EL_LOCATIONS || submitting}
                 onClick={() =>
                   setCards((prev) =>
@@ -1061,6 +1085,7 @@ export default function SulamExceptionLetterModal({
                 </button>
                 <button
                   type="submit"
+                  data-el-tour="el-submit-btn"
                   disabled={submitting}
                   className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold shadow-sm cursor-pointer"
                 >
@@ -1357,5 +1382,106 @@ export default function SulamExceptionLetterModal({
         )}
       </div>
     </div>
+
+      {/* Tooltip Pointer Tutorial Form EL (Fase 2: Pengisian, Cetak PDF, Notifikasi, Order Kembali) */}
+      <SulamAnchoredTour
+        isOpen={Boolean(isOpen && mode === 'create' && isPhase2TourOpen)}
+        paused={showPrintPreviewInEdit}
+        resetKey={phase2TourSeq}
+        onClose={() => setIsPhase2TourOpen(false)}
+        steps={[
+          {
+            id: 'el-ccp',
+            targetSelector: '[data-el-tour="el-ccp"]',
+            badge: 'Fase 2 • Tahap 1',
+            title: '1. Verifikasi CCP & Standar',
+            description:
+              'Centang kotak Verifikasi CCP bila diperlukan, dan pastikan kotak Ketidak-sesuaian Proses/Hasil Kerja Berdasarkan Standard / Spesifikasi sudah tercentang.',
+            preferredPlacement: 'bottom',
+          },
+          {
+            id: 'el-header-meta',
+            targetSelector: '[data-el-tour="el-header-meta"]',
+            badge: 'Fase 2 • Tahap 2',
+            title: '2. No, Tanggal & Eksepsi Kali Ke',
+            description:
+              'Kolom No terisi otomatis oleh sistem (EL-YYYYMM-XXXX) dan terkunci. Kolom Tanggal otomatis mengikuti Tanggal Order dari Form Order (bisa diubah via kalender), dan Surat Eksepsi Kali Ke diisi urutan pengajuan (default 1).',
+            preferredPlacement: 'bottom',
+          },
+          {
+            id: 'el-loc-wil',
+            targetSelector: '[data-el-tour="el-loc-wil"]',
+            badge: 'Fase 2 • Tahap 3',
+            title: '3. Lokasi, Wilayah & Proses',
+            description:
+              'Lokasi dan Wilayah sudah terisi otomatis dari Form Order (dapat diubah/dicari lewat dropdown sesuai wilayah tugas Anda), sedangkan Proses/Aktivitas default terisi Sulam.',
+            preferredPlacement: 'bottom',
+          },
+          {
+            id: 'el-temuan',
+            targetSelector: '[data-el-tour="el-temuan"]',
+            badge: 'Fase 2 • Tahap 4',
+            title: '4. Jenis Ketidaksesuaian / Temuan',
+            description:
+              'Kolom ini sudah otomatis terisi nomor lokasi, umur forcing dari Form Order, dan status Disulam. Anda dapat melengkapi uraian temuan bila diperlukan.',
+            preferredPlacement: 'top',
+          },
+          {
+            id: 'el-alasan',
+            targetSelector: '[data-el-tour="el-alasan"]',
+            badge: 'Fase 2 • Tahap 5',
+            title: '5. Isi Alasan Digunakan (Wajib)',
+            description:
+              'Tuliskan alasan teknis atau operasional mengapa bibit sulam pada lokasi ini tetap perlu digunakan walaupun sudah melewati batas F-5.',
+            preferredPlacement: 'top',
+          },
+          {
+            id: 'el-qty',
+            targetSelector: '[data-el-tour="el-qty"]',
+            badge: 'Fase 2 • Tahap 6',
+            title: '6. Jumlah yang Akan Digunakan (Wajib)',
+            description:
+              'Kolom Quantity sudah otomatis terisi rincian Kebutuhan bibit sulam beserta Rit CD dan Kelas Bibit dari Form Order. Periksa kembali kesesuaian angkanya.',
+            preferredPlacement: 'top',
+          },
+          {
+            id: 'el-catatan',
+            targetSelector: '[data-el-tour="el-catatan"]',
+            badge: 'Fase 2 • Tahap 7',
+            title: '7. Isi Catatan (Opsional)',
+            description:
+              'Tambahkan catatan pendukung bila diperlukan. Catatan ini akan tampil di bagian bawah lembar cetak resmi F/QAP/03.02.',
+            preferredPlacement: 'top',
+          },
+          {
+            id: 'el-add-lokasi',
+            targetSelector: '[data-el-tour="el-add-lokasi"]',
+            badge: 'Fase 2 • Tahap 8',
+            title: '8. Tambah Lokasi (Maksimal 10)',
+            description:
+              'Klik tombol + Tambah Lokasi ini jika Anda ingin menggabungkan beberapa lokasi terkena EL sekaligus ke dalam satu dokumen Form EL (maksimal 10 lokasi).',
+            preferredPlacement: 'top',
+          },
+          {
+            id: 'el-preview-btn',
+            targetSelector: '[data-el-tour="el-preview-btn"]',
+            badge: 'Fase 2 • Tahap 9',
+            title: '9. Pratinjau, Download PDF & Print',
+            description:
+              'Klik Pratinjau Cetak ini untuk melihat format surat F/QAP/03.02 (atau lewat tombol Form EL pada daftar tiket setelah diajukan). Di layar pratinjau, klik Cetak / Simpan PDF lalu pilih Save as PDF untuk download PDF, atau pilih printer untuk cetak fisik.',
+            preferredPlacement: 'bottom',
+          },
+          {
+            id: 'el-submit-btn',
+            targetSelector: '[data-el-tour="el-submit-btn"]',
+            badge: 'Fase 2 • Tahap 10',
+            title: '10. Ajukan Form EL & Alur Notifikasi',
+            description:
+              'Klik Ajukan Form EL untuk mengirim pengajuan. Notifikasi WA berjalan bertahap: Pengajuan (DIAJUKAN) → WA Ka.Wil → Approve → WA Ka.Bag Planting PG → Approve → WA Manager FM → resmi APPROVED (Sn. Manager opsional tanpa WA). Setelah APPROVED, kembali ke Form Order untuk melengkapi Alasan Sulam dan klik Ajukan Order Sulam.',
+            preferredPlacement: 'top',
+          },
+        ] as AnchoredTourStep[]}
+      />
+    </>
   );
 }
