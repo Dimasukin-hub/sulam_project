@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { extractRecordId, getDistinctMasterPenginput, verifySulamMasterDelete } from '@/lib/sulamFormSync';
+import {
+  extractRecordId,
+  getDistinctMasterPenginput,
+  syncDeleteMasterRealToForm,
+  verifySulamMasterDelete,
+} from '@/lib/sulamFormSync';
 import { prisma } from '@/lib/prisma';
 import {
   buildLocationWilayahMap,
@@ -350,9 +355,13 @@ export async function DELETE(request: NextRequest) {
     }
 
     await prisma.masterDataRealSulam.delete({ where: { id } });
+    await syncDeleteMasterRealToForm(existing);
     await syncAllSulamData();
 
-    return NextResponse.json({ success: true, message: 'Data master real sulam berhasil dihapus.' });
+    return NextResponse.json({
+      success: true,
+      message: 'Data master real sulam dan data input form terkait berhasil dihapus.',
+    });
   } catch (error: any) {
     console.error('Error in DELETE /api/sulam/master-real:', error);
     return NextResponse.json(

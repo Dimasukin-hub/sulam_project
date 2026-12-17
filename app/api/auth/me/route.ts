@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { buildSessionCookieValue } from '@/lib/auth';
 import { sanitizeAllowedMenus } from '@/lib/menuAccess';
 
 export async function GET(req: Request) {
@@ -44,7 +45,7 @@ export async function GET(req: Request) {
             };
 
             const response = NextResponse.json({ success: true, user: freshUser });
-            response.cookies.set('ggf_session', JSON.stringify(freshUser), {
+            response.cookies.set('ggf_session', buildSessionCookieValue(freshUser), {
               httpOnly: false,
               path: '/',
               maxAge: 60 * 60 * 24 * 7,

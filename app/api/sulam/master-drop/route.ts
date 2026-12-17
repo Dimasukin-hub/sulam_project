@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { extractRecordId, getDistinctMasterPenginput, verifySulamMasterDelete } from '@/lib/sulamFormSync';
+import {
+  extractRecordId,
+  getDistinctMasterPenginput,
+  syncDeleteMasterDropToForm,
+  verifySulamMasterDelete,
+} from '@/lib/sulamFormSync';
 import { prisma } from '@/lib/prisma';
 import {
   buildLocationWilayahMap,
@@ -342,9 +347,13 @@ export async function DELETE(request: NextRequest) {
     }
 
     await prisma.masterDataDropBibitSulam.delete({ where: { id } });
+    await syncDeleteMasterDropToForm(existing);
     await syncAllSulamData();
 
-    return NextResponse.json({ success: true, message: 'Data master drop bibit sulam berhasil dihapus.' });
+    return NextResponse.json({
+      success: true,
+      message: 'Data master drop bibit sulam dan data input form terkait berhasil dihapus.',
+    });
   } catch (error: any) {
     console.error('Error in DELETE /api/sulam/master-drop:', error);
     return NextResponse.json(

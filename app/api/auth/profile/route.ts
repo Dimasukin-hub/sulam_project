@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { buildSessionCookieValue } from '@/lib/auth';
+import { sanitizeAllowedMenus } from '@/lib/menuAccess';
 
 export async function PUT(req: Request) {
   try {
@@ -66,7 +68,9 @@ export async function PUT(req: Request) {
       name: user.name,
       email: user.email,
       role: user.role,
+      wilayah: (user as any).wilayah || null,
       avatar: user.avatar || null,
+      allowedMenus: sanitizeAllowedMenus((user as any).allowedMenus),
     };
 
     const response = NextResponse.json({
@@ -75,7 +79,7 @@ export async function PUT(req: Request) {
       user: authData,
     });
 
-    response.cookies.set('ggf_session', JSON.stringify(authData), {
+    response.cookies.set('ggf_session', buildSessionCookieValue(authData), {
       httpOnly: false,
       path: '/',
       maxAge: 60 * 60 * 24 * 7,

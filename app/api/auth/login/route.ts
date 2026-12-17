@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { findUserByEmail } from '@/lib/auth';
+import { buildSessionCookieValue, findUserByEmail } from '@/lib/auth';
 
 export async function POST(req: Request) {
   try {
@@ -40,8 +40,8 @@ export async function POST(req: Request) {
       user: authData,
     });
 
-    // Set cookie sederhana untuk session
-    response.cookies.set('ggf_session', JSON.stringify(authData), {
+    // Set cookie ringkas untuk session (tanpa avatar agar tidak melebihi batas header Nginx/browser)
+    response.cookies.set('ggf_session', buildSessionCookieValue(authData), {
       httpOnly: false,
       path: '/',
       maxAge: 60 * 60 * 24 * 7, // 7 hari

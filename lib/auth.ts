@@ -365,3 +365,34 @@ export async function createUser(data: {
     };
   }
 }
+
+/**
+ * Build a compact `ggf_session` cookie string that intentionally excludes large `avatar` data
+ * (so Nginx/browsers never reject `Set-Cookie` headers with 502 / header-too-big errors)
+ * while preserving `allowedMenus` as long as the cookie fits comfortably under 4 KB.
+ */
+export function buildSessionCookieValue(user: {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  wilayah?: string | null;
+  allowedMenus?: unknown;
+}): string {
+  const base = {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    wilayah: user.wilayah || null,
+  };
+  if (user.allowedMenus) {
+    const withMenus = { ...base, allowedMenus: user.allowedMenus };
+    const serialized = JSON.stringify(withMenus);
+    if (encodeURIComponent(serialized).length <= 3200) {
+      return serialized;
+    }
+  }
+  return JSON.stringify(base);
+}
+

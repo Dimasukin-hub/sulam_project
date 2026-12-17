@@ -119,9 +119,9 @@ async function buildMasterDropUnitPayloads(params: {
   } = params;
 
   const spekLookupKey =
-    matchedOrder?.spekBibit || bibitOrderedToStore || cleanJenisOrder || cleanKelas;
+    bibitOrderedToStore || cleanJenisOrder || cleanKelas || matchedOrder?.spekBibit;
   const { stdRitCD, stdRitFuso, canonicalSpek } = await resolveSulamSpekRit(spekLookupKey);
-  const rawBaseBibit = matchedOrder?.spekBibit || bibitOrderedToStore;
+  const rawBaseBibit = bibitOrderedToStore || matchedOrder?.spekBibit;
   const strippedBase = rawBaseBibit ? splitJenisSpekPrefix(rawBaseBibit).spek : null;
   const finalBibitOrdered =
     canonicalSpek || (strippedBase && strippedBase !== '-' ? strippedBase : rawBaseBibit);
@@ -189,7 +189,7 @@ async function findLinkedMasterDropRows(existing: {
         orderBy: { id: 'desc' },
       }),
       prisma.masterDataDropBibitSulam.findFirst({
-        where: { lokasi: existing.lokasi, jenisUnit: 'FUSO', jumlahRit: fusoConverted, ...dateFilter },
+        where: { lokasi: existing.lokasi, jenisUnit: { in: ['FUSO', 'FS'] }, jumlahRit: fusoConverted, ...dateFilter },
         orderBy: { id: 'desc' },
       }),
     ]);
@@ -202,9 +202,12 @@ async function findLinkedMasterDropRows(existing: {
     });
     if (legacyCombined) return [legacyCombined];
   } else {
-    const singleUnit = (existing.fuso || 0) > 0 ? 'FUSO' : 'CD';
     const singleRow = await prisma.masterDataDropBibitSulam.findFirst({
-      where: { lokasi: existing.lokasi, jenisUnit: singleUnit, ...dateFilter },
+      where: {
+        lokasi: existing.lokasi,
+        jenisUnit: (existing.fuso || 0) > 0 ? { in: ['FUSO', 'FS'] } : 'CD',
+        ...dateFilter,
+      },
       orderBy: { id: 'desc' },
     });
     if (singleRow) return [singleRow];

@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { extractRecordId, getDistinctMasterPenginput, verifySulamMasterDelete } from '@/lib/sulamFormSync';
+import {
+  extractRecordId,
+  getDistinctMasterPenginput,
+  syncDeleteMasterOrderToForm,
+  verifySulamMasterDelete,
+} from '@/lib/sulamFormSync';
 import { prisma } from '@/lib/prisma';
 import {
   buildNamaPenginputWhereClause,
@@ -296,9 +301,13 @@ export async function DELETE(request: NextRequest) {
     }
 
     await prisma.masterDataOrderSulam.delete({ where: { id } });
+    await syncDeleteMasterOrderToForm(existing);
     await syncAllSulamData();
 
-    return NextResponse.json({ success: true, message: 'Data master order sulam berhasil dihapus.' });
+    return NextResponse.json({
+      success: true,
+      message: 'Data master order sulam dan data pengajuan form terkait berhasil dihapus.',
+    });
   } catch (error: any) {
     console.error('Error in DELETE /api/sulam/master-order:', error);
     return NextResponse.json(

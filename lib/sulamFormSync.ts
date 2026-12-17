@@ -12,6 +12,12 @@ import {
   normalizeSpekBibitLabel,
   resolveMaxForcingDate,
 } from '@/lib/sulamClassOptions';
+import {
+  parseMasterOrderIdList,
+  parseSulamTicketItems,
+  summarizeSulamTicketItems,
+} from '@/lib/sulamTicketItems';
+import { compareUtcCalendarDates } from '@/lib/sulamUploadHelper';
 import { syncAllSulamData } from '@/lib/sulamMasterSync';
 
 export { syncAllSulamData, syncAllSulamData as syncListSulamTable };
@@ -402,5 +408,209 @@ export async function getDistinctMasterPenginput(
   }
   return Array.from(seen.values()).sort((a, b) => a.localeCompare(b, 'id'));
 }
+
+/**
+ * Remove or update linked FormTiketOrderSulam records when a MasterDataOrderSulam row is deleted,
+ * and clear any dangling `orderId` references on Drop/Real tables.
+ */
+export async function syncDeleteMasterOrderToForm(masterOrder: {
+  id: number;
+  lokasi: string;
+  spekBibit?: string | null;
+  rit?: number | null;
+  jumlah?: number | null;
+}): Promise<void> {
+  try {
+    await Promise.all([
+      prisma.formDropSulam.updateMany({ where: { orderId: masterOrder.id }, data: { orderId: null } }),
+      prisma.masterDataDropBibitSulam.updateMany({ where: { orderId: masterOrder.id }, data: { orderId: null } }),
+      prisma.formRealisasiSulam.updateMany({ where: { orderId: masterOrder.id }, data: { orderId: null } }),
+      prisma.masterDataRealSulam.updateMany({ where: { orderId: masterOrder.id }, data: { orderId: null } }),
+    ]);
+
+    const cleanLok = masterOrder.lokasi.trim().toUpperCase();
+    const syncedTickets = await prisma.formTiketOrderSulam.findMany({
+      where: { syncedToMasterOrder: true },
+      orderBy: { id: 'desc' },
+    });
+
+    let matchedTicket = syncedTickets.find((t) =>
+      parseMasterOrderIdList(t.masterOrderIdsJson).includes(masterOrder.id)
+    );
+    let matchedViaId = Boolean(matchedTicket);
+
+    if (!matchedTicket) {
+      matchedTicket = syncedTickets.find((t) => {
+        const items = parseSulamTicketItems(t);
+        return items.some(
+          (it) =>
+            it.lokasi.trim().toUpperCase() === cleanLok &&
+            ((masterOrder.rit ?? 0) === (it.ritCD || 0) + (it.ritFuso || 0) ||
+              (masterOrder.spekBibit &&
+                it.kelasBibit.trim().toLowerCase() === masterOrder.spekBibit.trim().toLowerCase()))
+        );
+      });
+    }
+
+    if (!matchedTicket) return;
+
+    const origIds = parseMasterOrderIdList(matchedTicket.masterOrderIdsJson);
+    const items = parseSulamTicketItems(matchedTicket);
+    let remainingItems = [...items];
+    let remainingIds = [...origIds];
+
+    if (matchedViaId) {
+      const idx = origIds.indexOf(masterOrder.id);
+      remainingIds = origIds.filter((id) => id !== masterOrder.id);
+      if (items.length === origIds.length && idx >= 0 && idx < items.length) {
+        remainingItems.splice(idx, 1);
+      } else {
+        const lokIdx = remainingItems.findIndex((it) => it.lokasi.trim().toUpperCase() === cleanLok);
+        if (lokIdx >= 0) remainingItems.splice(lokIdx, 1);
+      }
+    } else {
+      const lokIdx = remainingItems.findIndex(
+        (it) =>
+          it.lokasi.trim().toUpperCase() === cleanLok &&
+          ((masterOrder.rit ?? 0) === (it.ritCD || 0) + (it.ritFuso || 0) ||
+            (masterOrder.spekBibit &&
+              it.kelasBibit.trim().toLowerCase() === masterOrder.spekBibit.trim().toLowerCase()))
+      );
+      if (lokIdx >= 0) remainingItems.splice(lokIdx, 1);
+    }
+
+    if (remainingItems.length === 0 || (matchedViaId && remainingIds.length === 0)) {
+      await prisma.sulamWaApprovalToken
+        .deleteMany({ where: { ticketId: matchedTicket.id, docType: 'ORDER' } })
+        .catch(() => null);
+      await prisma.formTiketOrderSulam.delete({ where: { id: matchedTicket.id } });
+    } else {
+      const summary = summarizeSulamTicketItems(remainingItems);
+      await prisma.formTiketOrderSulam.update({
+        where: { id: matchedTicket.id },
+        data: {
+          lokasi: summary.lokasi,
+          wilayah: summary.wilayah,
+          tanggalOrder: summary.tanggalOrder,
+          usia: summary.usia,
+          kelasBibit: summary.kelasBibit,
+          ritCD: summary.ritCD,
+          ritFuso: summary.ritFuso,
+          keterangan: summary.keterangan,
+          itemsJson: JSON.stringify(remainingItems),
+          masterOrderIdsJson: remainingIds.length > 0 ? JSON.stringify(remainingIds) : null,
+        } as any,
+      });
+    }
+  } catch (e) {
+    console.warn('syncDeleteMasterOrderToForm warning:', e);
+  }
+}
+
+/**
+ * Remove or update the linked FormDropSulam row when a MasterDataDropBibitSulam row is deleted.
+ */
+export async function syncDeleteMasterDropToForm(masterDrop: {
+  id: number;
+  lokasi: string;
+  orderId?: number | null;
+  tanggal?: Date | null;
+  jenisUnit?: string | null;
+  jumlahRit?: number | null;
+}): Promise<void> {
+  try {
+    const cleanLok = masterDrop.lokasi.trim().toUpperCase();
+    const cleanUnit = (masterDrop.jenisUnit || 'CD').trim().toUpperCase();
+    const isFusoUnit =
+      (cleanUnit.includes('FUSO') || cleanUnit === 'FS') && !cleanUnit.includes('CD');
+
+    const candidates = await prisma.formDropSulam.findMany({
+      where: { lokasi: cleanLok },
+      orderBy: { id: 'desc' },
+    });
+    if (candidates.length === 0) return;
+
+    const unitMatches = candidates.filter((c) => (isFusoUnit ? (c.fuso || 0) > 0 : (c.cd || 0) > 0));
+    if (unitMatches.length === 0) return;
+
+    const dateFiltered = masterDrop.tanggal
+      ? unitMatches.filter(
+          (c) => c.tanggal && compareUtcCalendarDates(new Date(c.tanggal), new Date(masterDrop.tanggal!)) === 0
+        )
+      : unitMatches;
+    const pool = dateFiltered.length > 0 ? dateFiltered : masterDrop.tanggal ? [] : unitMatches;
+    if (pool.length === 0) return;
+
+    const matched =
+      pool.find(
+        (c) =>
+          (masterDrop.orderId ? c.orderId === masterDrop.orderId : true) &&
+          (!isFusoUnit && masterDrop.jumlahRit !== null && masterDrop.jumlahRit !== undefined
+            ? Math.abs((c.cd || 0) - masterDrop.jumlahRit) < 0.05
+            : true)
+      ) || pool[0];
+
+    if (isFusoUnit) {
+      if ((matched.cd || 0) <= 0) {
+        await prisma.formDropSulam.delete({ where: { id: matched.id } });
+      } else {
+        await prisma.formDropSulam.update({ where: { id: matched.id }, data: { fuso: 0 } });
+      }
+    } else {
+      if ((matched.fuso || 0) <= 0) {
+        await prisma.formDropSulam.delete({ where: { id: matched.id } });
+      } else {
+        await prisma.formDropSulam.update({ where: { id: matched.id }, data: { cd: 0 } });
+      }
+    }
+  } catch (e) {
+    console.warn('syncDeleteMasterDropToForm warning:', e);
+  }
+}
+
+/**
+ * Remove the linked FormRealisasiSulam row when a MasterDataRealSulam row is deleted.
+ */
+export async function syncDeleteMasterRealToForm(masterReal: {
+  id: number;
+  lokasi: string;
+  orderId?: number | null;
+  tanggal?: Date | null;
+  hasilBtg?: number | null;
+}): Promise<void> {
+  try {
+    const cleanLok = masterReal.lokasi.trim().toUpperCase();
+    const candidates = await prisma.formRealisasiSulam.findMany({
+      where: { lokasi: cleanLok },
+      orderBy: { id: 'desc' },
+    });
+    if (candidates.length === 0) return;
+
+    const targetBtg = Math.round(masterReal.hasilBtg ?? 0);
+    const sameDateAndBtg = masterReal.tanggal
+      ? candidates.find(
+          (c) =>
+            c.jumlahBibit === targetBtg &&
+            c.tanggal &&
+            compareUtcCalendarDates(new Date(c.tanggal), new Date(masterReal.tanggal!)) === 0
+        )
+      : undefined;
+    const sameBtg =
+      sameDateAndBtg ||
+      candidates.find(
+        (c) =>
+          c.jumlahBibit === targetBtg &&
+          (masterReal.orderId ? c.orderId === masterReal.orderId : true)
+      ) ||
+      candidates.find((c) => c.jumlahBibit === targetBtg);
+
+    if (sameBtg) {
+      await prisma.formRealisasiSulam.delete({ where: { id: sameBtg.id } });
+    }
+  } catch (e) {
+    console.warn('syncDeleteMasterRealToForm warning:', e);
+  }
+}
+
 
 

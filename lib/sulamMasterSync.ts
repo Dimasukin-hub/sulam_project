@@ -112,13 +112,14 @@ export function deriveMasterDropFields(
   spekCapMap: Map<string, SulamSpekCap>
 ): DerivedDropFields {
   const fileOrStoredBibit = isValidSulamSpekName(input.bibitOrdered) ? input.bibitOrdered!.trim() : null;
-  const rawBibit = matchedOrder?.spekBibit || fileOrStoredBibit || null;
+  const rawBibit = fileOrStoredBibit || matchedOrder?.spekBibit || null;
   const bibitOrdered = rawBibit
     ? resolveCanonicalDropSpekLabel(spekCapMap, rawBibit) || rawBibit
     : null;
 
   const cleanUnit = (input.jenisUnit || 'CD').trim().toUpperCase();
-  const isFusoUnit = cleanUnit.includes('FUSO') && !cleanUnit.includes('CD');
+  const isFusoUnit =
+    (cleanUnit.includes('FUSO') || cleanUnit === 'FS') && !cleanUnit.includes('CD');
 
   let stdRit: number | null = null;
   if (bibitOrdered) {
