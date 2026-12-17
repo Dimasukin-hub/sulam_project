@@ -160,7 +160,7 @@ export async function GET(request: NextRequest) {
         no: idx + 1,
         lokasi: d.lokasi,
         hasilHa: d.hasilHa ?? 0,
-        hasilBtg: d.hasilBtg ?? 0,
+        hasilBtg: derived.hasilBtg ?? 0,
         tanggal: tglStr,
         tanggalMasukSistem: formatWibDateDDMMYYYY((d as any).tanggalMasukSistem || d.createdAt),
         bibitOrdered: bibitOrdered,

@@ -102,6 +102,7 @@ export interface DerivedDropFields {
   bibitOrdered: string | null;
   stdRit: number | null;
   jumlahRit: number | null;
+  hasilBtg: number;
   tanggalOrder: Date | null;
   statusDrop: string;
 }
@@ -132,17 +133,26 @@ export function deriveMasterDropFields(
   }
 
   const hasilHa = input.hasilHa && input.hasilHa > 0 ? input.hasilHa : null;
-  const hasilBtg = Math.max(0, Math.round(input.hasilBtg ?? 0));
+  const hasilBtgInput = Math.max(0, Math.round(input.hasilBtg ?? 0));
 
   let jumlahRit: number | null = null;
   if (hasilHa && stdRit && stdRit > 0) {
     jumlahRit = Number(((hasilHa * 73423) / stdRit).toFixed(2));
   } else if (input.jumlahRit !== null && input.jumlahRit !== undefined && input.jumlahRit > 0) {
     jumlahRit = Number(input.jumlahRit.toFixed(2));
-  } else if (hasilBtg > 0 && stdRit && stdRit > 0) {
-    jumlahRit = Number((hasilBtg / stdRit).toFixed(2));
+  } else if (hasilBtgInput > 0 && stdRit && stdRit > 0) {
+    jumlahRit = Number((hasilBtgInput / stdRit).toFixed(2));
   } else if (input.jumlahRit !== null && input.jumlahRit !== undefined) {
     jumlahRit = Number(input.jumlahRit.toFixed(2));
+  }
+
+  let hasilBtg = hasilBtgInput;
+  if (hasilBtg <= 0) {
+    if (hasilHa && hasilHa > 0) {
+      hasilBtg = Math.round(hasilHa * 73423);
+    } else if (jumlahRit !== null && jumlahRit > 0 && stdRit && stdRit > 0) {
+      hasilBtg = Math.round(jumlahRit * stdRit);
+    }
   }
 
   const tanggalOrder = matchedOrder?.tanggalOrder || input.tanggalOrder || null;
@@ -172,6 +182,7 @@ export function deriveMasterDropFields(
     bibitOrdered,
     stdRit,
     jumlahRit,
+    hasilBtg,
     tanggalOrder,
     statusDrop,
   };
@@ -363,6 +374,7 @@ export async function syncAllSulamData(): Promise<{ syncedCount: number }> {
       derived.bibitOrdered !== d.bibitOrdered ||
       derived.stdRit !== d.stdRit ||
       derived.jumlahRit !== d.jumlahRit ||
+      derived.hasilBtg !== d.hasilBtg ||
       prevOrdTime !== nextOrdTime ||
       derived.statusDrop !== d.statusDrop ||
       nextOrderId !== d.orderId

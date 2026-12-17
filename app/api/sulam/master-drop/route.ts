@@ -155,7 +155,7 @@ export async function GET(request: NextRequest) {
         id: d.id,
         lokasi: d.lokasi,
         hasilHa: d.hasilHa,
-        hasilBtg: d.hasilBtg,
+        hasilBtg: derived.hasilBtg,
         tanggal: d.tanggal,
         tanggalMasukSistem: (d as any).tanggalMasukSistem || d.createdAt,
         bibitOrdered: derived.bibitOrdered || 'data tidak ditemukan',
@@ -279,7 +279,7 @@ export async function POST(request: NextRequest) {
       records.push({
         lokasi: lok,
         hasilHa,
-        hasilBtg,
+        hasilBtg: derived.hasilBtg,
         tanggal: tglDrop,
         tanggalMasukSistem: new Date(),
         bibitOrdered: derived.bibitOrdered,

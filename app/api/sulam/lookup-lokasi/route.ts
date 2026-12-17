@@ -60,6 +60,8 @@ export async function GET(request: NextRequest) {
             ritFuso: true,
             kelasBibit: true,
             itemsJson: true,
+            exceptionLetterId: true,
+            exceptionLetterNo: true,
             createdAt: true,
           } as any,
           orderBy: [{ id: 'desc' }],
@@ -194,9 +196,18 @@ export async function GET(request: NextRequest) {
         };
       };
 
+      const statusUsiaMap = new Map<string, number | null>();
       for (const s of statusLokasi) {
         const lok = s.lokasi.trim().toUpperCase();
         lokasiMap.set(lok, buildEntry(lok, s.strucPlant ? s.strucPlant.trim().toUpperCase() : null));
+        const dynUsia =
+          computeMonthsFromTodayWib(resolveMaxForcingDate(s.forcingStd, s.forcingProd2026)) ??
+          s.umurFProd ??
+          null;
+        statusUsiaMap.set(
+          lok,
+          dynUsia !== null && Number.isFinite(Number(dynUsia)) ? Math.round(Number(dynUsia)) : null
+        );
       }
       for (const l of listSulam) {
         const k = l.lokasi.trim().toUpperCase();
@@ -210,16 +221,36 @@ export async function GET(request: NextRequest) {
         ? allSorted.filter((entry) => String(entry.wilayah || '').trim().toUpperCase() === lockedWilayah)
         : allSorted;
 
+      const usedElIds = new Set<number>();
+      const usedElNos = new Set<string>();
+      for (const tkt of allTikets as any[]) {
+        if (tkt.exceptionLetterId) usedElIds.add(Number(tkt.exceptionLetterId));
+        if (tkt.exceptionLetterNo) {
+          for (const token of String(tkt.exceptionLetterNo).split(/[,;\s]+/)) {
+            const cleanNo = token.trim().toUpperCase();
+            if (cleanNo) usedElNos.add(cleanNo);
+          }
+        }
+      }
+
       const approvedElMap: Record<string, { id: number; nomorEl: string; approvedAt: string | null }> = {};
       const pendingElMap: Record<string, { id: number; nomorEl: string; status: string }> = {};
+      const pendingApprovedElSlots: any[] = [];
+      const seenPendingApprovedLok = new Set<string>();
+
       for (const elRow of allElRows) {
+        const elItems = parseElItemsJson(elRow);
         const locs = Array.from(
           new Set([
             ...parseElLocations(elRow.lokasi),
-            ...parseElItemsJson(elRow).map((it) => it.lokasi),
+            ...elItems.map((it) => it.lokasi),
           ])
         );
         const st = String(elRow.status || '').toUpperCase();
+        const isElAlreadyOrdered =
+          usedElIds.has(elRow.id) ||
+          usedElNos.has(String(elRow.nomorEl || '').trim().toUpperCase());
+
         for (const lok of locs) {
           if (st === 'APPROVED') {
             if (!approvedElMap[lok]) {
@@ -228,6 +259,39 @@ export async function GET(request: NextRequest) {
                 nomorEl: elRow.nomorEl,
                 approvedAt: elRow.approvedAt ? new Date(elRow.approvedAt).toISOString() : null,
               };
+            }
+            if (!isElAlreadyOrdered && !seenPendingApprovedLok.has(lok)) {
+              const lokEntry = lokasiMap.get(lok);
+              if (!lokEntry) continue;
+              const matchedItem = elItems.find((it) => it.lokasi === lok);
+              const itemWil = (matchedItem?.wilayah || lokEntry.wilayah || '').trim().toUpperCase();
+              if (lockedWilayah && itemWil !== lockedWilayah) continue;
+
+              const rawUsia =
+                statusUsiaMap.get(lok) ??
+                (matchedItem?.usia !== null && matchedItem?.usia !== undefined
+                  ? Math.round(Number(matchedItem.usia))
+                  : null);
+              seenPendingApprovedLok.add(lok);
+              pendingApprovedElSlots.push({
+                lokasi: lok,
+                wilayah: itemWil,
+                usia: rawUsia,
+                kelasBibit: matchedItem?.kelasBibit || '',
+                ritCD: matchedItem?.ritCD ?? 0,
+                lastOrderDate: lokEntry.lastOrderDate,
+                lastOrderRit: lokEntry.lastOrderRit,
+                lastDropDate: lokEntry.lastDropDate,
+                dropRitTotal: lokEntry.dropRitTotal,
+                orderedSpeks: lokEntry.orderedSpeks,
+                droppedSpeks: lokEntry.droppedSpeks,
+                approvedEl: {
+                  id: elRow.id,
+                  nomorEl: elRow.nomorEl,
+                  lokasi: lok,
+                  approvedAt: elRow.approvedAt ? new Date(elRow.approvedAt).toISOString() : null,
+                },
+              });
             }
           } else if (st !== 'DITOLAK') {
             if (!pendingElMap[lok]) {
@@ -248,6 +312,7 @@ export async function GET(request: NextRequest) {
         lockedWilayah,
         approvedElMap,
         pendingElMap,
+        pendingApprovedElSlots,
       });
     }
 

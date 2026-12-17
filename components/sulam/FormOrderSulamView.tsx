@@ -190,8 +190,76 @@ export default function FormOrderSulamView() {
         const json = await res.json();
         if (json.success && json.lokasiList) {
           setLokasiList(json.lokasiList);
-          setApprovedElMap(json.approvedElMap || {});
-          setPendingElMap(json.pendingElMap || {});
+          const nextApprovedMap = json.approvedElMap || {};
+          const nextPendingMap = json.pendingElMap || {};
+          setApprovedElMap(nextApprovedMap);
+          setPendingElMap(nextPendingMap);
+
+          const pendingApproved: any[] = Array.isArray(json.pendingApprovedElSlots)
+            ? json.pendingApprovedElSlots
+            : [];
+
+          if (canFormEdit && pendingApproved.length > 0) {
+            setSlots((prev) => {
+              const hasAnyInput = prev.some(
+                (s) =>
+                  s.lokasi.trim() !== '' ||
+                  s.lokasiSearch.trim() !== '' ||
+                  s.tanggalOrder.trim() !== '' ||
+                  s.kelasBibit.trim() !== '' ||
+                  s.ritCD !== '' ||
+                  s.keterangan.trim() !== ''
+              );
+              if (!hasAnyInput) {
+                return pendingApproved.slice(0, MAX_SULAM_TICKET_ITEMS).map((item) => {
+                  const base = createEmptyOrderSlot();
+                  const usiaParsed =
+                    item.usia !== null && item.usia !== undefined ? Math.round(Number(item.usia)) : null;
+                  return {
+                    ...base,
+                    lokasi: item.lokasi,
+                    lokasiSearch: item.lokasi,
+                    wilayah: item.wilayah || lockedWilayah || '',
+                    usiaVal: usiaParsed,
+                    usiaDisplay: usiaParsed !== null ? String(usiaParsed) : '',
+                    kelasBibit: item.kelasBibit || '',
+                    ritCD: Number(item.ritCD) > 0 ? Number(item.ritCD) : '',
+                    lastOrderDate: item.lastOrderDate || null,
+                    lastOrderRit: item.lastOrderRit ?? null,
+                    lastDropDate: item.lastDropDate || null,
+                    dropRitTotal: item.dropRitTotal ?? null,
+                    orderedSpeks: Array.isArray(item.orderedSpeks) ? item.orderedSpeks : [],
+                    droppedSpeks: Array.isArray(item.droppedSpeks) ? item.droppedSpeks : [],
+                    approvedEl: item.approvedEl || null,
+                    pendingEl: null,
+                  };
+                });
+              }
+
+              // Refresh status EL pada baris yang sudah dipilih user
+              return prev.map((s) => {
+                const cleanLok = s.lokasi.trim().toUpperCase();
+                if (!cleanLok) return s;
+                const appInfo = nextApprovedMap[cleanLok];
+                const pendInfo = nextPendingMap[cleanLok];
+                if (appInfo) {
+                  return {
+                    ...s,
+                    approvedEl: {
+                      id: appInfo.id,
+                      nomorEl: appInfo.nomorEl,
+                      lokasi: cleanLok,
+                    } as ExceptionLetterDoc,
+                    pendingEl: null,
+                  };
+                }
+                if (pendInfo) {
+                  return { ...s, pendingEl: pendInfo };
+                }
+                return s;
+              });
+            });
+          }
         }
       } catch (err) {
         console.error('Error loading locations for form:', err);
@@ -209,7 +277,7 @@ export default function FormOrderSulamView() {
       window.removeEventListener('sulam_updated', handleSync);
       window.removeEventListener('master_data_updated', handleSync);
     };
-  }, [lockedWilayah]);
+  }, [lockedWilayah, canFormEdit]);
 
   const fetchTickets = async () => {
     try {
