@@ -253,6 +253,36 @@ export function hasTierRuleCriteria(rule?: SulamPriorityTierRule | null): boolea
   );
 }
 
+function extractCanonicalAlasanKeys(rawAlasan?: string | null): Set<string> {
+  const keys = new Set<string>();
+  const raw = (rawAlasan || '').trim().toLowerCase();
+  if (!raw || raw === '-') return keys;
+
+  keys.add(raw);
+
+  const hasPhytoptora = raw.includes('phytoptora') || raw.includes('phytophthora');
+  const hasDickeya = raw.includes('dickeya');
+  if (hasPhytoptora) keys.add('mati phytoptora');
+  if (hasDickeya) keys.add('mati dickeya');
+
+  if (
+    raw.includes('kering') ||
+    (!hasPhytoptora && !hasDickeya && (raw.includes('mati') || raw.includes('ganti')))
+  ) {
+    keys.add('mati kering');
+  }
+  if (raw.includes('kerdil') || raw.includes('akar')) {
+    keys.add('tanaman kerdil/masalah akar');
+  }
+  if (raw.includes('cabang')) {
+    keys.add('tanaman cabang');
+  }
+  if (raw.includes('populasi')) {
+    keys.add('pemenuhan populasi');
+  }
+  return keys;
+}
+
 /**
  * Evaluate whether a row satisfies all active criteria of a single Priority tier rule.
  */
@@ -276,10 +306,17 @@ export function matchesSulamPriorityRule(
   }
 
   if (rule.alasanSulamList.length > 0) {
-    const alasan = (row.keteranganMati || '').trim().toLowerCase();
-    if (!alasan || alasan === '-') return false;
+    const alasanKeys = extractCanonicalAlasanKeys(row.keteranganMati);
+    if (alasanKeys.size === 0) return false;
     const allowedAlasan = new Set(rule.alasanSulamList.map((a) => a.trim().toLowerCase()));
-    if (!allowedAlasan.has(alasan)) return false;
+    let hasMatch = false;
+    for (const k of alasanKeys) {
+      if (allowedAlasan.has(k)) {
+        hasMatch = true;
+        break;
+      }
+    }
+    if (!hasMatch) return false;
   }
 
   if (rule.spekBibitList.length > 0) {
