@@ -31,7 +31,7 @@ export interface SulamPrioritySettings {
 }
 
 export const SULAM_PRIORITY_LEVELS: SulamPriorityLevel[] = ['1', '2', '3', '4', '5'];
-export const SULAM_PRIORITY_UMUR_MIN = -12;
+export const SULAM_PRIORITY_UMUR_MIN = -17;
 export const SULAM_PRIORITY_UMUR_MAX = 0;
 
 export const SULAM_PRIORITY_UMUR_OPTIONS: number[] = Array.from(
@@ -59,14 +59,14 @@ export function getDefaultSulamPriorityRules(): SulamPriorityTierRule[] {
     },
     {
       priority: '2',
-      umurMin: -12,
+      umurMin: -17,
       umurMax: -5,
       alasanSulamList: ['Mati Kering', 'Tanaman Kerdil/Masalah Akar', 'Tanaman Cabang'],
       spekBibitList: ['No. 2 / 3 Crown', 'No. 4 Crown'],
     },
     {
       priority: '3',
-      umurMin: -12,
+      umurMin: -17,
       umurMax: -5,
       alasanSulamList: ['Mati Kering', 'Tanaman Kerdil/Masalah Akar', 'Tanaman Cabang'],
       spekBibitList: [
@@ -81,14 +81,14 @@ export function getDefaultSulamPriorityRules(): SulamPriorityTierRule[] {
     },
     {
       priority: '4',
-      umurMin: -12,
+      umurMin: -17,
       umurMax: -5,
       alasanSulamList: ['Mati Dickeya', 'Mati Phytoptora'],
       spekBibitList: [...SULAM_PRIORITY_SPEK_OPTIONS],
     },
     {
       priority: '5',
-      umurMin: -12,
+      umurMin: -17,
       umurMax: -5,
       alasanSulamList: ['Pemenuhan Populasi'],
       spekBibitList: [...SULAM_PRIORITY_SPEK_OPTIONS],
@@ -130,11 +130,6 @@ function sanitizeTierRule(
   let umurMax = clampOptionalUmur(rawRule.umurMax);
   if (umurMin !== null && umurMax === null) umurMax = umurMin;
   if (umurMax !== null && umurMin === null) umurMin = umurMax;
-  if (umurMin !== null && umurMax !== null && umurMin > umurMax) {
-    const tmp = umurMin;
-    umurMin = umurMax;
-    umurMax = tmp;
-  }
 
   const alasanSulamList = Array.isArray(rawRule.alasanSulamList)
     ? Array.from(

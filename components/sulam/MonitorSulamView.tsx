@@ -2488,11 +2488,11 @@ export default function MonitorSulamView() {
 
                   return (
                     <div className="space-y-3">
-                      {/* 1A. Rentang Umur Forcing (-12 s/d 0) */}
+                      {/* 1A. Rentang Umur Forcing (-17 s/d 0) */}
                       <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 space-y-2.5">
                         <div className="flex items-center justify-between">
                           <span className="font-bold text-slate-700 dark:text-slate-200">
-                            Rentang Umur Forcing (-12 s/d 0 Bulan) — Prioritas {activePriorityTab}
+                            Rentang Umur Forcing (-17 s/d 0 Bulan) — Prioritas {activePriorityTab}
                           </span>
                           {(activeRule.umurMin !== null || activeRule.umurMax !== null) && (
                             <button
@@ -2521,10 +2521,10 @@ export default function MonitorSulamView() {
                                   return;
                                 }
                                 const nextMin = Number(raw);
-                                const curMax = activeRule.umurMax === null ? 0 : activeRule.umurMax;
+                                const nextMax = activeRule.umurMax === null ? 0 : activeRule.umurMax;
                                 updateActiveRule({
-                                  umurMin: Math.min(nextMin, curMax),
-                                  umurMax: Math.max(nextMin, curMax),
+                                  umurMin: nextMin,
+                                  umurMax: nextMax,
                                 });
                               }}
                               placeholder=""
@@ -2547,10 +2547,10 @@ export default function MonitorSulamView() {
                                   return;
                                 }
                                 const nextMax = Number(raw);
-                                const curMin = activeRule.umurMin === null ? -12 : activeRule.umurMin;
+                                const nextMin = activeRule.umurMin === null ? -17 : activeRule.umurMin;
                                 updateActiveRule({
-                                  umurMin: Math.min(curMin, nextMax),
-                                  umurMax: Math.max(curMin, nextMax),
+                                  umurMin: nextMin,
+                                  umurMax: nextMax,
                                 });
                               }}
                               placeholder=""
