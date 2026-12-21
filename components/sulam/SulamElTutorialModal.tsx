@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, ChevronLeft, ChevronRight } from 'lucide-react';
+import { BookOpen, ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 export interface AnchoredTourStep {
   id: string;
@@ -204,9 +204,20 @@ export default function SulamAnchoredTour({
               <BookOpen className="w-3 h-3" />
               {currentStep.badge}
             </span>
-            <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500">
-              {safeIndex + 1}/{steps.length}
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 leading-none">
+                {safeIndex + 1}/{steps.length}
+              </span>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Tutup tutorial"
+                title="Tutup tutorial"
+                className="inline-flex items-center justify-center w-6 h-6 rounded-lg text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white leading-snug">
@@ -219,21 +230,25 @@ export default function SulamAnchoredTour({
 
           {/* Footer: step dots + Prev / Next or Close at bottom-right */}
           <div className="pt-1.5 flex items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800">
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5">
               {steps.map((s, idx) => (
                 <button
                   key={s.id}
                   type="button"
                   onClick={() => setStepIndex(idx)}
                   aria-label={`Tahap ${idx + 1}`}
-                  className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                    idx === safeIndex
-                      ? 'w-4 bg-emerald-600 dark:bg-emerald-400'
-                      : idx < safeIndex
-                      ? 'w-1.5 bg-emerald-400/70 dark:bg-emerald-700'
-                      : 'w-1.5 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300'
-                  }`}
-                />
+                  className="p-0 m-0 border-0 bg-transparent inline-flex items-center justify-center leading-none shrink-0 cursor-pointer"
+                >
+                  <span
+                    className={`block h-1.5 rounded-full transition-all ${
+                      idx === safeIndex
+                        ? 'w-4 bg-emerald-600 dark:bg-emerald-400'
+                        : idx < safeIndex
+                        ? 'w-1.5 bg-emerald-400/70 dark:bg-emerald-700'
+                        : 'w-1.5 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300'
+                    }`}
+                  />
+                </button>
               ))}
             </div>
 

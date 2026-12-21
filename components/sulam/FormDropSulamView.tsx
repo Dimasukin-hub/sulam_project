@@ -28,6 +28,7 @@ import {
   buildSpekCapMap,
   computeConvertedDropRit,
   findSpekCapacity,
+  formatOrderDateDDMMYYYY,
   formatShortSulamIndoDate,
   SPEK_BIBIT_STANDARD_OPTIONS,
 } from '@/lib/sulamClassOptions';
@@ -208,6 +209,7 @@ export default function FormDropSulamView() {
 
   const updateSlot = (slotId: string, patch: Partial<DropSlotState>) => {
     setSlots((prev) => prev.map((s) => (s.id === slotId ? { ...s, ...patch } : s)));
+    setFormMessage((prev) => (prev?.type === 'error' ? null : prev));
   };
 
   async function handleSelectLokasi(slotId: string, lok: string, wil: string | null) {
@@ -283,36 +285,35 @@ export default function FormDropSulamView() {
       ? lokasiList.filter((item) => String(item.wilayah || '').trim().toUpperCase() === lockedWilayah)
       : lokasiList;
 
+    const slotErrors: string[] = [];
     for (let i = 0; i < filled.length; i++) {
       const s = filled[i];
       const cleanLok = s.lokasi.trim().toUpperCase();
       if (!cleanLok) {
-        setFormMessage({
-          type: 'error',
-          text: `Kotak Drop #${i + 1}: Lokasi wajib dipilih dari daftar dropdown!`,
-        });
-        return;
+        slotErrors.push(`Kotak Drop #${i + 1}: Lokasi wajib dipilih dari daftar dropdown.`);
+        continue;
       }
       if (!scopedList.some((item) => item.lokasi.trim().toUpperCase() === cleanLok)) {
-        setFormMessage({
-          type: 'error',
-          text: `Lokasi ${cleanLok}: Hanya dapat memilih lokasi yang tersedia pada daftar dropdown.`,
-        });
-        return;
+        slotErrors.push(`Lokasi ${cleanLok}: Hanya dapat memilih lokasi yang tersedia pada daftar dropdown.`);
+        continue;
       }
-      if (!s.tanggal) {
-        setFormMessage({ type: 'error', text: `Lokasi ${cleanLok}: Tanggal drop wajib dipilih!` });
-        return;
-      }
+      const missingFields: string[] = [];
+      if (!s.tanggal) missingFields.push('Tanggal Drop');
+      if (!s.jenisBibitOrder.trim()) missingFields.push('Jenis Bibit Order');
       const nCD = parsePositiveDecimal(s.ritCD);
       const nFuso = parsePositiveDecimal(s.ritFuso);
-      if (nCD <= 0 && nFuso <= 0) {
-        setFormMessage({
-          type: 'error',
-          text: `Lokasi ${cleanLok}: Minimal salah satu jenis rit (CD atau Fuso) harus lebih dari 0!`,
-        });
-        return;
+      if (nCD <= 0 && nFuso <= 0) missingFields.push('Rit CD atau Rit Fuso (> 0)');
+      if (missingFields.length > 0) {
+        slotErrors.push(`Lokasi ${cleanLok}: ${missingFields.join(', ')} wajib diisi!`);
       }
+    }
+
+    if (slotErrors.length > 0) {
+      setFormMessage({
+        type: 'error',
+        text: slotErrors.join(' | '),
+      });
+      return;
     }
 
     setIsSubmitting(true);
@@ -395,6 +396,10 @@ export default function FormDropSulamView() {
   async function handleSaveEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!editingItem || !editLokasi.trim() || !editTanggal) return;
+    if (!editJenisOrder.trim()) {
+      alert('Jenis Bibit Order wajib dipilih!');
+      return;
+    }
     const nCD = parsePositiveDecimal(editRitCD);
     const nFuso = parsePositiveDecimal(editRitFuso);
     if (nCD <= 0 && nFuso <= 0) {
@@ -546,7 +551,10 @@ export default function FormDropSulamView() {
                   {slots.length > 1 && canFormEdit && (
                     <button
                       type="button"
-                      onClick={() => setSlots((prev) => prev.filter((item) => item.id !== slot.id))}
+                      onClick={() => {
+                        setSlots((prev) => prev.filter((item) => item.id !== slot.id));
+                        setFormMessage((prev) => (prev?.type === 'error' ? null : prev));
+                      }}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
@@ -803,7 +811,9 @@ export default function FormDropSulamView() {
                 {/* Row 2: Jenis Bibit Order (dengan badge Ada Order di atas) */}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center justify-between gap-2 flex-wrap">
-                    <span>Jenis Bibit Order</span>
+                    <span>
+                      Jenis Bibit Order <span className="text-rose-500">*</span>
+                    </span>
                     {slot.orderedSpeks.length > 0 && (
                       <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">
                         Ada order: {slot.orderedSpeks.join(', ')}
@@ -969,7 +979,7 @@ export default function FormDropSulamView() {
                       <td className="py-2.5 px-3 text-center font-bold text-slate-800 dark:text-slate-100">{item.lokasi}</td>
                       <td className="py-2.5 px-3 text-center font-mono text-slate-600 dark:text-slate-300">{item.wilayah || '-'}</td>
                       <td className="py-2.5 px-3 text-center font-mono text-slate-500">
-                        {item.tanggal ? new Date(item.tanggal).toISOString().slice(0, 10) : '-'}
+                        {formatOrderDateDDMMYYYY(item.tanggal)}
                       </td>
                       <td className="py-2.5 px-3 text-center font-semibold text-emerald-700 dark:text-emerald-300">
                         {item.jenisBibitOrder || '-'}
@@ -1095,7 +1105,7 @@ export default function FormDropSulamView() {
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Jenis Bibit Order</label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Jenis Bibit Order *</label>
                 <SulamSelectDropdown
                   value={editJenisOrder}
                   options={SPEK_BIBIT_STANDARD_OPTIONS}

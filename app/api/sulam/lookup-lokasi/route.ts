@@ -215,6 +215,9 @@ export async function GET(request: NextRequest) {
           lokasiMap.set(k, buildEntry(k, l.wilayah ? l.wilayah.trim().toUpperCase() : null));
         }
       }
+      for (const [lok, entry] of lokasiMap.entries()) {
+        (entry as any).umurForcing = statusUsiaMap.get(lok) ?? null;
+      }
 
       const allSorted = Array.from(lokasiMap.values()).sort((a, b) => a.lokasi.localeCompare(b.lokasi));
       const filteredSorted = lockedWilayah

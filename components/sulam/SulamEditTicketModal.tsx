@@ -112,6 +112,14 @@ export default function SulamEditTicketModal({
         alert(`Lokasi #${i + 1} (${editRows[i].lokasi}): Kelas bibit wajib dipilih!`);
         return;
       }
+      if ((Number(editRows[i].ritCD) || 0) <= 0) {
+        alert(`Lokasi #${i + 1} (${editRows[i].lokasi}): Rit CD wajib diisi dan lebih dari 0!`);
+        return;
+      }
+      if (!editRows[i].keterangan.trim()) {
+        alert(`Lokasi #${i + 1} (${editRows[i].lokasi}): Alasan Sulam wajib dipilih!`);
+        return;
+      }
     }
 
     try {
@@ -257,10 +265,10 @@ export default function SulamEditTicketModal({
                     />
                   </div>
                   <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Rit CD</label>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Rit CD *</label>
                     <input
                       type="number"
-                      min="0"
+                      min="1"
                       value={row.ritCD}
                       onChange={(e) =>
                         updateRow(row.rowId, {
@@ -271,14 +279,14 @@ export default function SulamEditTicketModal({
                     />
                   </div>
                   <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Alasan Sulam</label>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Alasan Sulam *</label>
                     <SulamSelectDropdown
                       value={row.keterangan}
                       options={Array.from(
                         new Set([...ALASAN_SULAM_OPTIONS, ...(row.keterangan ? [row.keterangan] : [])])
                       )}
                       onChange={(val) => updateRow(row.rowId, { keterangan: val })}
-                      placeholder=""
+                      placeholder="Pilih Alasan Sulam"
                     />
                   </div>
                 </div>

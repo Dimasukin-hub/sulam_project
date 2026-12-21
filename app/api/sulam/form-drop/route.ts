@@ -367,6 +367,18 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
+      if (!it?.tanggal || !String(it.tanggal).trim() || isNaN(new Date(it.tanggal).getTime())) {
+        return NextResponse.json(
+          { success: false, message: `Baris ${i + 1} (${lokCheck.lokasi}): Tanggal drop wajib dipilih!` },
+          { status: 400 }
+        );
+      }
+      if (!it?.jenisBibitOrder || !String(it.jenisBibitOrder).trim()) {
+        return NextResponse.json(
+          { success: false, message: `Baris ${i + 1} (${lokCheck.lokasi}): Jenis Bibit Order wajib dipilih!` },
+          { status: 400 }
+        );
+      }
       const nCD = parseDecimalRit(it.cd);
       const nFuso = parseDecimalRit(it.fuso);
       if (nCD + nFuso <= 0) {
@@ -520,6 +532,12 @@ export async function PUT(request: NextRequest) {
     const lokCheck = await validateRegisteredSulamLokasi(lokasi);
     if (!lokCheck.ok) {
       return NextResponse.json({ success: false, message: lokCheck.reason }, { status: 400 });
+    }
+    if (!tanggal || !String(tanggal).trim() || isNaN(new Date(tanggal).getTime())) {
+      return NextResponse.json({ success: false, message: 'Tanggal drop wajib dipilih!' }, { status: 400 });
+    }
+    if (!jenisBibitOrder || !String(jenisBibitOrder).trim()) {
+      return NextResponse.json({ success: false, message: 'Jenis Bibit Order wajib dipilih!' }, { status: 400 });
     }
 
     const nCD = parseDecimalRit(cd);

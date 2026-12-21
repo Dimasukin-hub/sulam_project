@@ -23,7 +23,11 @@ import {
 import { useAuth } from '@/components/AuthProvider';
 import DeleteConfirmationModal from '@/components/DeleteConfirmationModal';
 import SulamSelectDropdown, { SulamSelectBadge } from '@/components/sulam/SulamSelectDropdown';
-import { normalizeSpekBibitLabel, SPEK_BIBIT_STANDARD_OPTIONS } from '@/lib/sulamClassOptions';
+import {
+  formatOrderDateDDMMYYYY,
+  normalizeSpekBibitLabel,
+  SPEK_BIBIT_STANDARD_OPTIONS,
+} from '@/lib/sulamClassOptions';
 
 interface SpekSummaryInfo {
   spek: string;
@@ -201,6 +205,7 @@ export default function FormRealisasiSulamView() {
 
   const updateSlot = (slotId: string, patch: Partial<RealSlotState>) => {
     setSlots((prev) => prev.map((s) => (s.id === slotId ? { ...s, ...patch } : s)));
+    setFormMessage((prev) => (prev?.type === 'error' ? null : prev));
   };
 
   async function handleSelectLokasi(slotId: string, lok: string, wil: string | null) {
@@ -341,32 +346,34 @@ export default function FormRealisasiSulamView() {
       ? lokasiList.filter((item) => String(item.wilayah || '').trim().toUpperCase() === lockedWilayah)
       : lokasiList;
 
+    const slotErrors: string[] = [];
     for (let i = 0; i < filled.length; i++) {
       const s = filled[i];
       const cleanLok = s.lokasi.trim().toUpperCase();
       if (!cleanLok) {
-        setFormMessage({
-          type: 'error',
-          text: `Kotak Realisasi #${i + 1}: Lokasi wajib dipilih dari daftar dropdown!`,
-        });
-        return;
+        slotErrors.push(`Kotak Realisasi #${i + 1}: Lokasi wajib dipilih dari daftar dropdown.`);
+        continue;
       }
       if (!scopedList.some((item) => item.lokasi.trim().toUpperCase() === cleanLok)) {
-        setFormMessage({
-          type: 'error',
-          text: `Lokasi ${cleanLok}: Hanya dapat memilih lokasi yang tersedia pada daftar dropdown.`,
-        });
-        return;
+        slotErrors.push(`Lokasi ${cleanLok}: Hanya dapat memilih lokasi yang tersedia pada daftar dropdown.`);
+        continue;
       }
-      if (!s.tanggal) {
-        setFormMessage({ type: 'error', text: `Lokasi ${cleanLok}: Tanggal realisasi wajib dipilih!` });
-        return;
+      const missingFields: string[] = [];
+      if (!s.tanggal) missingFields.push('Tanggal Realisasi');
+      if (!s.jenisBibitDrop.trim()) missingFields.push('Jenis Bibit Drop');
+      if ((Number(s.jumlahTk) || 0) <= 0) missingFields.push('Jumlah Tenaga Kerja (TK) (> 0)');
+      if ((Number(s.jumlahBibit) || 0) <= 0) missingFields.push('Jumlah Bibit (> 0)');
+      if (missingFields.length > 0) {
+        slotErrors.push(`Lokasi ${cleanLok}: ${missingFields.join(', ')} wajib diisi!`);
       }
-      const nBibit = Number(s.jumlahBibit) || 0;
-      if (nBibit <= 0) {
-        setFormMessage({ type: 'error', text: `Lokasi ${cleanLok}: Jumlah bibit harus lebih dari 0!` });
-        return;
-      }
+    }
+
+    if (slotErrors.length > 0) {
+      setFormMessage({
+        type: 'error',
+        text: slotErrors.join(' | '),
+      });
+      return;
     }
 
     setIsSubmitting(true);
@@ -449,6 +456,15 @@ export default function FormRealisasiSulamView() {
   async function handleSaveEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!editingItem || !editLokasi.trim() || !editTanggal) return;
+    if (!editJenisDrop.trim()) {
+      alert('Jenis Bibit Drop wajib dipilih!');
+      return;
+    }
+    const nTk = Number(editJumlahTk) || 0;
+    if (nTk <= 0) {
+      alert('Jumlah Tenaga Kerja (TK) wajib diisi dan lebih dari 0!');
+      return;
+    }
     const nBibit = Number(editJumlahBibit) || 0;
     if (nBibit <= 0) {
       alert('Jumlah bibit harus lebih dari 0!');
@@ -593,7 +609,10 @@ export default function FormRealisasiSulamView() {
                   {slots.length > 1 && canFormEdit && (
                     <button
                       type="button"
-                      onClick={() => setSlots((prev) => prev.filter((item) => item.id !== slot.id))}
+                      onClick={() => {
+                        setSlots((prev) => prev.filter((item) => item.id !== slot.id));
+                        setFormMessage((prev) => (prev?.type === 'error' ? null : prev));
+                      }}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
@@ -829,7 +848,9 @@ export default function FormRealisasiSulamView() {
                   {/* 4. Jenis Bibit Drop (badge Ada Order & Ada Drop di posisi paling atas, semua 9 opsi tetap bisa dipilih) */}
                   <div>
                     <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center justify-between gap-2 flex-wrap">
-                      <span>Jenis Bibit Drop</span>
+                      <span>
+                        Jenis Bibit Drop <span className="text-rose-500">*</span>
+                      </span>
                       {(slot.orderedSpeks.length > 0 || slot.droppedSpeks.length > 0) && (
                         <span className="inline-flex items-center gap-1.5 flex-wrap text-[10px] font-bold">
                           {slot.orderedSpeks.length > 0 && (
@@ -895,11 +916,11 @@ export default function FormRealisasiSulamView() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 w-full">
                   <div className="p-2.5 rounded-xl bg-slate-500/5 dark:bg-slate-500/10 border-2 border-slate-300 dark:border-slate-600 focus-within:border-teal-500 transition-all text-center shadow-2xs">
                     <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-300 block mb-1">
-                      Jumlah Tenaga Kerja (TK)
+                      Jumlah Tenaga Kerja (TK) <b className="text-rose-500">*</b>
                     </span>
                     <input
                       type="number"
-                      min="0"
+                      min="1"
                       value={slot.jumlahTk}
                       onChange={(e) =>
                         updateSlot(slot.id, {
@@ -1028,7 +1049,7 @@ export default function FormRealisasiSulamView() {
                     <td className="py-2.5 px-3 text-center font-bold text-slate-800 dark:text-slate-100">{item.lokasi}</td>
                     <td className="py-2.5 px-3 text-center font-mono text-slate-600 dark:text-slate-300">{item.wilayah || '-'}</td>
                     <td className="py-2.5 px-3 text-center font-mono text-slate-500">
-                      {item.tanggal ? new Date(item.tanggal).toISOString().slice(0, 10) : '-'}
+                      {formatOrderDateDDMMYYYY(item.tanggal)}
                     </td>
                     <td className="py-2.5 px-3 text-center font-semibold text-teal-700 dark:text-teal-300">
                       {item.jenisBibitDrop || '-'}
@@ -1158,7 +1179,7 @@ export default function FormRealisasiSulamView() {
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Jenis Bibit Drop</label>
+                <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Jenis Bibit Drop *</label>
                 <SulamSelectDropdown
                   value={editJenisDrop}
                   options={SPEK_BIBIT_STANDARD_OPTIONS}
@@ -1170,10 +1191,10 @@ export default function FormRealisasiSulamView() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Jumlah TK (Orang)</label>
+                  <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Jumlah TK (Orang) *</label>
                   <input
                     type="number"
-                    min="0"
+                    min="1"
                     value={editJumlahTk}
                     onChange={(e) =>
                       setEditJumlahTk(e.target.value === '' ? '' : Math.max(0, parseInt(e.target.value, 10) || 0))

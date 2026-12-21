@@ -50,6 +50,7 @@ import {
 interface LokasiLookupOption {
   lokasi: string;
   wilayah: string | null;
+  umurForcing?: number | null;
   lastOrderDate?: string | null;
   lastOrderRit?: number | null;
   lastDropDate?: string | null;
@@ -313,6 +314,12 @@ export default function FormOrderSulamView() {
 
   const updateSlot = (slotId: string, patch: Partial<OrderSlotState>) => {
     setSlots((prev) => prev.map((s) => (s.id === slotId ? { ...s, ...patch } : s)));
+    setFormMessage((prev) => {
+      if (!prev || prev.type !== 'error') return prev;
+      const isElLookupMsg =
+        prev.text.includes('melebihi F-5') || prev.text.includes('Form EL Approved');
+      return isElLookupMsg ? prev : null;
+    });
   };
 
   useEffect(() => {
@@ -463,23 +470,18 @@ export default function FormOrderSulamView() {
       ? lokasiList.filter((item) => String(item.wilayah || '').trim().toUpperCase() === lockedWilayah)
       : lokasiList;
 
+    const slotErrors: string[] = [];
     for (let i = 0; i < filled.length; i++) {
       const s = filled[i];
       const cleanLok = s.lokasi.trim().toUpperCase();
       if (!cleanLok) {
-        setFormMessage({
-          type: 'error',
-          text: `Kotak Lokasi #${i + 1}: Lokasi wajib dipilih dari daftar dropdown!`,
-        });
-        return;
+        slotErrors.push(`Kotak Lokasi #${i + 1}: Lokasi wajib dipilih dari daftar dropdown.`);
+        continue;
       }
       const inDropdown = scopedList.some((item) => item.lokasi.trim().toUpperCase() === cleanLok);
       if (!inDropdown) {
-        setFormMessage({
-          type: 'error',
-          text: `Lokasi ${cleanLok}: Hanya dapat memilih lokasi yang tersedia pada daftar dropdown.`,
-        });
-        return;
+        slotErrors.push(`Lokasi ${cleanLok}: Hanya dapat memilih lokasi yang tersedia pada daftar dropdown.`);
+        continue;
       }
       if (s.usiaVal !== null && s.usiaVal > -5) {
         const hasApprovedEl = Boolean(s.approvedEl || approvedElMap[cleanLok]);
@@ -494,21 +496,26 @@ export default function FormOrderSulamView() {
           return;
         }
       }
-      if (!s.tanggalOrder.trim()) {
-        setFormMessage({ type: 'error', text: `Lokasi ${cleanLok}: Tanggal Order wajib dipilih!` });
-        return;
-      }
-      if (!s.kelasBibit.trim()) {
-        setFormMessage({ type: 'error', text: `Lokasi ${cleanLok}: Kelas Bibit wajib dipilih!` });
-        return;
-      }
       if (lockedWilayah && s.wilayah.trim() && s.wilayah.trim().toUpperCase() !== lockedWilayah) {
-        setFormMessage({
-          type: 'error',
-          text: `Lokasi ${cleanLok}: Wilayah ${s.wilayah} di luar wilayah tugas Anda (${lockedWilayah}).`,
-        });
-        return;
+        slotErrors.push(`Lokasi ${cleanLok}: Wilayah ${s.wilayah} di luar wilayah tugas Anda (${lockedWilayah}).`);
+        continue;
       }
+      const missingFields: string[] = [];
+      if (!s.tanggalOrder.trim()) missingFields.push('Tanggal Order');
+      if (!s.kelasBibit.trim()) missingFields.push('Kelas Bibit');
+      if ((Number(s.ritCD) || 0) <= 0) missingFields.push('Rit CD (> 0)');
+      if (!s.keterangan.trim()) missingFields.push('Alasan Sulam');
+      if (missingFields.length > 0) {
+        slotErrors.push(`Lokasi ${cleanLok}: ${missingFields.join(', ')} wajib diisi!`);
+      }
+    }
+
+    if (slotErrors.length > 0) {
+      setFormMessage({
+        type: 'error',
+        text: slotErrors.join(' | '),
+      });
+      return;
     }
 
     try {
@@ -886,7 +893,15 @@ export default function FormOrderSulamView() {
                   {slots.length > 1 && canFormEdit && (
                     <button
                       type="button"
-                      onClick={() => setSlots((prev) => prev.filter((item) => item.id !== slot.id))}
+                      onClick={() => {
+                        setSlots((prev) => prev.filter((item) => item.id !== slot.id));
+                        setFormMessage((prev) => {
+                          if (!prev || prev.type !== 'error') return prev;
+                          const isElLookupMsg =
+                            prev.text.includes('melebihi F-5') || prev.text.includes('Form EL Approved');
+                          return isElLookupMsg ? prev : null;
+                        });
+                      }}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer transition-colors"
                       title="Hapus baris lokasi ini"
                     >
@@ -973,26 +988,38 @@ export default function FormOrderSulamView() {
                                 handleLokasiChange(slot.id, item.lokasi);
                                 setOpenLokasiSlotId(null);
                               }}
-                              className={`w-full px-3 py-2 text-left text-xs hover:bg-emerald-50 dark:hover:bg-emerald-950/40 flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                              className={`w-full px-3 py-2 text-left text-xs hover:bg-emerald-50 dark:hover:bg-emerald-950/40 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 cursor-pointer transition-colors ${
                                 slot.lokasi === item.lokasi
                                   ? 'bg-emerald-50 dark:bg-emerald-950/40 font-bold text-emerald-700 dark:text-emerald-400'
                                   : 'text-slate-700 dark:text-slate-300'
                               }`}
                             >
-                              <span className="font-bold">{item.lokasi}</span>
-                              <div className="flex items-center gap-1 flex-wrap justify-end">
+                              <span className="font-bold shrink-0">{item.lokasi}</span>
+                              <div className="flex items-center gap-1 flex-wrap sm:justify-end">
                                 {(item.lastOrderDate || (item.lastOrderRit ?? 0) > 0) && (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-bold">
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-bold whitespace-nowrap">
                                     Order: {formatShortSulamIndoDate(item.lastOrderDate)} • {item.lastOrderRit ?? 0} Rit
                                   </span>
                                 )}
                                 {(item.lastDropDate || (item.dropRitTotal ?? 0) > 0) && (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 font-bold">
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 font-bold whitespace-nowrap">
                                     Drop: {formatShortSulamIndoDate(item.lastDropDate)} • {item.dropRitTotal ?? 0} Rit
                                   </span>
                                 )}
+                                {item.umurForcing !== null && item.umurForcing !== undefined && (
+                                  <span
+                                    className={`text-[10px] px-1.5 py-0.5 rounded border font-bold whitespace-nowrap ${
+                                      item.umurForcing > -5
+                                        ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                                        : 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                                    }`}
+                                  >
+                                    Umur Forcing {item.umurForcing}
+                                    {item.umurForcing > -5 ? ' (EL)' : ''}
+                                  </span>
+                                )}
                                 {item.wilayah && (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 font-semibold">
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 font-semibold whitespace-nowrap">
                                     {item.wilayah}
                                   </span>
                                 )}
@@ -1152,10 +1179,12 @@ export default function FormOrderSulamView() {
 
                   {/* 5. Rit CD */}
                   <div data-el-tour={`order-rit-${slot.id}`}>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Rit CD</label>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Rit CD <span className="text-rose-500">*</span>
+                    </label>
                     <input
                       type="number"
-                      min="0"
+                      min="1"
                       value={slot.ritCD}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -1170,12 +1199,14 @@ export default function FormOrderSulamView() {
 
                   {/* 6. Alasan Sulam (ke kolom database keteranganMati) */}
                   <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">Alasan Sulam</label>
+                    <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Alasan Sulam <span className="text-rose-500">*</span>
+                    </label>
                     <SulamSelectDropdown
                       value={slot.keterangan}
                       options={ALASAN_SULAM_OPTIONS}
                       onChange={(val) => updateSlot(slot.id, { keterangan: val })}
-                      placeholder=""
+                      placeholder="Pilih Alasan Sulam"
                       triggerClassName="py-2 bg-white dark:bg-slate-800 border"
                     />
                   </div>

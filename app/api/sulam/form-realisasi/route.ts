@@ -176,6 +176,25 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
+      if (!it?.tanggal || !String(it.tanggal).trim() || isNaN(new Date(it.tanggal).getTime())) {
+        return NextResponse.json(
+          { success: false, message: `Baris ${i + 1} (${lokCheck.lokasi}): Tanggal realisasi wajib dipilih!` },
+          { status: 400 }
+        );
+      }
+      if (!it?.jenisBibitDrop || !String(it.jenisBibitDrop).trim()) {
+        return NextResponse.json(
+          { success: false, message: `Baris ${i + 1} (${lokCheck.lokasi}): Jenis Bibit Drop wajib dipilih!` },
+          { status: 400 }
+        );
+      }
+      const nTk = Math.max(0, parseInt(it.jumlahTk, 10) || 0);
+      if (nTk <= 0) {
+        return NextResponse.json(
+          { success: false, message: `Baris ${i + 1} (${lokCheck.lokasi}): Jumlah Tenaga Kerja (TK) wajib diisi dan lebih dari 0!` },
+          { status: 400 }
+        );
+      }
       const nBibit = Math.max(0, parseInt(it.jumlahBibit, 10) || 0);
       if (nBibit <= 0) {
         return NextResponse.json(
@@ -320,9 +339,21 @@ export async function PUT(request: NextRequest) {
     if (!lokCheck.ok) {
       return NextResponse.json({ success: false, message: lokCheck.reason }, { status: 400 });
     }
+    if (!tanggal || !String(tanggal).trim() || isNaN(new Date(tanggal).getTime())) {
+      return NextResponse.json({ success: false, message: 'Tanggal realisasi wajib dipilih!' }, { status: 400 });
+    }
+    if (!jenisBibitDrop || !String(jenisBibitDrop).trim()) {
+      return NextResponse.json({ success: false, message: 'Jenis Bibit Drop wajib dipilih!' }, { status: 400 });
+    }
 
     const nBibit = Math.max(0, parseInt(jumlahBibit, 10) || 0);
     const nTK = Math.max(0, parseInt(jumlahTk, 10) || 0);
+    if (nTK <= 0) {
+      return NextResponse.json(
+        { success: false, message: 'Jumlah Tenaga Kerja (TK) wajib diisi dan lebih dari 0!' },
+        { status: 400 }
+      );
+    }
     if (nBibit <= 0) {
       return NextResponse.json({ success: false, message: 'Jumlah bibit harus lebih dari 0!' }, { status: 400 });
     }

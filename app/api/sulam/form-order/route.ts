@@ -409,6 +409,18 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
+      if ((Number(it?.ritCD) || 0) <= 0) {
+        return NextResponse.json(
+          { success: false, message: `Baris ${i + 1} (${it.lokasi}): Rit CD wajib diisi dan lebih dari 0!` },
+          { status: 400 }
+        );
+      }
+      if (!it?.keterangan || !String(it.keterangan).trim()) {
+        return NextResponse.json(
+          { success: false, message: `Baris ${i + 1} (${it.lokasi}): Alasan Sulam wajib dipilih!` },
+          { status: 400 }
+        );
+      }
       const norm = normalizeSulamTicketItem(it);
       if (!norm) continue;
       const lokCheck = await validateRegisteredSulamLokasi(norm.lokasi);
@@ -979,6 +991,18 @@ export async function PUT(request: NextRequest) {
       }
       if (!it?.kelasBibit || !String(it.kelasBibit).trim()) {
         return NextResponse.json({ success: false, message: `Baris ${i + 1}: Kelas bibit wajib diisi!` }, { status: 400 });
+      }
+      if ((Number(it?.ritCD) || 0) <= 0) {
+        return NextResponse.json(
+          { success: false, message: `Baris ${i + 1} (${it.lokasi}): Rit CD wajib diisi dan lebih dari 0!` },
+          { status: 400 }
+        );
+      }
+      if (!it?.keterangan || !String(it.keterangan).trim()) {
+        return NextResponse.json(
+          { success: false, message: `Baris ${i + 1} (${it.lokasi}): Alasan Sulam wajib dipilih!` },
+          { status: 400 }
+        );
       }
       const norm = normalizeSulamTicketItem(it);
       if (!norm) continue;
