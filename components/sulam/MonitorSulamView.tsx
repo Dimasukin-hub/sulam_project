@@ -977,6 +977,7 @@ export default function MonitorSulamView() {
                           outerRadius={80}
                           paddingAngle={3}
                           stroke="none"
+                          isAnimationActive={false}
                         >
                           {sebaranBibitChart.map((entry, index) => (
                             <Cell key={`donut-${index}`} fill={entry.color} />
@@ -1066,6 +1067,7 @@ export default function MonitorSulamView() {
                       radius={[6, 6, 0, 0]}
                       maxBarSize={36}
                       label={(props: any) => renderCustomBtgBarVal(props, isDark)}
+                      isAnimationActive={false}
                     />
                   </BarChart>
                 </ResponsiveContainer>
@@ -1155,6 +1157,7 @@ export default function MonitorSulamView() {
                       radius={[6, 6, 0, 0]}
                       maxBarSize={28}
                       label={(props: any) => renderCustomBarVal(props, isDark)}
+                      isAnimationActive={false}
                     />
                   )}
                   {showForcingSulam && (
@@ -1167,6 +1170,7 @@ export default function MonitorSulamView() {
                       strokeWidth={isDark ? 2.5 : 3}
                       dot={{ r: 4, fill: isDark ? '#10b981' : '#059669', stroke: isDark ? '#0f172a' : '#ffffff', strokeWidth: 1.5 }}
                       label={(props: any) => renderCustomLineVal(props, isDark)}
+                      isAnimationActive={false}
                     />
                   )}
                 </ComposedChart>
@@ -1226,6 +1230,7 @@ export default function MonitorSulamView() {
                     radius={[8, 8, 0, 0]}
                     maxBarSize={52}
                     label={(props: any) => renderCustomBarVal(props, isDark)}
+                    isAnimationActive={false}
                   >
                     {overallDropVsSulam
                       .filter((d) => {
@@ -1387,13 +1392,13 @@ export default function MonitorSulamView() {
                     wrapperStyle={{ zIndex: 9999, outline: 'none' }}
                   />
                   {showWilayahOrder && (
-                    <Bar yAxisId="left" dataKey="order" name="Order" fill={isDark ? '#3b82f6' : '#2563eb'} radius={[4, 4, 0, 0]} maxBarSize={28} />
+                    <Bar yAxisId="left" dataKey="order" name="Order" fill={isDark ? '#3b82f6' : '#2563eb'} radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
                   )}
                   {showWilayahDrop && (
-                    <Bar yAxisId="left" dataKey="drop" name="Drop" fill={isDark ? '#f59e0b' : '#d97706'} radius={[4, 4, 0, 0]} maxBarSize={28} />
+                    <Bar yAxisId="left" dataKey="drop" name="Drop" fill={isDark ? '#f59e0b' : '#d97706'} radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
                   )}
                   {showWilayahSulam && (
-                    <Bar yAxisId="left" dataKey="sulam" name="Sulam" fill={isDark ? '#10b981' : '#059669'} radius={[4, 4, 0, 0]} maxBarSize={28} />
+                    <Bar yAxisId="left" dataKey="sulam" name="Sulam" fill={isDark ? '#10b981' : '#059669'} radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
                   )}
                   {showWilayahPctDrop && (
                     <Line
@@ -1404,6 +1409,7 @@ export default function MonitorSulamView() {
                       stroke={isDark ? '#06b6d4' : '#0891b2'}
                       strokeWidth={isDark ? 2 : 2.5}
                       dot={{ r: 3.5, fill: isDark ? '#06b6d4' : '#0891b2', stroke: isDark ? '#0f172a' : '#ffffff', strokeWidth: 1.5 }}
+                      isAnimationActive={false}
                     />
                   )}
                   {showWilayahPctSulam && (
@@ -1415,6 +1421,7 @@ export default function MonitorSulamView() {
                       stroke={isDark ? '#8b5cf6' : '#7c3aed'}
                       strokeWidth={isDark ? 2 : 2.5}
                       dot={{ r: 3.5, fill: isDark ? '#8b5cf6' : '#7c3aed', stroke: isDark ? '#0f172a' : '#ffffff', strokeWidth: 1.5 }}
+                      isAnimationActive={false}
                     />
                   )}
                 </ComposedChart>
