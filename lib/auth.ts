@@ -1,3 +1,4 @@
+import { NextResponse } from 'next/server';
 import { prisma } from './prisma';
 import { AllowedMenusMap, sanitizeAllowedMenus } from './menuAccess';
 
@@ -394,5 +395,98 @@ export function buildSessionCookieValue(user: {
     }
   }
   return JSON.stringify(base);
+}
+
+export interface AuthenticatedSessionUser {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  wilayah: string | null;
+  avatar: string | null;
+  allowedMenus: AllowedMenusMap | null;
+}
+
+export type RequireAuthResult =
+  | { user: AuthenticatedSessionUser; response?: never }
+  | { user: null; response: NextResponse };
+
+/**
+ * Parse `ggf_session` cookie and verify the user against the database.
+ * Returns `null` when the cookie is missing, malformed, or the user no longer exists.
+ */
+export async function getAuthenticatedUser(
+  request: Request
+): Promise<AuthenticatedSessionUser | null> {
+  const cookieHeader = request.headers.get('cookie') || '';
+  const match = cookieHeader.match(/(?:^|;\s*)ggf_session=([^;]+)/);
+  if (!match) return null;
+
+  let rawSession: any = null;
+  try {
+    rawSession = JSON.parse(decodeURIComponent(match[1]));
+  } catch {
+    return null;
+  }
+  if (!rawSession || typeof rawSession !== 'object') return null;
+
+  const rawId = typeof rawSession.id === 'number' && rawSession.id > 0 ? rawSession.id : null;
+  const rawEmail =
+    typeof rawSession.email === 'string' && rawSession.email.trim()
+      ? rawSession.email.trim().toLowerCase()
+      : typeof rawSession.name === 'string' && rawSession.name.trim()
+      ? rawSession.name.trim().toLowerCase()
+      : '';
+
+  if (!rawId && !rawEmail) return null;
+
+  const dbUser = await prisma.user.findFirst({
+    where: rawId
+      ? { id: rawId }
+      : {
+          OR: [
+            { email: { equals: rawEmail, mode: 'insensitive' } },
+            { name: { equals: rawEmail, mode: 'insensitive' } },
+          ],
+        },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      role: true,
+      wilayah: true,
+      avatar: true,
+      allowedMenus: true,
+    },
+  });
+
+  if (!dbUser) return null;
+
+  return {
+    id: dbUser.id,
+    name: dbUser.name,
+    email: dbUser.email,
+    role: dbUser.role,
+    wilayah: dbUser.wilayah || null,
+    avatar: dbUser.avatar || null,
+    allowedMenus: sanitizeAllowedMenus(dbUser.allowedMenus),
+  };
+}
+
+/**
+ * Require a verified authenticated session on API routes, returning `401 Unauthorized` otherwise.
+ */
+export async function requireAuthenticatedUser(request: Request): Promise<RequireAuthResult> {
+  const user = await getAuthenticatedUser(request);
+  if (!user) {
+    return {
+      user: null,
+      response: NextResponse.json(
+        { success: false, message: 'Sesi login tidak ditemukan atau tidak valid. Silakan login kembali.' },
+        { status: 401 }
+      ),
+    };
+  }
+  return { user };
 }
 

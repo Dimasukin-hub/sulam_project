@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { requireAuthenticatedUser } from '@/lib/auth';
 import { normalizeSulamWilayah } from '@/lib/sulamClassOptions';
 import { computeListSulamRows, normalizeSulamProsesKey } from '@/lib/listSulamCalculator';
 import { syncAllSulamData } from '@/lib/sulamMasterSync';
@@ -82,6 +83,9 @@ function compareUmurForcingDesc(
 }
 
 export async function GET(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const { searchParams } = new URL(request.url);
     const prosesParam = searchParams.get('proses')?.trim();

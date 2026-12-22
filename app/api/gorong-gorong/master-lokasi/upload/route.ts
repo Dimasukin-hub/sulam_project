@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { verifySulamMasterWrite } from '@/lib/sulamUploadHelper';
 import * as XLSX from 'xlsx';
 import { syncAllSulamData } from '@/lib/sulamMasterSync';
 import { computeMonthsFromTodayWib, resolveMaxForcingDate } from '@/lib/sulamClassOptions';
@@ -51,6 +52,14 @@ function cleanStr(val: any): string | null {
 }
 
 export async function POST(request: NextRequest) {
+  const auth = await verifySulamMasterWrite(request);
+  if (!auth.authorized) {
+    return NextResponse.json(
+      { success: false, message: auth.message || 'Akses ditolak.' },
+      { status: auth.status || 403 }
+    );
+  }
+
   try {
     const formData = await request.formData();
     const file = formData.get('file') as File | null;

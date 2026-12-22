@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { extractSessionUser } from '@/lib/sulamRoleHelper';
+import { getAuthenticatedUser } from '@/lib/auth';
 import {
   canEditMenu,
   getEffectivePortalPermissions,
@@ -41,36 +41,18 @@ export interface ResolvedSulamActor {
 }
 
 /**
- * Resolve the authenticated user from ggf_session cookie and refresh name/role/wilayah/permissions from DB.
+ * Resolve the authenticated user from ggf_session cookie and verify/refresh from DB.
  */
 export async function resolveSulamSessionActor(request: NextRequest): Promise<ResolvedSulamActor | null> {
-  const rawSession = extractSessionUser(request);
-  if (!rawSession) return null;
-  if (rawSession.id || rawSession.name) {
-    const dbUser = await prisma.user.findFirst({
-      where: rawSession.id
-        ? { id: Number(rawSession.id) }
-        : { email: String(rawSession.name).toLowerCase() },
-      select: { id: true, name: true, email: true, role: true, wilayah: true, allowedMenus: true },
-    });
-    if (dbUser) {
-      return {
-        id: dbUser.id,
-        displayName: dbUser.name || dbUser.email,
-        email: dbUser.email,
-        role: dbUser.role,
-        wilayah: dbUser.wilayah ? dbUser.wilayah.trim().toUpperCase() : null,
-        allowedMenus: sanitizeAllowedMenus(dbUser.allowedMenus),
-      };
-    }
-  }
+  const dbUser = await getAuthenticatedUser(request);
+  if (!dbUser) return null;
   return {
-    id: rawSession.id,
-    displayName: rawSession.name || rawSession.role || 'User',
-    email: rawSession.name || '',
-    role: rawSession.role,
-    wilayah: null,
-    allowedMenus: rawSession.allowedMenus,
+    id: dbUser.id,
+    displayName: dbUser.name || dbUser.email,
+    email: dbUser.email,
+    role: dbUser.role,
+    wilayah: dbUser.wilayah ? dbUser.wilayah.trim().toUpperCase() : null,
+    allowedMenus: dbUser.allowedMenus,
   };
 }
 
@@ -147,18 +129,7 @@ export async function isAuthorizedForSulamForm(
     return { allowed, role: actor.role };
   }
 
-  if (fallbackBodyRole) {
-    const allowed =
-      action === 'edit' || action === 'delete'
-        ? isSulamSuperOrAdminRole(fallbackBodyRole)
-        : defaultAllowedRoles.includes(fallbackBodyRole);
-    return {
-      allowed,
-      role: fallbackBodyRole,
-    };
-  }
-
-  return { allowed: action === 'create', role: '' };
+  return { allowed: false, role: '' };
 }
 
 /**

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { requireAuthenticatedUser } from '@/lib/auth';
 import {
   extractRecordId,
   getLockedActorWilayah,
@@ -39,6 +40,9 @@ async function resolveMatchingOrderForReal(
 
 // GET: Ambil daftar riwayat input form realisasi sulam
 export async function GET(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const { lockedWilayah } = await getLockedActorWilayah(request);
     const { searchParams } = new URL(request.url);
@@ -133,6 +137,9 @@ export async function GET(request: NextRequest) {
 
 // POST: Simpan 1 atau banyak transaksi realisasi sulam sekaligus
 export async function POST(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const { allowed } = await isAuthorizedForSulamForm(
       request,
@@ -311,6 +318,9 @@ export async function POST(request: NextRequest) {
 
 // PUT: Edit transaksi Form Realisasi Sulam dan sinkronkan ke MasterDataRealSulam & ListSulam
 export async function PUT(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const { allowed } = await isAuthorizedForSulamForm(
       request,
@@ -475,6 +485,9 @@ export async function PUT(request: NextRequest) {
 
 // DELETE: Hapus transaksi Form Realisasi Sulam dan sinkronkan ulang MasterDataRealSulam & ListSulam
 export async function DELETE(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const { allowed } = await isAuthorizedForSulamForm(
       request,

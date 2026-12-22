@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { ensureDefaultUsersInDb } from '@/lib/auth';
+import { ensureDefaultUsersInDb, requireAuthenticatedUser } from '@/lib/auth';
 import {
   FIELD_WILAYAH_ROLES,
   VALID_USER_ROLES,
@@ -19,72 +19,26 @@ function hasAnyUserMgmtView(session: any): boolean {
   );
 }
 
-async function resolveActorWithDb(session: any) {
-  if (!session) return null;
-  if (session.id || session.name) {
-    const dbUser = await prisma.user.findFirst({
-      where: session.id ? { id: Number(session.id) } : { email: String(session.name).toLowerCase() },
-      select: { id: true, role: true, email: true, allowedMenus: true },
-    });
-    if (dbUser) {
-      return {
-        id: dbUser.id,
-        role: dbUser.role,
-        name: dbUser.email,
-        allowedMenus: sanitizeAllowedMenus(dbUser.allowedMenus),
-      };
-    }
+async function requireUserMgmtAdmin(req: Request) {
+  const auth = await requireAuthenticatedUser(req);
+  if (!auth.user) return { admin: null, response: auth.response };
+  if (!hasAnyUserMgmtView(auth.user)) {
+    return {
+      admin: null,
+      response: NextResponse.json(
+        { success: false, message: 'Akses ditolak. Hanya Admin yang dapat mengakses Manajemen User.' },
+        { status: 403 }
+      ),
+    };
   }
-  return session;
-}
-
-// Helper untuk memeriksa sesi admin dari cookie atau header
-function getAdminSession(req: Request) {
-  try {
-    const cookieHeader = req.headers.get('cookie') || '';
-    const match = cookieHeader.match(/ggf_session=([^;]+)/);
-    if (match) {
-      const session = JSON.parse(decodeURIComponent(match[1]));
-      if (session && hasAnyUserMgmtView(session)) {
-        return {
-          ...session,
-          allowedMenus: sanitizeAllowedMenus(session.allowedMenus),
-        };
-      }
-    }
-
-    const roleHeader = req.headers.get('x-user-role');
-    const userHeader = req.headers.get('x-user-username');
-    const idHeader = req.headers.get('x-user-id');
-    if (roleHeader === 'admin' || roleHeader === 'super_admin') {
-      return {
-        role: roleHeader,
-        name: userHeader || roleHeader,
-        id: idHeader ? parseInt(idHeader, 10) : undefined,
-        allowedMenus: null,
-      };
-    }
-
-    if (process.env.NODE_ENV !== 'production' && !roleHeader) {
-      return { role: 'super_admin', name: 'superadmin', allowedMenus: null };
-    }
-
-    return null;
-  } catch {
-    return null;
-  }
+  return { admin: auth.user, response: undefined };
 }
 
 // GET: Ambil semua data pengguna untuk Admin / Super Admin
 export async function GET(req: Request) {
   try {
-    const admin = getAdminSession(req);
-    if (!admin) {
-      return NextResponse.json(
-        { success: false, message: 'Akses ditolak. Hanya Admin yang dapat mengakses data ini.' },
-        { status: 403 }
-      );
-    }
+    const { admin, response } = await requireUserMgmtAdmin(req);
+    if (!admin) return response!;
 
     await ensureDefaultUsersInDb();
 
@@ -153,14 +107,8 @@ export async function GET(req: Request) {
 // POST: Tambah user baru (Username & Password)
 export async function POST(req: Request) {
   try {
-    const rawSession = getAdminSession(req);
-    const admin = await resolveActorWithDb(rawSession);
-    if (!admin) {
-      return NextResponse.json(
-        { success: false, message: 'Akses ditolak. Hanya Admin yang dapat menambah pengguna.' },
-        { status: 403 }
-      );
-    }
+    const { admin, response } = await requireUserMgmtAdmin(req);
+    if (!admin) return response!;
 
     const canEditAnyUserMgmt =
       admin.role === 'super_admin' ||

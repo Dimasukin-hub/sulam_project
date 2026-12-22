@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAuthenticatedUser } from '@/lib/auth';
 import {
   extractRecordId,
   getDistinctMasterPenginput,
@@ -62,6 +63,9 @@ const DROP_COLUMN_RULES: ExcelColumnRule<DropColKey>[] = [
 
 // GET: Ambil master data drop bibit sulam (10 kolom dengan kalkulasi otomatis)
 export async function GET(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search')?.trim() || '';

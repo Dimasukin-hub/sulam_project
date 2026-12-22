@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAuthenticatedUser } from '@/lib/auth';
 import {
   extractRecordId,
   getDistinctMasterPenginput,
@@ -59,6 +60,9 @@ const ORDER_COLUMN_RULES: ExcelColumnRule<OrderColKey>[] = [
 
 // GET: Ambil data master order sulam (11 kolom)
 export async function GET(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search')?.trim() || '';

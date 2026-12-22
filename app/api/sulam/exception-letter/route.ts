@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { requireAuthenticatedUser } from '@/lib/auth';
 import {
   extractRecordId,
   getLockedActorWilayah,
@@ -43,6 +44,9 @@ async function generateNomorElSequence(): Promise<string> {
 }
 
 export async function GET(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const { lockedWilayah } = await getLockedActorWilayah(request);
     const { searchParams } = new URL(request.url);
@@ -153,6 +157,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const actor = await resolveSulamSessionActor(request);
     const lockedWilayah = actor ? normalizeActorWilayah(actor.role, actor.wilayah) : null;
@@ -657,6 +664,9 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const body = await request.json();
     const { id } = body;
@@ -795,6 +805,9 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const id = await extractRecordId(request);
     if (!id) {

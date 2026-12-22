@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { requireAuthenticatedUser } from '@/lib/auth';
 import {
   FIELD_WILAYAH_ROLES,
   VALID_USER_ROLES,
@@ -22,63 +23,19 @@ function hasAnyUserMgmtView(session: any): boolean {
   );
 }
 
-async function resolveActorWithDb(session: any) {
-  if (!session) return null;
-  if (session.id || session.name) {
-    const dbUser = await prisma.user.findFirst({
-      where: session.id ? { id: Number(session.id) } : { email: String(session.name).toLowerCase() },
-      select: { id: true, role: true, email: true, allowedMenus: true },
-    });
-    if (dbUser) {
-      return {
-        id: dbUser.id,
-        role: dbUser.role,
-        name: dbUser.email,
-        allowedMenus: sanitizeAllowedMenus(dbUser.allowedMenus),
-      };
-    }
+async function requireUserMgmtAdmin(req: Request) {
+  const auth = await requireAuthenticatedUser(req);
+  if (!auth.user) return { admin: null, response: auth.response };
+  if (!hasAnyUserMgmtView(auth.user)) {
+    return {
+      admin: null,
+      response: NextResponse.json(
+        { success: false, message: 'Akses ditolak. Hanya Admin yang dapat mengelola pengguna.' },
+        { status: 403 }
+      ),
+    };
   }
-  return session;
-}
-
-// Helper untuk memeriksa sesi admin dari cookie atau header
-function getAdminSession(req: Request) {
-  try {
-    // 1. Prioritaskan cookie ggf_session agar allowedMenus & permissions terbaca lengkap
-    const cookieHeader = req.headers.get('cookie') || '';
-    const match = cookieHeader.match(/ggf_session=([^;]+)/);
-    if (match) {
-      const session = JSON.parse(decodeURIComponent(match[1]));
-      if (session && hasAnyUserMgmtView(session)) {
-        return {
-          ...session,
-          allowedMenus: sanitizeAllowedMenus(session.allowedMenus),
-        };
-      }
-    }
-
-    // 2. Fallback header x-user-role dari client state
-    const roleHeader = req.headers.get('x-user-role');
-    const userHeader = req.headers.get('x-user-username');
-    const idHeader = req.headers.get('x-user-id');
-    if (roleHeader === 'admin' || roleHeader === 'super_admin') {
-      return {
-        role: roleHeader,
-        name: userHeader || roleHeader,
-        id: idHeader ? parseInt(idHeader, 10) : undefined,
-        allowedMenus: null,
-      };
-    }
-
-    // 3. Fallback jika dalam development / local environment tanpa header eksplisit
-    if (process.env.NODE_ENV !== 'production' && !roleHeader) {
-      return { role: 'super_admin', name: 'superadmin', allowedMenus: null };
-    }
-
-    return null;
-  } catch {
-    return null;
-  }
+  return { admin: auth.user, response: undefined };
 }
 
 // PUT: Update data user atau Reset Password
@@ -87,14 +44,8 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const rawSession = getAdminSession(req);
-    const admin = await resolveActorWithDb(rawSession);
-    if (!admin) {
-      return NextResponse.json(
-        { success: false, message: 'Akses ditolak. Hanya Admin yang dapat mengubah data pengguna.' },
-        { status: 403 }
-      );
-    }
+    const { admin, response } = await requireUserMgmtAdmin(req);
+    if (!admin) return response!;
 
     const canEditAnyUserMgmt =
       admin.role === 'super_admin' ||
@@ -313,14 +264,8 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const rawSession = getAdminSession(req);
-    const admin = await resolveActorWithDb(rawSession);
-    if (!admin) {
-      return NextResponse.json(
-        { success: false, message: 'Akses ditolak. Hanya Admin yang dapat menghapus pengguna.' },
-        { status: 403 }
-      );
-    }
+    const { admin, response } = await requireUserMgmtAdmin(req);
+    if (!admin) return response!;
 
     const canEditAnyUserMgmt =
       admin.role === 'super_admin' ||
@@ -354,12 +299,7 @@ export async function DELETE(
     }
 
     // Cegah admin/super_admin menghapus akunnya sendiri
-    const authUserId = req.headers.get('x-user-id') ? parseInt(req.headers.get('x-user-id')!, 10) : admin.id;
-    const authUsername = (req.headers.get('x-user-username') || admin.name || '').trim().toLowerCase();
-    const isSelf = (authUserId && authUserId === userId) ||
-                   (authUsername && (existingUser.email.toLowerCase() === authUsername || existingUser.name.toLowerCase() === authUsername));
-
-    if (isSelf) {
+    if (admin.id === userId) {
       return NextResponse.json(
         { success: false, message: 'Anda tidak dapat menghapus akun Anda sendiri yang sedang aktif.' },
         { status: 400 }

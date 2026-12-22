@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { requireAuthenticatedUser } from '@/lib/auth';
 import {
   extractRecordId,
   getLockedActorWilayah,
@@ -193,6 +194,9 @@ const APPROVAL_LEVEL_LABEL: Record<1 | 2 | 3, string> = {
 
 // GET: Ambil daftar tiket order sulam (dengan periode tahun/bulan, pencarian, filter status, wilayah, & PIC approval)
 export async function GET(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const { lockedWilayah } = await getLockedActorWilayah(request);
     const { searchParams } = new URL(request.url);
@@ -344,6 +348,9 @@ export async function GET(request: NextRequest) {
 
 // POST: Buat 1 atau banyak form order sulam sekaligus oleh User Wilayah
 export async function POST(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const actor = await resolveSulamSessionActor(request);
     const lockedWilayah = actor ? normalizeActorWilayah(actor.role, actor.wilayah) : null;
@@ -900,6 +907,9 @@ export async function PATCH(request: NextRequest) {
 
 // PUT: Edit data tiket Form Order Sulam (termasuk saat mode Revisi) dan sinkronkan ke MasterDataOrderSulam & ListSulam
 export async function PUT(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const body = await request.json();
     const { id, lokasi, wilayah, usia, kelasBibit, ritCD, keterangan } = body;
@@ -1092,6 +1102,9 @@ export async function PUT(request: NextRequest) {
 
 // DELETE: Hapus tiket Form Order Sulam dan sinkronkan ke MasterDataOrderSulam & ListSulam
 export async function DELETE(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const { allowed } = await isAuthorizedForSulamForm(
       request,

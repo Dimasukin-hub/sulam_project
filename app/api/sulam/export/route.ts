@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAuthenticatedUser } from '@/lib/auth';
 import ExcelJS from 'exceljs';
 import { computeListSulamRows, filterAndSortListSulamRows } from '@/lib/listSulamCalculator';
 import { parseSulamPeriodParams } from '@/lib/sulamClassOptions';
@@ -66,6 +67,9 @@ function parseOptionalInt(val: string | null): number | null {
 }
 
 export async function GET(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const { searchParams } = new URL(request.url);
     const proses = searchParams.get('proses')?.trim() || '';

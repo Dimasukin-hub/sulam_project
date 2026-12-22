@@ -170,6 +170,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (data.success && data.user) {
           setUser(data.user);
           localStorage.setItem('ggf_auth_user', JSON.stringify(data.user));
+        } else {
+          const isWaFlow =
+            typeof window !== 'undefined' &&
+            (window.location.pathname.startsWith('/wa-approval') ||
+              new URLSearchParams(window.location.search).has('wa_token'));
+          if (!isWaFlow) {
+            setUser(null);
+            localStorage.removeItem('ggf_auth_user');
+          }
         }
       })
       .catch((err) => console.warn('Auth check warning:', err))

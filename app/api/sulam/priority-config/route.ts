@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAuthenticatedUser } from '@/lib/auth';
 import {
   isAuthorizedForSulamForm,
   resolveSulamSessionActor,
@@ -12,7 +13,10 @@ import {
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const settings = await loadSulamPrioritySettings();
     return NextResponse.json({
@@ -29,6 +33,9 @@ export async function GET() {
 }
 
 export async function PUT(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   const { allowed } = await isAuthorizedForSulamForm(
     request,
     'monitor_sulam',
@@ -61,6 +68,9 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   const { allowed } = await isAuthorizedForSulamForm(
     request,
     'monitor_sulam',

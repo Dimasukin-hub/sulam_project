@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { requireAuthenticatedUser } from '@/lib/auth';
 import {
   extractRecordId,
   getLockedActorWilayah,
@@ -225,6 +226,9 @@ async function findLinkedMasterDropRows(existing: {
 
 // GET: Ambil daftar riwayat input form drop sulam
 export async function GET(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const { lockedWilayah } = await getLockedActorWilayah(request);
     const { searchParams } = new URL(request.url);
@@ -324,6 +328,9 @@ export async function GET(request: NextRequest) {
 
 // POST: Simpan 1 atau banyak transaksi drop sulam sekaligus
 export async function POST(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const { allowed } = await isAuthorizedForSulamForm(
       request,
@@ -505,6 +512,9 @@ export async function POST(request: NextRequest) {
 
 // PUT: Edit data transaksi Form Drop Sulam dan sinkronkan ke MasterDataDropBibitSulam & ListSulam
 export async function PUT(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const { allowed } = await isAuthorizedForSulamForm(
       request,
@@ -654,6 +664,9 @@ export async function PUT(request: NextRequest) {
 
 // DELETE: Hapus transaksi Form Drop Sulam dan sinkronkan ulang MasterDataDropBibitSulam & ListSulam
 export async function DELETE(request: NextRequest) {
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.user) return auth.response;
+
   try {
     const { allowed } = await isAuthorizedForSulamForm(
       request,
