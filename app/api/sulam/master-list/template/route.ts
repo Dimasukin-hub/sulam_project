@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAuthenticatedUser } from '@/lib/auth';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,11 +44,15 @@ export async function GET(request: Request) {
       },
     ];
 
-    const ws = XLSX.utils.json_to_sheet(templateData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Template List Sulam');
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Template List Sulam');
+    const headers = Object.keys(templateData[0]);
+    ws.addRow(headers);
+    for (const row of templateData) {
+      ws.addRow(headers.map((h) => (row as Record<string, any>)[h]));
+    }
 
-    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
     return new NextResponse(buf, {
       status: 200,
       headers: {

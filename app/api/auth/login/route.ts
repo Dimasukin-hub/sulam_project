@@ -1,10 +1,16 @@
 import { NextResponse } from 'next/server';
 import { buildSessionCookieValue, findUserByEmail } from '@/lib/auth';
+import {
+  checkLoginRateLimit,
+  clearLoginFailures,
+  extractClientIp,
+  recordLoginFailure,
+} from '@/lib/rateLimit';
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const identifier = body.email || body.username || body.identifier;
+    const identifier = String(body.email || body.username || body.identifier || '').trim();
     const password = body.password;
 
     if (!identifier || !password) {
@@ -14,14 +20,31 @@ export async function POST(req: Request) {
       );
     }
 
+    const clientIp = extractClientIp(req);
+    const rateCheck = checkLoginRateLimit(clientIp, identifier);
+    if (!rateCheck.allowed) {
+      return NextResponse.json(
+        { success: false, message: rateCheck.message },
+        {
+          status: 429,
+          headers: rateCheck.retryAfterSeconds
+            ? { 'Retry-After': String(rateCheck.retryAfterSeconds) }
+            : undefined,
+        }
+      );
+    }
+
     const user = await findUserByEmail(identifier);
 
     if (!user || user.password !== password) {
+      recordLoginFailure(clientIp, identifier);
       return NextResponse.json(
         { success: false, message: 'Username/Email atau password salah.' },
         { status: 401 }
       );
     }
+
+    clearLoginFailures(clientIp, identifier);
 
     // Return user info (tanpa password)
     const authData = {

@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { verifySulamMasterWrite } from '@/lib/sulamUploadHelper';
-import * as XLSX from 'xlsx';
+import {
+  getWorksheetBounds,
+  getWorksheetCellValue,
+  loadExcelWorkbook,
+  validateExcelUploadFile,
+} from '@/lib/excelReader';
 import { syncAllSulamData } from '@/lib/sulamMasterSync';
 import { computeMonthsFromTodayWib, resolveMaxForcingDate } from '@/lib/sulamClassOptions';
 
@@ -66,37 +71,38 @@ export async function POST(request: NextRequest) {
     const mode = (formData.get('mode') as string) || 'full_replace';
     const isPartial = mode === 'partial';
 
-    if (!file) {
-      return NextResponse.json({ success: false, message: 'Berkas Excel wajib diunggah!' }, { status: 400 });
+    const fileCheck = validateExcelUploadFile(file);
+    if (!fileCheck.ok) {
+      return fileCheck.response;
     }
 
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const wb = XLSX.read(buffer, { type: 'buffer' });
-    const sheetNames = wb.SheetNames;
-    if (!sheetNames || sheetNames.length === 0) {
+    const buffer = Buffer.from(await fileCheck.file.arrayBuffer());
+    const wb = await loadExcelWorkbook(buffer);
+    if (!wb.worksheets || wb.worksheets.length === 0) {
       return NextResponse.json({ success: false, message: 'Berkas Excel tidak memuat lembar kerja!' }, { status: 400 });
     }
 
     // Cari sheet Status Lokasi
-    const sheetName =
-      sheetNames.find((s) => s.toLowerCase().includes('status') || s.toLowerCase().includes('lokasi')) ||
-      sheetNames[0];
-    const ws = wb.Sheets[sheetName];
-    if (!ws || !ws['!ref']) {
+    const ws =
+      wb.worksheets.find((s) => {
+        const lower = s.name.toLowerCase();
+        return lower.includes('status') || lower.includes('lokasi');
+      }) || wb.worksheets[0];
+    if (!ws || ws.rowCount === 0) {
       return NextResponse.json({ success: false, message: 'Lembar kerja kosong!' }, { status: 400 });
     }
 
-    const range = XLSX.utils.decode_range(ws['!ref']);
+    const { maxRow0, maxCol0 } = getWorksheetBounds(ws);
 
     // Deteksi baris header
     let headerRow = -1;
     let colMap: Record<string, number> = {};
 
-    for (let r = range.s.r; r <= Math.min(range.s.r + 10, range.e.r); r++) {
-      for (let c = range.s.c; c <= range.e.c; c++) {
-        const cell = ws[XLSX.utils.encode_cell({ r, c })];
-        if (!cell || cell.v == null) continue;
-        const text = String(cell.v).trim().toLowerCase();
+    for (let r = 0; r <= Math.min(10, maxRow0); r++) {
+      for (let c = 0; c <= maxCol0; c++) {
+        const val = getWorksheetCellValue(ws, r, c);
+        if (val == null) continue;
+        const text = String(val).trim().toLowerCase();
         if (text === 'lokasi' || text === 'petak') {
           headerRow = r;
           break;
@@ -111,10 +117,10 @@ export async function POST(request: NextRequest) {
     }
 
     // Mapping kolom header
-    for (let c = range.s.c; c <= range.e.c; c++) {
-      const cell = ws[XLSX.utils.encode_cell({ r: headerRow, c })];
-      if (!cell || cell.v == null) continue;
-      const text = String(cell.v).trim().toLowerCase();
+    for (let c = 0; c <= maxCol0; c++) {
+      const val = getWorksheetCellValue(ws, headerRow, c);
+      if (val == null) continue;
+      const text = String(val).trim().toLowerCase();
 
       if (text === 'lokasi' || text === 'petak') colMap.lokasi = c;
       else if (text === 'wilayah' || text === 'struc plant' || text === 'strucplant' || text === 'wil') colMap.strucPlant = c;
@@ -156,9 +162,9 @@ export async function POST(request: NextRequest) {
 
     let startRow = headerRow + 1;
     // Lewati baris nomor urut kolom jika ada (1, 2, 3...)
-    if (startRow <= range.e.r) {
-      const checkCell = ws[XLSX.utils.encode_cell({ r: startRow, c: colMap.lokasi })];
-      const val = checkCell && checkCell.v != null ? String(checkCell.v).trim() : '';
+    if (startRow <= maxRow0) {
+      const checkVal = getWorksheetCellValue(ws, startRow, colMap.lokasi);
+      const val = checkVal != null ? String(checkVal).trim() : '';
       if (val === '1' || val === '2') {
         startRow++;
       }
@@ -166,14 +172,14 @@ export async function POST(request: NextRequest) {
 
     const getVal = (r: number, col?: number) => {
       if (col === undefined || col < 0) return null;
-      const cell = ws[XLSX.utils.encode_cell({ r, c: col })];
-      return cell && cell.v != null ? cell.v : null;
+      const val = getWorksheetCellValue(ws, r, col);
+      return val != null ? val : null;
     };
 
     const parsedRecords: any[] = [];
     const seenLokasi = new Set<string>();
 
-    for (let r = startRow; r <= range.e.r; r++) {
+    for (let r = startRow; r <= maxRow0; r++) {
       const rawLok = getVal(r, colMap.lokasi);
       if (!rawLok) continue;
       const lokasi = String(rawLok).trim().toUpperCase();

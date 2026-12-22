@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import * as XLSX from 'xlsx';
+import type ExcelJS from 'exceljs';
+import {
+  loadExcelWorkbook,
+  validateExcelUploadFile,
+  worksheetTo2DArray,
+} from '@/lib/excelReader';
 import { canEditMenu } from '@/lib/menuAccess';
 import { resolveSulamSessionActor } from '@/lib/sulamFormSync';
 
@@ -216,29 +221,25 @@ export async function readExcelSheetRows(
   file: File | null,
   preferredSheetMatch: (sheetNameLower: string) => boolean
 ): Promise<{ rows?: any[][]; errorResponse?: NextResponse }> {
-  if (!file) {
-    return {
-      errorResponse: NextResponse.json(
-        { success: false, message: 'Berkas Excel wajib diunggah!' },
-        { status: 400 }
-      ),
-    };
+  const fileCheck = validateExcelUploadFile(file);
+  if (!fileCheck.ok) {
+    return { errorResponse: fileCheck.response };
   }
 
-  let wb: XLSX.WorkBook;
+  let wb: ExcelJS.Workbook;
   try {
-    const buffer = Buffer.from(await file.arrayBuffer());
-    wb = XLSX.read(buffer, { type: 'buffer' });
+    const buffer = Buffer.from(await fileCheck.file.arrayBuffer());
+    wb = await loadExcelWorkbook(buffer);
   } catch {
     return {
       errorResponse: NextResponse.json(
-        { success: false, message: 'File tidak dapat dibaca sebagai workbook Excel (.xlsx/.xls).' },
+        { success: false, message: 'File tidak dapat dibaca sebagai workbook Excel (.xlsx).' },
         { status: 400 }
       ),
     };
   }
 
-  if (!wb.SheetNames || wb.SheetNames.length === 0) {
+  if (!wb.worksheets || wb.worksheets.length === 0) {
     return {
       errorResponse: NextResponse.json(
         { success: false, message: 'Berkas Excel tidak memiliki lembar kerja!' },
@@ -247,10 +248,10 @@ export async function readExcelSheetRows(
     };
   }
 
-  const sheetName =
-    wb.SheetNames.find((name) => preferredSheetMatch(name.toLowerCase())) || wb.SheetNames[0];
-  const ws = wb.Sheets[sheetName];
-  if (!ws || !ws['!ref']) {
+  const ws =
+    wb.worksheets.find((sheet) => preferredSheetMatch(sheet.name.toLowerCase())) ||
+    wb.worksheets[0];
+  if (!ws || ws.rowCount === 0) {
     return {
       errorResponse: NextResponse.json(
         { success: false, message: 'Lembar kerja Excel kosong!' },
@@ -259,7 +260,7 @@ export async function readExcelSheetRows(
     };
   }
 
-  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true }) as any[][];
+  const rows = worksheetTo2DArray(ws);
   if (!Array.isArray(rows) || rows.length < 2) {
     return {
       errorResponse: NextResponse.json(
