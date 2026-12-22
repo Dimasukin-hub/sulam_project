@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   CheckSquare,
   Send,
@@ -23,6 +23,7 @@ import {
 import { useAuth } from '@/components/AuthProvider';
 import DeleteConfirmationModal from '@/components/DeleteConfirmationModal';
 import SulamSelectDropdown, { SulamSelectBadge } from '@/components/sulam/SulamSelectDropdown';
+import SulamPaginationFooter from '@/components/sulam/SulamPaginationFooter';
 import {
   formatOrderDateDDMMYYYY,
   normalizeSpekBibitLabel,
@@ -128,6 +129,11 @@ export default function FormRealisasiSulamView() {
   const [formMessage, setFormMessage] = useState<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null);
   const [realHistory, setRealHistory] = useState<any[]>([]);
   const [isHistoryLoading, setIsHistoryLoading] = useState(true);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyTotalPages, setHistoryTotalPages] = useState(1);
+  const historyPageRef = useRef(1);
+  const historyReqIdRef = useRef(0);
+  const HISTORY_PAGE_SIZE = 25;
 
   // Edit & Delete states
   const [editingItem, setEditingItem] = useState<any | null>(null);
@@ -155,11 +161,15 @@ export default function FormRealisasiSulamView() {
   }
 
   useEffect(() => {
+    historyPageRef.current = historyPage;
+    fetchRealHistory(historyPage);
+  }, [lockedWilayah, historyPage]);
+
+  useEffect(() => {
     fetchLokasiOptions();
-    fetchRealHistory();
     const handleSync = () => {
       fetchLokasiOptions();
-      fetchRealHistory();
+      fetchRealHistory(historyPageRef.current);
     };
     window.addEventListener('sulam_updated', handleSync);
     window.addEventListener('master_data_updated', handleSync);
@@ -183,23 +193,41 @@ export default function FormRealisasiSulamView() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  async function fetchRealHistory() {
+  async function fetchRealHistory(targetPage = historyPageRef.current) {
+    const reqId = ++historyReqIdRef.current;
+    const safeTargetPage = Math.max(1, targetPage);
     setIsHistoryLoading(true);
     try {
-      const params = new URLSearchParams({ limit: '30' });
+      const params = new URLSearchParams({
+        page: String(safeTargetPage),
+        limit: String(HISTORY_PAGE_SIZE),
+      });
       if (lockedWilayah) params.set('wilayah', lockedWilayah);
       const res = await fetch(`/api/sulam/form-realisasi?${params.toString()}`);
       const json = await res.json();
+      if (reqId !== historyReqIdRef.current) return;
       if (json.success && Array.isArray(json.data)) {
+        const nextTotalPages = Math.max(1, Number(json.pagination?.totalPages || 1));
+        setHistoryTotalPages(nextTotalPages);
+        // Jaga agar saat item terakhir di halaman > 1 terhapus, halaman otomatis mundur ke totalPages terakhir
+        if (safeTargetPage > nextTotalPages) {
+          historyPageRef.current = nextTotalPages;
+          setHistoryPage(nextTotalPages);
+          return;
+        }
         const list = lockedWilayah
           ? json.data.filter((d: any) => String(d.wilayah || '').trim().toUpperCase() === lockedWilayah)
           : json.data;
         setRealHistory(list);
       }
     } catch (e) {
-      console.error('Error fetching real history:', e);
+      if (reqId === historyReqIdRef.current) {
+        console.error('Error fetching real history:', e);
+      }
     } finally {
-      setIsHistoryLoading(false);
+      if (reqId === historyReqIdRef.current) {
+        setIsHistoryLoading(false);
+      }
     }
   }
 
@@ -412,7 +440,12 @@ export default function FormRealisasiSulamView() {
       });
 
       setSlots([createEmptyRealSlot(), createEmptyRealSlot(), createEmptyRealSlot()]);
-      fetchRealHistory();
+      historyPageRef.current = 1;
+      if (historyPage !== 1) {
+        setHistoryPage(1);
+      } else {
+        fetchRealHistory(1);
+      }
       fetchLokasiOptions();
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('sulam_updated'));
@@ -493,7 +526,7 @@ export default function FormRealisasiSulamView() {
       }
       setFormMessage({ type: 'success', text: json.message || 'Data Form Realisasi Sulam berhasil diperbarui.' });
       setEditingItem(null);
-      fetchRealHistory();
+      fetchRealHistory(historyPageRef.current);
       fetchLokasiOptions();
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('sulam_updated'));
@@ -520,7 +553,7 @@ export default function FormRealisasiSulamView() {
       }
       setFormMessage({ type: 'success', text: json.message || 'Data Form Realisasi Sulam berhasil dihapus.' });
       setDeletingItem(null);
-      fetchRealHistory();
+      fetchRealHistory(historyPageRef.current);
       fetchLokasiOptions();
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('sulam_updated'));
@@ -1012,91 +1045,105 @@ export default function FormRealisasiSulamView() {
           </p>
         </div>
 
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
-          <table className="w-full text-xs text-center">
-            <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 font-extrabold border-b border-slate-200 dark:border-slate-700">
-              <tr>
-                <th className="py-2.5 px-3 text-center w-12">No</th>
-                <th className="py-2.5 px-3 text-center">Lokasi</th>
-                <th className="py-2.5 px-3 text-center">Wilayah</th>
-                <th className="py-2.5 px-3 text-center">Tanggal</th>
-                <th className="py-2.5 px-3 text-center">Jenis Bibit Drop</th>
-                <th className="py-2.5 px-3 text-center">Jumlah TK</th>
-                <th className="py-2.5 px-3 text-center">Jumlah Bibit (Btg)</th>
-                <th className="py-2.5 px-3 text-center">Estimasi Rit</th>
-                <th className="py-2.5 px-3 text-center">Nama Penginput</th>
-                {canShowActionCol && <th className="py-2.5 px-3 text-center w-36">Aksi</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {isHistoryLoading ? (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-center">
+              <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 font-extrabold border-b border-slate-200 dark:border-slate-700">
                 <tr>
-                  <td colSpan={canShowActionCol ? 10 : 9} className="py-8 text-center text-slate-400">
-                    <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-teal-600" />
-                    <span>Memuat riwayat transaksi realisasi...</span>
-                  </td>
+                  <th className="py-2.5 px-3 text-center w-12">No</th>
+                  <th className="py-2.5 px-3 text-center">Lokasi</th>
+                  <th className="py-2.5 px-3 text-center">Wilayah</th>
+                  <th className="py-2.5 px-3 text-center">Tanggal</th>
+                  <th className="py-2.5 px-3 text-center">Jenis Bibit Drop</th>
+                  <th className="py-2.5 px-3 text-center">Jumlah TK</th>
+                  <th className="py-2.5 px-3 text-center">Jumlah Bibit (Btg)</th>
+                  <th className="py-2.5 px-3 text-center">Estimasi Rit</th>
+                  <th className="py-2.5 px-3 text-center">Nama Penginput</th>
+                  {canShowActionCol && <th className="py-2.5 px-3 text-center w-36">Aksi</th>}
                 </tr>
-              ) : realHistory.length === 0 ? (
-                <tr>
-                  <td colSpan={canShowActionCol ? 10 : 9} className="py-8 text-center text-slate-400">
-                    Belum ada riwayat realisasi sulam yang tersimpan.
-                  </td>
-                </tr>
-              ) : (
-                realHistory.map((item, idx) => (
-                  <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
-                    <td className="py-2.5 px-3 text-center font-mono text-slate-400">{idx + 1}</td>
-                    <td className="py-2.5 px-3 text-center font-bold text-slate-800 dark:text-slate-100">{item.lokasi}</td>
-                    <td className="py-2.5 px-3 text-center font-mono text-slate-600 dark:text-slate-300">{item.wilayah || '-'}</td>
-                    <td className="py-2.5 px-3 text-center font-mono text-slate-500">
-                      {formatOrderDateDDMMYYYY(item.tanggal)}
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {isHistoryLoading ? (
+                  <tr>
+                    <td colSpan={canShowActionCol ? 10 : 9} className="py-8 text-center text-slate-400">
+                      <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-teal-600" />
+                      <span>Memuat riwayat transaksi realisasi...</span>
                     </td>
-                    <td className="py-2.5 px-3 text-center font-semibold text-teal-700 dark:text-teal-300">
-                      {item.jenisBibitDrop || '-'}
-                    </td>
-                    <td className="py-2.5 px-3 text-center font-mono font-semibold text-slate-700 dark:text-slate-300">
-                      {item.jumlahTk ? `${item.jumlahTk} Org` : '-'}
-                    </td>
-                    <td className="py-2.5 px-3 text-center font-mono font-extrabold text-teal-600 dark:text-teal-400 bg-teal-50/40 dark:bg-teal-950/20">
-                      {item.jumlahBibit ? Number(item.jumlahBibit).toLocaleString('id-ID') : 0}
-                    </td>
-                    <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-600 dark:text-slate-400">
-                      ~{Math.max(1, Math.ceil(Number(item.jumlahBibit || 0) / 2000))} Rit
-                    </td>
-                    <td className="py-2.5 px-3 text-center font-semibold text-slate-600 dark:text-slate-300">
-                      {item.namaPenginput || '-'}
-                    </td>
-                    {canShowActionCol && (
-                      <td className="py-2.5 px-3 text-center">
-                        <div className="inline-flex items-center gap-1.5">
-                          {canEditReal && (
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(item)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 font-bold text-[11px] transition-colors cursor-pointer"
-                            >
-                              <Pencil className="w-3 h-3" />
-                              <span>Edit</span>
-                            </button>
-                          )}
-                          {canDeleteReal && (
-                            <button
-                              type="button"
-                              onClick={() => setDeletingItem(item)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 font-bold text-[11px] transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                              <span>Hapus</span>
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    )}
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : realHistory.length === 0 ? (
+                  <tr>
+                    <td colSpan={canShowActionCol ? 10 : 9} className="py-8 text-center text-slate-400">
+                      Belum ada riwayat realisasi sulam yang tersimpan.
+                    </td>
+                  </tr>
+                ) : (
+                  realHistory.map((item, idx) => (
+                    <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
+                      <td className="py-2.5 px-3 text-center font-mono text-slate-400">
+                        {(historyPage - 1) * HISTORY_PAGE_SIZE + idx + 1}
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-bold text-slate-800 dark:text-slate-100">{item.lokasi}</td>
+                      <td className="py-2.5 px-3 text-center font-mono text-slate-600 dark:text-slate-300">{item.wilayah || '-'}</td>
+                      <td className="py-2.5 px-3 text-center font-mono text-slate-500">
+                        {formatOrderDateDDMMYYYY(item.tanggal)}
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-semibold text-teal-700 dark:text-teal-300">
+                        {item.jenisBibitDrop || '-'}
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-mono font-semibold text-slate-700 dark:text-slate-300">
+                        {item.jumlahTk ? `${item.jumlahTk} Org` : '-'}
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-mono font-extrabold text-teal-600 dark:text-teal-400 bg-teal-50/40 dark:bg-teal-950/20">
+                        {item.jumlahBibit ? Number(item.jumlahBibit).toLocaleString('id-ID') : 0}
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-600 dark:text-slate-400">
+                        ~{Math.max(1, Math.ceil(Number(item.jumlahBibit || 0) / 2000))} Rit
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-semibold text-slate-600 dark:text-slate-300">
+                        {item.namaPenginput || '-'}
+                      </td>
+                      {canShowActionCol && (
+                        <td className="py-2.5 px-3 text-center">
+                          <div className="inline-flex items-center gap-1.5">
+                            {canEditReal && (
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(item)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 font-bold text-[11px] transition-colors cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>Edit</span>
+                              </button>
+                            )}
+                            {canDeleteReal && (
+                              <button
+                                type="button"
+                                onClick={() => setDeletingItem(item)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 font-bold text-[11px] transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Hapus</span>
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <SulamPaginationFooter
+            page={historyPage}
+            totalPages={historyTotalPages}
+            loading={isHistoryLoading}
+            onPageChange={(nextPage) => {
+              historyPageRef.current = nextPage;
+              setHistoryPage(nextPage);
+            }}
+          />
         </div>
       </div>
 
