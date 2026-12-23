@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { requireAuthenticatedUser, setSessionCookie } from '@/lib/auth';
+import { encryptPassword, requireAuthenticatedUser, setSessionCookie } from '@/lib/auth';
 import { sanitizeAllowedMenus } from '@/lib/menuAccess';
 
 export async function PUT(req: Request) {
@@ -14,7 +14,16 @@ export async function PUT(req: Request) {
     const updateData: any = {};
     if (name && name.trim()) updateData.name = name.trim();
     if (email && email.trim()) updateData.email = email.trim();
-    if (password && password.trim()) updateData.password = password.trim();
+    if (password && String(password).trim()) {
+      const cleanPassword = String(password).trim();
+      if (cleanPassword.length < 8) {
+        return NextResponse.json(
+          { success: false, message: 'Password minimal 8 karakter.' },
+          { status: 400 }
+        );
+      }
+      updateData.password = encryptPassword(cleanPassword);
+    }
     if (avatar !== undefined) updateData.avatar = avatar;
 
     const user = await prisma.user.update({

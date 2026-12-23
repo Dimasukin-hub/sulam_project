@@ -1,5 +1,11 @@
 import { NextResponse } from 'next/server';
-import { findUserByEmail, setSessionCookie } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+import {
+  encryptPassword,
+  findUserByEmail,
+  setSessionCookie,
+  verifyUserPassword,
+} from '@/lib/auth';
 import {
   checkLoginRateLimit,
   clearLoginFailures,
@@ -35,13 +41,25 @@ export async function POST(req: Request) {
     }
 
     const user = await findUserByEmail(identifier);
+    const pwCheck = user
+      ? verifyUserPassword(user.password, String(password))
+      : { valid: false, needsMigration: false };
 
-    if (!user || user.password !== password) {
+    if (!user || !pwCheck.valid) {
       recordLoginFailure(clientIp, identifier);
       return NextResponse.json(
         { success: false, message: 'Username/Email atau password salah' },
         { status: 401 }
       );
+    }
+
+    if (pwCheck.needsMigration && typeof user.id === 'number' && user.id > 0) {
+      await prisma.user
+        .update({
+          where: { id: user.id },
+          data: { password: encryptPassword(String(password)) },
+        })
+        .catch(() => null);
     }
 
     clearLoginFailures(clientIp, identifier);

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { ensureDefaultUsersInDb, requireAuthenticatedUser } from '@/lib/auth';
+import { decryptPassword, encryptPassword, ensureDefaultUsersInDb, requireAuthenticatedUser } from '@/lib/auth';
 import {
   FIELD_WILAYAH_ROLES,
   VALID_USER_ROLES,
@@ -84,7 +84,7 @@ export async function GET(req: Request) {
           id: u.id,
           name: u.name,
           username: u.email,
-          password: isSuper ? u.password : undefined,
+          password: isSuper ? decryptPassword(u.password) : undefined,
           role: u.role,
           wilayah: effectiveWilayah,
           avatar: u.avatar,
@@ -193,7 +193,7 @@ export async function POST(req: Request) {
       data: {
         name: cleanName,
         email: cleanUsername,
-        password: rawPassword.trim(),
+        password: encryptPassword(rawPassword.trim()),
         role: role,
         wilayah: cleanWilayah,
       },

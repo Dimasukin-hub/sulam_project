@@ -164,7 +164,7 @@ export async function ensureDefaultUsersInDb() {
         data: {
           name: 'Super Admin',
           email: 'superadmin',
-          password: 'superadmin123',
+          password: encryptPassword('superadmin123'),
           role: 'super_admin',
         },
       });
@@ -185,7 +185,7 @@ export async function ensureDefaultUsersInDb() {
         data: {
           name: 'admin',
           email: 'admin',
-          password: 'admin123',
+          password: encryptPassword('admin123'),
           role: 'admin',
         },
       });
@@ -206,7 +206,7 @@ export async function ensureDefaultUsersInDb() {
         data: {
           name: 'user',
           email: 'user',
-          password: 'user123',
+          password: encryptPassword('user123'),
           role: 'user',
         },
       });
@@ -222,7 +222,7 @@ export async function ensureDefaultUsersInDb() {
         data: {
           name: 'User Wilayah',
           email: 'wilayah',
-          password: 'wilayah123',
+          password: encryptPassword('wilayah123'),
           role: 'user_wilayah',
         },
       });
@@ -238,7 +238,7 @@ export async function ensureDefaultUsersInDb() {
         data: {
           name: 'User FE',
           email: 'fe',
-          password: 'fe123',
+          password: encryptPassword('fe123'),
           role: 'user_fe',
         },
       });
@@ -263,7 +263,7 @@ export async function ensureDefaultUsersInDb() {
           data: {
             name: mu.name,
             email: mu.email,
-            password: mu.password,
+            password: encryptPassword(mu.password),
             role: mu.role,
           },
         });
@@ -333,13 +333,14 @@ export async function createUser(data: {
 }) {
   const cleanEmail = data.email.toLowerCase().trim();
   const cleanName = data.name.trim();
+  const encryptedPassword = encryptPassword(data.password);
 
   try {
     const created = await prisma.user.create({
       data: {
         name: cleanName,
         email: cleanEmail,
-        password: data.password,
+        password: encryptedPassword,
         role: data.role,
       },
     });
@@ -369,6 +370,7 @@ export async function createUser(data: {
 }
 
 const SESSION_COOKIE_MAX_AGE = 60 * 60 * 24 * 7; // 7 hari
+const PASSWORD_ENC_PREFIX = 'enc:v1:';
 let hasWarnedMissingSecret = false;
 
 function getSessionSecret(): string {
@@ -386,6 +388,108 @@ function getSessionSecret(): string {
     .createHmac('sha256', 'ggf-session-secret-fallback')
     .update(process.env.DATABASE_URL || 'ggf-local-dev-secret')
     .digest('hex');
+}
+
+function getPasswordEncryptionKey(): Buffer {
+  const configured = process.env.PASSWORD_ENCRYPTION_KEY?.trim();
+  if (configured) {
+    return crypto.createHash('sha256').update(configured, 'utf8').digest();
+  }
+  return crypto
+    .createHmac('sha256', 'ggf-password-aes-v1')
+    .update(getSessionSecret())
+    .digest();
+}
+
+/**
+ * Return `true` when a stored password string uses the `enc:v1:` AES-256-GCM envelope.
+ */
+export function isEncryptedPassword(stored: string | null | undefined): boolean {
+  return typeof stored === 'string' && stored.startsWith(PASSWORD_ENC_PREFIX);
+}
+
+/**
+ * Encrypt a plaintext password using AES-256-GCM (`enc:v1:<iv>:<tag>:<ciphertext>`).
+ * Idempotent if the input is already encrypted.
+ */
+export function encryptPassword(plainOrEncrypted: string): string {
+  if (!plainOrEncrypted || isEncryptedPassword(plainOrEncrypted)) {
+    return plainOrEncrypted;
+  }
+  const key = getPasswordEncryptionKey();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plainOrEncrypted, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${PASSWORD_ENC_PREFIX}${iv.toString('base64url')}:${tag.toString('base64url')}:${encrypted.toString('base64url')}`;
+}
+
+/**
+ * Decrypt an `enc:v1:` password for authorized verification or super-admin display.
+ * Legacy unencrypted rows are returned unchanged for zero-downtime backward compatibility.
+ */
+export function decryptPassword(stored: string | null | undefined): string {
+  if (!stored || typeof stored !== 'string') return '';
+  if (!isEncryptedPassword(stored)) return stored;
+
+  const parts = stored.slice(PASSWORD_ENC_PREFIX.length).split(':');
+  if (parts.length !== 3) return '';
+
+  try {
+    const [ivB64, tagB64, ctB64] = parts;
+    const key = getPasswordEncryptionKey();
+    const iv = Buffer.from(ivB64, 'base64url');
+    const tag = Buffer.from(tagB64, 'base64url');
+    const ct = Buffer.from(ctB64, 'base64url');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8');
+  } catch (err) {
+    console.warn('[SECURITY] Gagal mendekripsi password (periksa SESSION_SECRET / PASSWORD_ENCRYPTION_KEY):', err);
+    return '';
+  }
+}
+
+/**
+ * Verify a candidate login password against a stored (encrypted or legacy plaintext) password
+ * using constant-time digest comparison, flagging legacy plaintext accounts for lazy migration.
+ */
+export function verifyUserPassword(
+  stored: string | null | undefined,
+  inputPassword: string
+): { valid: boolean; needsMigration: boolean } {
+  if (!stored || !inputPassword) {
+    return { valid: false, needsMigration: false };
+  }
+  const encrypted = isEncryptedPassword(stored);
+  const expected = encrypted ? decryptPassword(stored) : stored;
+  if (!expected) {
+    return { valid: false, needsMigration: false };
+  }
+  const expectedDigest = crypto.createHash('sha256').update(expected, 'utf8').digest();
+  const inputDigest = crypto.createHash('sha256').update(inputPassword, 'utf8').digest();
+  const valid = crypto.timingSafeEqual(expectedDigest, inputDigest);
+  return { valid, needsMigration: valid && !encrypted };
+}
+
+/**
+ * Encrypt all legacy plaintext `User.password` rows in PostgreSQL without altering login passwords.
+ */
+export async function migrateLegacyPlaintextPasswords(): Promise<{ total: number; migrated: number }> {
+  const users = await prisma.user.findMany({
+    select: { id: true, password: true },
+  });
+  let migrated = 0;
+  for (const u of users) {
+    if (u.password && !isEncryptedPassword(u.password)) {
+      await prisma.user.update({
+        where: { id: u.id },
+        data: { password: encryptPassword(u.password) },
+      });
+      migrated++;
+    }
+  }
+  return { total: users.length, migrated };
 }
 
 function signSessionPayload(payloadB64: string): string {
