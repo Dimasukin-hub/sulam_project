@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { prisma } from './prisma';
 import { AllowedMenusMap, sanitizeAllowedMenus } from './menuAccess';
@@ -367,10 +368,36 @@ export async function createUser(data: {
   }
 }
 
+const SESSION_COOKIE_MAX_AGE = 60 * 60 * 24 * 7; // 7 hari
+let hasWarnedMissingSecret = false;
+
+function getSessionSecret(): string {
+  const configured =
+    process.env.SESSION_SECRET?.trim() || process.env.AUTH_SESSION_SECRET?.trim();
+  if (configured) return configured;
+
+  if (!hasWarnedMissingSecret) {
+    hasWarnedMissingSecret = true;
+    console.warn(
+      '[SECURITY] SESSION_SECRET belum diset di .env. Gunakan SESSION_SECRET yang sama pada semua aplikasi.'
+    );
+  }
+  return crypto
+    .createHmac('sha256', 'ggf-session-secret-fallback')
+    .update(process.env.DATABASE_URL || 'ggf-local-dev-secret')
+    .digest('hex');
+}
+
+function signSessionPayload(payloadB64: string): string {
+  return crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(payloadB64)
+    .digest('base64url');
+}
+
 /**
- * Build a compact `ggf_session` cookie string that intentionally excludes large `avatar` data
- * (so Nginx/browsers never reject `Set-Cookie` headers with 502 / header-too-big errors)
- * while preserving `allowedMenus` as long as the cookie fits comfortably under 4 KB.
+ * Build a signed, compact `ggf_session` cookie token (`<base64urlPayload>.<base64urlHmac>`)
+ * that excludes large `avatar` data while preserving `allowedMenus` within cookie size limits.
  */
 export function buildSessionCookieValue(user: {
   id: number;
@@ -386,15 +413,100 @@ export function buildSessionCookieValue(user: {
     email: user.email,
     role: user.role,
     wilayah: user.wilayah || null,
+    iat: Math.floor(Date.now() / 1000),
   };
+
+  let payloadJson = JSON.stringify(base);
   if (user.allowedMenus) {
-    const withMenus = { ...base, allowedMenus: user.allowedMenus };
-    const serialized = JSON.stringify(withMenus);
-    if (encodeURIComponent(serialized).length <= 3200) {
-      return serialized;
+    const withMenus = JSON.stringify({ ...base, allowedMenus: user.allowedMenus });
+    if (Buffer.byteLength(withMenus, 'utf8') <= 2400) {
+      payloadJson = withMenus;
     }
   }
-  return JSON.stringify(base);
+
+  const payloadB64 = Buffer.from(payloadJson, 'utf8').toString('base64url');
+  const sigB64 = signSessionPayload(payloadB64);
+  return `${payloadB64}.${sigB64}`;
+}
+
+/**
+ * Verify an HMAC-signed `ggf_session` cookie value and return the decoded payload, or `null` if forged/invalid.
+ */
+export function verifySessionCookieValue(rawCookieValue: string): Record<string, any> | null {
+  if (!rawCookieValue || typeof rawCookieValue !== 'string') return null;
+
+  let cleaned = rawCookieValue.trim();
+  if (cleaned.includes('%')) {
+    try {
+      cleaned = decodeURIComponent(cleaned);
+    } catch {
+      return null;
+    }
+  }
+
+  const dotIdx = cleaned.indexOf('.');
+  if (dotIdx <= 0 || cleaned.indexOf('.', dotIdx + 1) !== -1) {
+    return null;
+  }
+
+  const payloadB64 = cleaned.slice(0, dotIdx);
+  const sigB64 = cleaned.slice(dotIdx + 1);
+  if (!payloadB64 || !sigB64) return null;
+
+  let actualSig: Buffer;
+  let expectedSig: Buffer;
+  try {
+    actualSig = Buffer.from(sigB64, 'base64url');
+    expectedSig = Buffer.from(signSessionPayload(payloadB64), 'base64url');
+  } catch {
+    return null;
+  }
+
+  if (actualSig.length === 0 || actualSig.length !== expectedSig.length) {
+    return null;
+  }
+  if (!crypto.timingSafeEqual(actualSig, expectedSig)) {
+    return null;
+  }
+
+  try {
+    const decoded = Buffer.from(payloadB64, 'base64url').toString('utf8');
+    const parsed = JSON.parse(decoded);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isHttpsRequest(req?: Request): boolean {
+  if (!req) return process.env.NODE_ENV === 'production';
+  const fwdProto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  if (fwdProto) return fwdProto === 'https';
+  return req.url.startsWith('https://');
+}
+
+/**
+ * Attach a sealed `ggf_session` cookie (`HttpOnly`, `SameSite=Lax`, and `Secure` over HTTPS) to a response.
+ */
+export function setSessionCookie(
+  response: NextResponse,
+  user: {
+    id: number;
+    name: string;
+    email: string;
+    role: string;
+    wilayah?: string | null;
+    allowedMenus?: unknown;
+  },
+  req?: Request
+): void {
+  response.cookies.set('ggf_session', buildSessionCookieValue(user), {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isHttpsRequest(req),
+    path: '/',
+    maxAge: SESSION_COOKIE_MAX_AGE,
+  });
 }
 
 export interface AuthenticatedSessionUser {
@@ -412,8 +524,8 @@ export type RequireAuthResult =
   | { user: null; response: NextResponse };
 
 /**
- * Parse `ggf_session` cookie and verify the user against the database.
- * Returns `null` when the cookie is missing, malformed, or the user no longer exists.
+ * Parse and HMAC-verify `ggf_session` cookie, then verify the user against the database.
+ * Returns `null` when the cookie is missing, tampered/unsigned, or the user no longer exists.
  */
 export async function getAuthenticatedUser(
   request: Request
@@ -422,13 +534,8 @@ export async function getAuthenticatedUser(
   const match = cookieHeader.match(/(?:^|;\s*)ggf_session=([^;]+)/);
   if (!match) return null;
 
-  let rawSession: any = null;
-  try {
-    rawSession = JSON.parse(decodeURIComponent(match[1]));
-  } catch {
-    return null;
-  }
-  if (!rawSession || typeof rawSession !== 'object') return null;
+  const rawSession = verifySessionCookieValue(match[1]);
+  if (!rawSession) return null;
 
   const rawId = typeof rawSession.id === 'number' && rawSession.id > 0 ? rawSession.id : null;
   const rawEmail =

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { setSessionCookie } from '@/lib/auth';
 import { resolveTargetUserForWaToken } from '@/lib/sulamWhatsapp';
 
 export const dynamic = 'force-dynamic';
@@ -97,11 +98,7 @@ export async function POST(request: NextRequest) {
       redirectTo,
     });
 
-    response.cookies.set('ggf_session', JSON.stringify(targetUser), {
-      httpOnly: false,
-      path: '/',
-      maxAge: 60 * 60 * 24 * 7, // 7 hari
-    });
+    setSessionCookie(response, targetUser, request);
 
     return response;
   } catch (error: any) {

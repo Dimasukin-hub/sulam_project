@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { buildSessionCookieValue, getAuthenticatedUser } from '@/lib/auth';
+import { getAuthenticatedUser, setSessionCookie } from '@/lib/auth';
 
 export async function GET(req: Request) {
   try {
@@ -13,11 +13,7 @@ export async function GET(req: Request) {
     }
 
     const response = NextResponse.json({ success: true, user: freshUser });
-    response.cookies.set('ggf_session', buildSessionCookieValue(freshUser), {
-      httpOnly: false,
-      path: '/',
-      maxAge: 60 * 60 * 24 * 7,
-    });
+    setSessionCookie(response, freshUser, req);
     return response;
   } catch (error) {
     return NextResponse.json({ success: false, user: null });

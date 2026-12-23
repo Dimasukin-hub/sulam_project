@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
+import { verifySessionCookieValue } from '@/lib/auth';
 import { getDefaultPortalRoute, sanitizeAllowedMenus } from '@/lib/menuAccess';
 
 export default async function HomePage() {
@@ -11,16 +12,15 @@ export default async function HomePage() {
     redirect('/login?callbackUrl=/sulam');
   }
 
-  let sessionUser: { role?: string; allowedMenus?: ReturnType<typeof sanitizeAllowedMenus> } | null = null;
-  try {
-    const parsed = JSON.parse(decodeURIComponent(session.value));
-    sessionUser = {
-      role: parsed?.role || '',
-      allowedMenus: sanitizeAllowedMenus(parsed?.allowedMenus),
-    };
-  } catch {
+  const parsed = verifySessionCookieValue(session.value);
+  if (!parsed) {
     redirect('/login?callbackUrl=/sulam');
   }
+
+  const sessionUser = {
+    role: typeof parsed.role === 'string' ? parsed.role : '',
+    allowedMenus: sanitizeAllowedMenus(parsed.allowedMenus),
+  };
 
   const dest = getDefaultPortalRoute(sessionUser, 'sulam');
   if (dest) {

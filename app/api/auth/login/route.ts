@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { buildSessionCookieValue, findUserByEmail } from '@/lib/auth';
+import { findUserByEmail, setSessionCookie } from '@/lib/auth';
 import {
   checkLoginRateLimit,
   clearLoginFailures,
@@ -63,12 +63,8 @@ export async function POST(req: Request) {
       user: authData,
     });
 
-    // Set cookie ringkas untuk session (tanpa avatar agar tidak melebihi batas header Nginx/browser)
-    response.cookies.set('ggf_session', buildSessionCookieValue(authData), {
-      httpOnly: false,
-      path: '/',
-      maxAge: 60 * 60 * 24 * 7, // 7 hari
-    });
+    // Set cookie ringkas + tersegel HMAC & HttpOnly (tanpa avatar agar tidak melebihi batas header Nginx/browser)
+    setSessionCookie(response, authData, req);
 
     return response;
   } catch (error: any) {

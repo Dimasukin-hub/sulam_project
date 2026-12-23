@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { buildSessionCookieValue } from '@/lib/auth';
+import { setSessionCookie } from '@/lib/auth';
 
 export async function POST(req: Request) {
   try {
@@ -85,12 +85,8 @@ export async function POST(req: Request) {
       user: authData,
     });
 
-    // Otomatis set session cookie ringkas (tanpa avatar) agar aman terhadap batas ukuran cookie
-    response.cookies.set('ggf_session', buildSessionCookieValue(authData), {
-      httpOnly: false,
-      path: '/',
-      maxAge: 60 * 60 * 24 * 7,
-    });
+    // Otomatis set session cookie ringkas + tersegel HMAC & HttpOnly
+    setSessionCookie(response, authData, req);
 
     return response;
   } catch (error: any) {
