@@ -200,7 +200,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return { success: false, message: data.message || 'Login gagal.' };
     } catch (err: any) {
-      return { success: false, message: 'Koneksi ke server gagal.' };
+      return { success: false, message: 'Koneksi ke server gagal' };
     }
   };
 
@@ -219,7 +219,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return { success: false, message: data.message || 'Registrasi gagal.' };
     } catch (err: any) {
-      return { success: false, message: 'Koneksi ke server gagal.' };
+      return { success: false, message: 'Koneksi ke server gagal' };
     }
   };
 

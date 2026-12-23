@@ -39,7 +39,7 @@ export async function POST(req: Request) {
     if (!user || user.password !== password) {
       recordLoginFailure(clientIp, identifier);
       return NextResponse.json(
-        { success: false, message: 'Username/Email atau password salah.' },
+        { success: false, message: 'Username/Email atau password salah' },
         { status: 401 }
       );
     }
