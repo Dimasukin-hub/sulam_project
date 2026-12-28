@@ -19,6 +19,7 @@ import {
   Trash2,
   X,
   Plus,
+  Download,
 } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
 import DeleteConfirmationModal from '@/components/DeleteConfirmationModal';
@@ -957,14 +958,24 @@ export default function FormDropSulamView() {
 
       {/* TABEL RIWAYAT TRANSAKSI FORM DROP SULAM */}
       <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
-        <div className="border-b border-slate-100 dark:border-slate-800 pb-4">
-          <h3 className="text-sm font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-            <Truck className="w-4 h-4 text-emerald-600" />
-            <span>Riwayat Transaksi Form Drop Sulam</span>
-          </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Daftar seluruh input transaksi kedatangan bibit sulam yang telah tersimpan.
-          </p>
+        <div className="border-b border-slate-100 dark:border-slate-800 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+              <Truck className="w-4 h-4 text-emerald-600" />
+              <span>Riwayat Transaksi Form Drop Sulam</span>
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Daftar seluruh input transaksi kedatangan bibit sulam yang telah tersimpan.
+            </p>
+          </div>
+          <a
+            href="/api/sulam/form-drop/export"
+            download
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer self-start sm:self-auto shrink-0"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export Excel</span>
+          </a>
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
@@ -972,16 +983,16 @@ export default function FormDropSulamView() {
             <table className="w-full text-xs text-center">
               <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 font-extrabold border-b border-slate-200 dark:border-slate-700">
                 <tr>
-                  <th className="py-2.5 px-3 text-center w-12">No</th>
-                  <th className="py-2.5 px-3 text-center">Lokasi</th>
-                  <th className="py-2.5 px-3 text-center">Wilayah</th>
-                  <th className="py-2.5 px-3 text-center">Tanggal</th>
-                  <th className="py-2.5 px-3 text-center">Jenis Bibit Order</th>
-                  <th className="py-2.5 px-3 text-center">CD (Rit)</th>
-                  <th className="py-2.5 px-3 text-center">Fuso (Rit)</th>
-                  <th className="py-2.5 px-3 text-center">Total (Rit CD)</th>
-                  <th className="py-2.5 px-3 text-center">Nama Penginput</th>
-                  {canShowActionCol && <th className="py-2.5 px-3 text-center w-36">Aksi</th>}
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap w-12">No</th>
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Lokasi</th>
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Wilayah</th>
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Tanggal</th>
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Jenis Bibit Order</th>
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">CD (Rit)</th>
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Fuso (Rit)</th>
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Total (Rit CD)</th>
+                  <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">Nama Penginput</th>
+                  {canShowActionCol && <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap w-36">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1009,27 +1020,27 @@ export default function FormDropSulamView() {
                     );
                     return (
                       <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
-                        <td className="py-2.5 px-3 text-center font-mono text-slate-400">
+                        <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap font-mono text-slate-400">
                           {(historyPage - 1) * HISTORY_PAGE_SIZE + idx + 1}
                         </td>
-                        <td className="py-2.5 px-3 text-center font-bold text-slate-800 dark:text-slate-100">{item.lokasi}</td>
-                        <td className="py-2.5 px-3 text-center font-mono text-slate-600 dark:text-slate-300">{item.wilayah || '-'}</td>
-                        <td className="py-2.5 px-3 text-center font-mono text-slate-500">
+                        <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap font-bold text-slate-800 dark:text-slate-100">{item.lokasi}</td>
+                        <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap font-mono text-slate-600 dark:text-slate-300">{item.wilayah || '-'}</td>
+                        <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap font-mono text-slate-500">
                           {formatOrderDateDDMMYYYY(item.tanggal)}
                         </td>
-                        <td className="py-2.5 px-3 text-center font-semibold text-emerald-700 dark:text-emerald-300">
+                        <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap font-semibold text-emerald-700 dark:text-emerald-300">
                           {item.jenisBibitOrder || '-'}
                         </td>
-                        <td className="py-2.5 px-3 text-center font-mono font-bold text-emerald-600">{item.cd}</td>
-                        <td className="py-2.5 px-3 text-center font-mono font-bold text-blue-600">{item.fuso}</td>
-                        <td className="py-2.5 px-3 text-center font-mono font-extrabold text-slate-900 dark:text-slate-100 bg-emerald-50/40 dark:bg-emerald-950/20">
+                        <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap font-mono font-bold text-emerald-600">{item.cd}</td>
+                        <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap font-mono font-bold text-blue-600">{item.fuso}</td>
+                        <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap font-mono font-extrabold text-slate-900 dark:text-slate-100 bg-emerald-50/40 dark:bg-emerald-950/20">
                           {totalConverted}
                         </td>
-                        <td className="py-2.5 px-3 text-center font-semibold text-slate-600 dark:text-slate-300">
+                        <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap font-semibold text-slate-600 dark:text-slate-300">
                           {item.namaPenginput || '-'}
                         </td>
                         {canShowActionCol && (
-                          <td className="py-2.5 px-3 text-center">
+                          <td className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                             <div className="inline-flex items-center gap-1.5">
                               {canEditDrop && (
                                 <button
