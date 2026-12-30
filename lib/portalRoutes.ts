@@ -395,6 +395,9 @@ export const SULAM_ROUTES = {
 
   // Menu 5: Manajemen User
   userManagement: '/sulam/manajemen-user',
+
+  // Panduan Pengguna
+  panduanPengguna: '/sulam/panduan-pengguna',
 } as const;
 
 export function getSulamRoute(activeTab: string, subTab?: string): string {
@@ -424,6 +427,8 @@ export function getSulamRoute(activeTab: string, subTab?: string): string {
       return SULAM_ROUTES.masterStatusLokasi;
     case 'user_management':
       return SULAM_ROUTES.userManagement;
+    case 'panduan_pengguna':
+      return SULAM_ROUTES.panduanPengguna;
     default:
       return SULAM_ROUTES.monitor;
   }
@@ -576,6 +581,16 @@ export function parseSulamPathname(pathname: string) {
   if (clean === '/sulam/manajemen-user') {
     return {
       activeTab: 'user_management',
+      formInputSubTab: 'form_order_sulam',
+      masterDataSubTab: 'master_status_lokasi',
+      redirectTo: null,
+    };
+  }
+
+  // 6. Panduan Pengguna
+  if (clean === '/sulam/panduan-pengguna') {
+    return {
+      activeTab: 'panduan_pengguna',
       formInputSubTab: 'form_order_sulam',
       masterDataSubTab: 'master_status_lokasi',
       redirectTo: null,

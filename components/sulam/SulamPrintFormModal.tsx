@@ -1,6 +1,7 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Printer, X } from 'lucide-react';
 
 export interface PrintableOrderItem {
@@ -101,7 +102,13 @@ function renderStamp(label: string, name?: string | null, _stampKey = 'stamp') {
  * Shared printable modal for F/NS/PLT/PL.06 used by both Form Order Sulam and Approval Order.
  */
 export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrintFormModalProps) {
-  if (!isOpen || !doc) return null;
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  if (!isOpen || !doc || !mounted) return null;
 
   const rows: PrintableOrderItem[] =
     doc.items && doc.items.length > 0
@@ -120,36 +127,84 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
 
   const totalTableRows = Math.max(10, rows.length);
 
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto animate-in fade-in duration-200">
+  return createPortal(
+    <div
+      data-sulam-print-modal="true"
+      className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto animate-in fade-in duration-200"
+    >
       <style jsx global>{`
         @media print {
-          body * {
-            visibility: hidden !important;
+          @page {
+            size: A4 portrait;
+            margin: 7mm 8mm;
           }
-          #printable-form-order,
-          #printable-form-order * {
-            visibility: visible !important;
+          html,
+          body {
+            margin: 0 !important;
+            padding: 0 !important;
+            background: white !important;
+            height: auto !important;
+            overflow: visible !important;
+          }
+          body > *:not([data-sulam-print-modal='true']) {
+            display: none !important;
+          }
+          [data-sulam-print-modal='true'] {
+            position: static !important;
+            inset: auto !important;
+            display: block !important;
+            width: 100% !important;
+            height: auto !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            background: white !important;
+            overflow: visible !important;
+          }
+          [data-sulam-print-modal='true'] .sulam-print-shell {
+            max-width: 100% !important;
+            width: 100% !important;
+            margin: 0 !important;
+            border: none !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+            overflow: visible !important;
+          }
+          [data-sulam-print-modal='true'] .sulam-print-scroll {
+            padding: 0 !important;
+            overflow: visible !important;
           }
           #printable-form-order {
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
+            position: static !important;
             width: 100% !important;
+            min-width: 0 !important;
             max-width: 100% !important;
             margin: 0 !important;
-            padding: 10mm !important;
+            padding: 0 !important;
             box-shadow: none !important;
             border: none !important;
             background: white !important;
             color: black !important;
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
+          #printable-form-order tr.sulam-form-row {
+            height: 26px !important;
+          }
+          #printable-form-order .sulam-sign-date {
+            margin-top: 10px !important;
+          }
+          #printable-form-order .sulam-sign-headers {
+            margin-top: 10px !important;
+          }
+          #printable-form-order .sulam-sign-box {
+            height: 82px !important;
           }
           .no-print {
             display: none !important;
           }
         }
       `}</style>
-      <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full my-auto overflow-hidden border border-slate-200">
+      <div className="sulam-print-shell bg-white rounded-2xl shadow-2xl max-w-5xl w-full my-auto overflow-hidden border border-slate-200">
         <div className="no-print flex items-center justify-between gap-2.5 px-3.5 py-3 sm:px-6 sm:py-4 bg-slate-100 border-b border-slate-200">
           <div className="flex items-center gap-2 min-w-0">
             <Printer className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-600 shrink-0" />
@@ -178,7 +233,7 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
           </div>
         </div>
 
-        <div className="p-6 sm:p-10 bg-white text-black overflow-x-auto">
+        <div className="sulam-print-scroll p-6 sm:p-10 bg-white text-black overflow-x-auto">
           <div id="printable-form-order" className="min-w-[760px] mx-auto bg-white text-black font-sans leading-tight">
             <div className="border-2 border-black grid grid-cols-12 items-center">
               <div className="col-span-4 p-2.5 flex items-center gap-2.5 border-r-2 border-black h-full">
@@ -242,7 +297,7 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
                   const rowNo = idx + 1;
                   const item = rows[idx];
                   return (
-                    <tr key={`form-row-${rowNo}`} className="h-8 border-b border-black">
+                    <tr key={`form-row-${rowNo}`} className="sulam-form-row h-8 border-b border-black">
                       <td className="border border-black text-center font-bold px-1">{rowNo}</td>
                       <td className="border border-black text-center font-semibold px-1">
                         {item ? item.wilayah || '' : ''}
@@ -270,12 +325,12 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
               </tbody>
             </table>
 
-            <div className="mt-5 text-right text-[11px] font-medium pr-4">
+            <div className="sulam-sign-date mt-5 text-right text-[11px] font-medium pr-4">
               <span>Terbanggi Besar, {doc.dateStr}</span>
             </div>
 
             {/* Header Keterangan Tanda Tangan: Diajukan | Disetujui (1x di tengah Ka Wil & Ka Bag) | Mengetahui */}
-            <div className="grid grid-cols-4 gap-6 mt-6 text-center text-[11px]">
+            <div className="sulam-sign-headers grid grid-cols-4 gap-6 mt-6 text-center text-[11px]">
               <div className="col-span-1 font-medium text-slate-800">Diajukan,</div>
               <div className="col-span-2 font-medium text-slate-800">Disetujui,</div>
               <div className="col-span-1 font-medium text-slate-800">Mengetahui,</div>
@@ -284,7 +339,7 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
             {/* 4 Kolom Tanda Tangan + Stempel Approve */}
             <div className="grid grid-cols-4 gap-6 mt-1 text-center text-[11px]">
               <div className="flex flex-col items-center">
-                <div className="h-24 w-full flex flex-col items-center justify-center">
+                <div className="sulam-sign-box h-24 w-full flex flex-col items-center justify-center">
                   {doc.kasbunApprovedByName ? (
                     renderStamp('APPROVED', doc.kasbunApprovedByName, 'kasbun')
                   ) : doc.pemohonName ? (
@@ -298,7 +353,7 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
               </div>
 
               <div className="flex flex-col items-center">
-                <div className="h-24 w-full flex flex-col items-center justify-center">
+                <div className="sulam-sign-box h-24 w-full flex flex-col items-center justify-center">
                   {renderStamp('APPROVED', doc.kaDivApprovedByName, 'kawil')}
                 </div>
                 <div className="border-b border-black w-32 sm:w-36 mb-1"></div>
@@ -306,7 +361,7 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
               </div>
 
               <div className="flex flex-col items-center">
-                <div className="h-24 w-full flex flex-col items-center justify-center">
+                <div className="sulam-sign-box h-24 w-full flex flex-col items-center justify-center">
                   {renderStamp('APPROVED', doc.kaBagPlantingApprovedByName, 'kabag')}
                 </div>
                 <div className="border-b border-black w-32 sm:w-36 mb-1"></div>
@@ -314,7 +369,7 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
               </div>
 
               <div className="flex flex-col items-center">
-                <div className="h-24 w-full flex flex-col items-center justify-center">
+                <div className="sulam-sign-box h-24 w-full flex flex-col items-center justify-center">
                   {renderStamp('MENGETAHUI', doc.managerPmApprovedByName, 'manager')}
                 </div>
                 <div className="border-b border-black w-32 sm:w-36 mb-1"></div>
@@ -324,6 +379,7 @@ export default function SulamPrintFormModal({ isOpen, onClose, doc }: SulamPrint
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

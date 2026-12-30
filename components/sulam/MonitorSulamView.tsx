@@ -67,7 +67,12 @@ import {
   PieChart,
   Pie,
   Cell,
+  matchByDataKey,
 } from 'recharts';
+
+const matchBarByKategori = matchByDataKey('kategori');
+const matchBarByName = matchByDataKey('name');
+const matchBarByWilayah = matchByDataKey('wilayah');
 
 const WILAYAH_LIST = ['AW01', 'AW02', 'AW03', 'AW04', 'AW05', 'AW06', 'AW07'];
 
@@ -163,7 +168,7 @@ const CustomOverallDropVsSulamTooltip = ({ active, payload }: any) => {
 };
 
 // Custom Tooltip Progres Drop % Sulam Per Wilayah dengan urutan terkunci: % Drop, % Sulam, Order, Drop, Sulam
-const CustomWilayahTooltip = ({ active, payload, label }: any) => {
+const CustomWilayahTooltip = ({ active, payload, label, visibleKeys }: any) => {
   if (!active || !payload || !payload.length) return null;
   const row = payload[0]?.payload || {};
   const activeKeys = new Set(payload.map((p: any) => p.dataKey));
@@ -174,7 +179,7 @@ const CustomWilayahTooltip = ({ active, payload, label }: any) => {
     { key: 'order', name: 'Order', val: `${Number(row.order ?? 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })} Rit`, color: '#3b82f6' },
     { key: 'drop', name: 'Drop', val: `${Number(row.drop ?? 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })} Rit`, color: '#f59e0b' },
     { key: 'sulam', name: 'Sulam', val: `${Number(row.sulam ?? 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })} Rit`, color: '#10b981' },
-  ].filter((item) => activeKeys.has(item.key));
+  ].filter((item) => activeKeys.has(item.key) && (!visibleKeys || visibleKeys[item.key] !== false));
 
   return (
     <div className="bg-[#0f172a] text-white p-2.5 rounded-xl border border-slate-700 shadow-2xl text-xs space-y-1.5 min-w-[170px] z-50 pointer-events-none">
@@ -323,6 +328,14 @@ const renderCustomLineVal = (props: any, isDark: boolean) => {
   );
 };
 
+// Referensi fungsi label statis agar Recharts tidak me-remount & mengedipkan angka saat render ulang
+const renderCustomBtgBarValLight = (props: any) => renderCustomBtgBarVal(props, false);
+const renderCustomBtgBarValDark = (props: any) => renderCustomBtgBarVal(props, true);
+const renderCustomBarValLight = (props: any) => renderCustomBarVal(props, false);
+const renderCustomBarValDark = (props: any) => renderCustomBarVal(props, true);
+const renderCustomLineValLight = (props: any) => renderCustomLineVal(props, false);
+const renderCustomLineValDark = (props: any) => renderCustomLineVal(props, true);
+
 export default function MonitorSulamView() {
   const { canEditMenuAccess, isMenuViewOnlyAccess } = useAuth();
   const { theme } = useTheme();
@@ -383,6 +396,131 @@ export default function MonitorSulamView() {
 
   const [showOverallDrop, setShowOverallDrop] = useState(true);
   const [showOverallSulam, setShowOverallSulam] = useState(true);
+
+  type LegendSeriesKey =
+    | 'forcingDrop'
+    | 'forcingSulam'
+    | 'overallDrop'
+    | 'overallSulam'
+    | 'wilayahOrder'
+    | 'wilayahDrop'
+    | 'wilayahSulam'
+    | 'wilayahPctDrop'
+    | 'wilayahPctSulam';
+
+  const [animatingSeries, setAnimatingSeries] = useState<LegendSeriesKey | null>(null);
+  const legendAnimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const toggleLegendSeries = (
+    key: LegendSeriesKey,
+    setter: React.Dispatch<React.SetStateAction<boolean>>
+  ) => {
+    if (legendAnimTimerRef.current) clearTimeout(legendAnimTimerRef.current);
+    setAnimatingSeries(key);
+    setter((prev) => !prev);
+    legendAnimTimerRef.current = setTimeout(() => {
+      setAnimatingSeries((curr) => (curr === key ? null : curr));
+    }, 920);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (legendAnimTimerRef.current) clearTimeout(legendAnimTimerRef.current);
+    };
+  }, []);
+
+  const umurForcingDisplayData = useMemo(
+    () =>
+      umurForcingChart.map((row) => ({
+        ...row,
+        pctDrop: showForcingDrop ? row.pctDrop : 0,
+        pctSulam:
+          row.pctSulam === null || row.pctSulam === undefined
+            ? null
+            : showForcingSulam
+              ? row.pctSulam
+              : 0,
+      })),
+    [umurForcingChart, showForcingDrop, showForcingSulam]
+  );
+
+  const overallDropVsSulamDisplayData = useMemo(
+    () =>
+      overallDropVsSulam.map((d) => ({
+        ...d,
+        dropVal: d.name === '% Drop' && showOverallDrop ? d.value : 0,
+        sulamVal: d.name === '% Sulam' && showOverallSulam ? d.value : 0,
+      })),
+    [overallDropVsSulam, showOverallDrop, showOverallSulam]
+  );
+
+  const wilayahSummaryDisplayData = useMemo(
+    () =>
+      wilayahSummary.map((row) => ({
+        ...row,
+        order: showWilayahOrder ? row.order : 0,
+        drop: showWilayahDrop ? row.drop : 0,
+        sulam: showWilayahSulam ? row.sulam : 0,
+        pctDrop:
+          row.pctDrop === null || row.pctDrop === undefined
+            ? null
+            : showWilayahPctDrop
+              ? row.pctDrop
+              : 0,
+        pctSulam:
+          row.pctSulam === null || row.pctSulam === undefined
+            ? null
+            : showWilayahPctSulam
+              ? row.pctSulam
+              : 0,
+      })),
+    [
+      wilayahSummary,
+      showWilayahOrder,
+      showWilayahDrop,
+      showWilayahSulam,
+      showWilayahPctDrop,
+      showWilayahPctSulam,
+    ]
+  );
+
+  const forcingSulamDot = useMemo(
+    () => ({
+      r: 4,
+      fill: isDark ? '#10b981' : '#059669',
+      stroke: isDark ? '#0f172a' : '#ffffff',
+      strokeWidth: 1.5,
+    }),
+    [isDark]
+  );
+
+  const wilayahPctDropDot = useMemo(
+    () => ({
+      r: 3.5,
+      fill: isDark ? '#06b6d4' : '#0891b2',
+      stroke: isDark ? '#0f172a' : '#ffffff',
+      strokeWidth: 1.5,
+    }),
+    [isDark]
+  );
+
+  const wilayahPctSulamDot = useMemo(
+    () => ({
+      r: 3.5,
+      fill: isDark ? '#8b5cf6' : '#7c3aed',
+      stroke: isDark ? '#0f172a' : '#ffffff',
+      strokeWidth: 1.5,
+    }),
+    [isDark]
+  );
+
+  const showForcingSulamLine = showForcingSulam || animatingSeries === 'forcingSulam';
+  const showWilayahPctDropLine = showWilayahPctDrop || animatingSeries === 'wilayahPctDrop';
+  const showWilayahPctSulamLine = showWilayahPctSulam || animatingSeries === 'wilayahPctSulam';
+  const isWilayahBarsAnimating =
+    animatingSeries === 'wilayahOrder' ||
+    animatingSeries === 'wilayahDrop' ||
+    animatingSeries === 'wilayahSulam';
 
   // Filter Bar & Multi-Search & Sort
   const [search, setSearch] = useState('');
@@ -1066,7 +1204,7 @@ export default function MonitorSulamView() {
                       fill={isDark ? '#10b981' : '#059669'}
                       radius={[6, 6, 0, 0]}
                       maxBarSize={36}
-                      label={(props: any) => renderCustomBtgBarVal(props, isDark)}
+                      label={isDark ? renderCustomBtgBarValDark : renderCustomBtgBarValLight}
                       isAnimationActive={false}
                     />
                   </BarChart>
@@ -1090,7 +1228,7 @@ export default function MonitorSulamView() {
               <div className="flex items-center gap-3 pt-1 sm:pt-0 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setShowForcingDrop((prev) => !prev)}
+                  onClick={() => toggleLegendSeries('forcingDrop', setShowForcingDrop)}
                   className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
                     showForcingDrop ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
                   }`}
@@ -1102,7 +1240,7 @@ export default function MonitorSulamView() {
 
                 <button
                   type="button"
-                  onClick={() => setShowForcingSulam((prev) => !prev)}
+                  onClick={() => toggleLegendSeries('forcingSulam', setShowForcingSulam)}
                   className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
                     showForcingSulam ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
                   }`}
@@ -1115,7 +1253,10 @@ export default function MonitorSulamView() {
             </div>
             <div className="h-72 w-full pt-2">
               <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={umurForcingChart} margin={{ top: 20, right: 12, bottom: 20, left: -4 }}>
+                <ComposedChart
+                  data={umurForcingDisplayData}
+                  margin={{ top: 20, right: 12, bottom: 20, left: -4 }}
+                >
                   <CartesianGrid
                     strokeDasharray="3 3"
                     vertical={false}
@@ -1149,30 +1290,33 @@ export default function MonitorSulamView() {
                       />
                     }
                   />
-                  {showForcingDrop && (
-                    <Bar
-                      dataKey="pctDrop"
-                      name="% Drop"
-                      fill={isDark ? '#0ea5e9' : '#0284c7'}
-                      radius={[6, 6, 0, 0]}
-                      maxBarSize={28}
-                      label={(props: any) => renderCustomBarVal(props, isDark)}
-                      isAnimationActive={false}
-                    />
-                  )}
-                  {showForcingSulam && (
-                    <Line
-                      type="linear"
-                      dataKey="pctSulam"
-                      name="% Sulam"
-                      connectNulls={false}
-                      stroke={isDark ? '#10b981' : '#059669'}
-                      strokeWidth={isDark ? 2.5 : 3}
-                      dot={{ r: 4, fill: isDark ? '#10b981' : '#059669', stroke: isDark ? '#0f172a' : '#ffffff', strokeWidth: 1.5 }}
-                      label={(props: any) => renderCustomLineVal(props, isDark)}
-                      isAnimationActive={false}
-                    />
-                  )}
+                  <Bar
+                    dataKey="pctDrop"
+                    name="% Drop"
+                    fill={isDark ? '#0ea5e9' : '#0284c7'}
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={28}
+                    isAnimationActive={animatingSeries === 'forcingDrop'}
+                    animationDuration={850}
+                    animationEasing="ease-in-out"
+                    animationMatchBy={matchBarByKategori}
+                    label={showForcingDrop ? (isDark ? renderCustomBarValDark : renderCustomBarValLight) : false}
+                  />
+                  <Line
+                    type="linear"
+                    dataKey="pctSulam"
+                    name="% Sulam"
+                    connectNulls={false}
+                    stroke={isDark ? '#10b981' : '#059669'}
+                    strokeWidth={isDark ? 2.5 : 3}
+                    strokeOpacity={showForcingSulamLine ? 1 : 0}
+                    dot={showForcingSulamLine ? forcingSulamDot : false}
+                    activeDot={showForcingSulam ? { r: 6 } : false}
+                    isAnimationActive={animatingSeries === 'forcingSulam'}
+                    animationDuration={850}
+                    animationEasing="ease-in-out"
+                    label={showForcingSulam ? (isDark ? renderCustomLineValDark : renderCustomLineValLight) : false}
+                  />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
@@ -1194,11 +1338,7 @@ export default function MonitorSulamView() {
             <div className="h-56 flex-1 min-h-[220px] w-full pt-1">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
-                  data={overallDropVsSulam.filter((d) => {
-                    if (d.name === '% Drop') return showOverallDrop;
-                    if (d.name === '% Sulam') return showOverallSulam;
-                    return true;
-                  })}
+                  data={overallDropVsSulamDisplayData}
                   margin={{ top: 20, right: 16, bottom: 6, left: -10 }}
                 >
                   <CartesianGrid
@@ -1226,31 +1366,29 @@ export default function MonitorSulamView() {
                     wrapperStyle={{ zIndex: 9999, outline: 'none' }}
                   />
                   <Bar
-                    dataKey="value"
+                    dataKey="dropVal"
+                    stackId="overall"
+                    fill={isDark ? '#0ea5e9' : '#0284c7'}
                     radius={[8, 8, 0, 0]}
                     maxBarSize={52}
-                    label={(props: any) => renderCustomBarVal(props, isDark)}
-                    isAnimationActive={false}
-                  >
-                    {overallDropVsSulam
-                      .filter((d) => {
-                        if (d.name === '% Drop') return showOverallDrop;
-                        if (d.name === '% Sulam') return showOverallSulam;
-                        return true;
-                      })
-                      .map((entry, index) => (
-                        <Cell
-                          key={`cell-${index}`}
-                          fill={
-                            entry.name === '% Drop'
-                              ? (isDark ? '#0ea5e9' : '#0284c7')
-                              : entry.name === '% Sulam'
-                                ? (isDark ? '#10b981' : '#059669')
-                                : entry.fill
-                          }
-                        />
-                      ))}
-                  </Bar>
+                    isAnimationActive={animatingSeries === 'overallDrop'}
+                    animationDuration={850}
+                    animationEasing="ease-in-out"
+                    animationMatchBy={matchBarByName}
+                    label={showOverallDrop ? (isDark ? renderCustomBarValDark : renderCustomBarValLight) : false}
+                  />
+                  <Bar
+                    dataKey="sulamVal"
+                    stackId="overall"
+                    fill={isDark ? '#10b981' : '#059669'}
+                    radius={[8, 8, 0, 0]}
+                    maxBarSize={52}
+                    isAnimationActive={animatingSeries === 'overallSulam'}
+                    animationDuration={850}
+                    animationEasing="ease-in-out"
+                    animationMatchBy={matchBarByName}
+                    label={showOverallSulam ? (isDark ? renderCustomBarValDark : renderCustomBarValLight) : false}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -1258,7 +1396,7 @@ export default function MonitorSulamView() {
             <div className="flex items-center justify-center gap-4 pt-1 pb-2.5">
               <button
                 type="button"
-                onClick={() => setShowOverallDrop((prev) => !prev)}
+                onClick={() => toggleLegendSeries('overallDrop', setShowOverallDrop)}
                 className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
                   showOverallDrop ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
                 }`}
@@ -1270,7 +1408,7 @@ export default function MonitorSulamView() {
 
               <button
                 type="button"
-                onClick={() => setShowOverallSulam((prev) => !prev)}
+                onClick={() => toggleLegendSeries('overallSulam', setShowOverallSulam)}
                 className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
                   showOverallSulam ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
                 }`}
@@ -1297,7 +1435,7 @@ export default function MonitorSulamView() {
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1 xl:pt-0">
                 <button
                   type="button"
-                  onClick={() => setShowWilayahPctDrop((prev) => !prev)}
+                  onClick={() => toggleLegendSeries('wilayahPctDrop', setShowWilayahPctDrop)}
                   className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
                     showWilayahPctDrop ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
                   }`}
@@ -1309,7 +1447,7 @@ export default function MonitorSulamView() {
 
                 <button
                   type="button"
-                  onClick={() => setShowWilayahPctSulam((prev) => !prev)}
+                  onClick={() => toggleLegendSeries('wilayahPctSulam', setShowWilayahPctSulam)}
                   className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
                     showWilayahPctSulam ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
                   }`}
@@ -1321,7 +1459,7 @@ export default function MonitorSulamView() {
 
                 <button
                   type="button"
-                  onClick={() => setShowWilayahDrop((prev) => !prev)}
+                  onClick={() => toggleLegendSeries('wilayahDrop', setShowWilayahDrop)}
                   className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
                     showWilayahDrop ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
                   }`}
@@ -1333,7 +1471,7 @@ export default function MonitorSulamView() {
 
                 <button
                   type="button"
-                  onClick={() => setShowWilayahOrder((prev) => !prev)}
+                  onClick={() => toggleLegendSeries('wilayahOrder', setShowWilayahOrder)}
                   className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
                     showWilayahOrder ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
                   }`}
@@ -1345,7 +1483,7 @@ export default function MonitorSulamView() {
 
                 <button
                   type="button"
-                  onClick={() => setShowWilayahSulam((prev) => !prev)}
+                  onClick={() => toggleLegendSeries('wilayahSulam', setShowWilayahSulam)}
                   className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-opacity duration-150 select-none ${
                     showWilayahSulam ? 'opacity-100 text-slate-700 dark:text-slate-300' : 'opacity-35 hover:opacity-70 text-slate-400 dark:text-slate-500'
                   }`}
@@ -1358,7 +1496,10 @@ export default function MonitorSulamView() {
             </div>
             <div className="h-72 sm:h-80 w-full pt-2">
               <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={wilayahSummary} margin={{ top: 20, right: 15, bottom: 20, left: 5 }}>
+                <ComposedChart
+                  data={wilayahSummaryDisplayData}
+                  margin={{ top: 20, right: 15, bottom: 20, left: 5 }}
+                >
                   <CartesianGrid
                     strokeDasharray="3 3"
                     vertical={false}
@@ -1388,42 +1529,50 @@ export default function MonitorSulamView() {
                     unit="%"
                   />
                   <Tooltip
-                    content={<CustomWilayahTooltip />}
+                    content={
+                      <CustomWilayahTooltip
+                        visibleKeys={{
+                          order: showWilayahOrder,
+                          drop: showWilayahDrop,
+                          sulam: showWilayahSulam,
+                          pctDrop: showWilayahPctDrop,
+                          pctSulam: showWilayahPctSulam,
+                        }}
+                      />
+                    }
                     wrapperStyle={{ zIndex: 9999, outline: 'none' }}
                   />
-                  {showWilayahOrder && (
-                    <Bar yAxisId="left" dataKey="order" name="Order" fill={isDark ? '#3b82f6' : '#2563eb'} radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
-                  )}
-                  {showWilayahDrop && (
-                    <Bar yAxisId="left" dataKey="drop" name="Drop" fill={isDark ? '#f59e0b' : '#d97706'} radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
-                  )}
-                  {showWilayahSulam && (
-                    <Bar yAxisId="left" dataKey="sulam" name="Sulam" fill={isDark ? '#10b981' : '#059669'} radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
-                  )}
-                  {showWilayahPctDrop && (
-                    <Line
-                      yAxisId="right"
-                      type="linear"
-                      dataKey="pctDrop"
-                      name="% Drop"
-                      stroke={isDark ? '#06b6d4' : '#0891b2'}
-                      strokeWidth={isDark ? 2 : 2.5}
-                      dot={{ r: 3.5, fill: isDark ? '#06b6d4' : '#0891b2', stroke: isDark ? '#0f172a' : '#ffffff', strokeWidth: 1.5 }}
-                      isAnimationActive={false}
-                    />
-                  )}
-                  {showWilayahPctSulam && (
-                    <Line
-                      yAxisId="right"
-                      type="linear"
-                      dataKey="pctSulam"
-                      name="% Sulam"
-                      stroke={isDark ? '#8b5cf6' : '#7c3aed'}
-                      strokeWidth={isDark ? 2 : 2.5}
-                      dot={{ r: 3.5, fill: isDark ? '#8b5cf6' : '#7c3aed', stroke: isDark ? '#0f172a' : '#ffffff', strokeWidth: 1.5 }}
-                      isAnimationActive={false}
-                    />
-                  )}
+                  <Bar yAxisId="left" dataKey="order" name="Order" fill={isDark ? '#3b82f6' : '#2563eb'} radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={isWilayahBarsAnimating} animationDuration={850} animationEasing="ease-in-out" animationMatchBy={matchBarByWilayah} />
+                  <Bar yAxisId="left" dataKey="drop" name="Drop" fill={isDark ? '#f59e0b' : '#d97706'} radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={isWilayahBarsAnimating} animationDuration={850} animationEasing="ease-in-out" animationMatchBy={matchBarByWilayah} />
+                  <Bar yAxisId="left" dataKey="sulam" name="Sulam" fill={isDark ? '#10b981' : '#059669'} radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={isWilayahBarsAnimating} animationDuration={850} animationEasing="ease-in-out" animationMatchBy={matchBarByWilayah} />
+                  <Line
+                    yAxisId="right"
+                    type="linear"
+                    dataKey="pctDrop"
+                    name="% Drop"
+                    stroke={isDark ? '#06b6d4' : '#0891b2'}
+                    strokeWidth={isDark ? 2 : 2.5}
+                    strokeOpacity={showWilayahPctDropLine ? 1 : 0}
+                    dot={showWilayahPctDropLine ? wilayahPctDropDot : false}
+                    activeDot={showWilayahPctDrop ? { r: 5 } : false}
+                    isAnimationActive={animatingSeries === 'wilayahPctDrop'}
+                    animationDuration={850}
+                    animationEasing="ease-in-out"
+                  />
+                  <Line
+                    yAxisId="right"
+                    type="linear"
+                    dataKey="pctSulam"
+                    name="% Sulam"
+                    stroke={isDark ? '#8b5cf6' : '#7c3aed'}
+                    strokeWidth={isDark ? 2 : 2.5}
+                    strokeOpacity={showWilayahPctSulamLine ? 1 : 0}
+                    dot={showWilayahPctSulamLine ? wilayahPctSulamDot : false}
+                    activeDot={showWilayahPctSulam ? { r: 5 } : false}
+                    isAnimationActive={animatingSeries === 'wilayahPctSulam'}
+                    animationDuration={850}
+                    animationEasing="ease-in-out"
+                  />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>

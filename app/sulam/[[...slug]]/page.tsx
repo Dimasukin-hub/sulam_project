@@ -17,6 +17,7 @@ import MasterDropBibitSulamView from '@/components/sulam/MasterDropBibitSulamVie
 import MasterRealSulamView from '@/components/sulam/MasterRealSulamView';
 import MasterSpekBibitSulamView from '@/components/sulam/MasterSpekBibitSulamView';
 import UserManagementView from '@/components/UserManagementView';
+import PanduanPenggunaView from '@/components/PanduanPenggunaView';
 import { useAuth } from '@/components/AuthProvider';
 import {
   getDefaultPortalRoute,
@@ -147,7 +148,10 @@ export default function SulamPage() {
     const parsed = parseSulamPathname(pathname);
 
     if (!authLoading && user && canAccessSulam) {
-      if (pathname === '/sulam' || !hasMenuAccess(user, 'sulam', parsed.activeTab)) {
+      if (
+        pathname === '/sulam' ||
+        (parsed.activeTab !== 'panduan_pengguna' && !hasMenuAccess(user, 'sulam', parsed.activeTab))
+      ) {
         const fallbackRoute = getDefaultPortalRoute(user, 'sulam');
         if (fallbackRoute && fallbackRoute !== pathname) {
           const fallbackParsed = parseSulamPathname(fallbackRoute);
@@ -339,6 +343,11 @@ export default function SulamPage() {
         {canAccessUserMgmtSulam && (
           <div className={activeTab === 'user_management' ? 'space-y-6 animate-in fade-in duration-150' : 'hidden'}>
             <UserManagementView portal="sulam" />
+          </div>
+        )}
+        {activeTab === 'panduan_pengguna' && (
+          <div className="space-y-6 animate-in fade-in duration-150">
+            <PanduanPenggunaView />
           </div>
         )}
       </main>

@@ -27,6 +27,7 @@ import {
   FileText,
   Truck,
   CheckSquare,
+  BookOpen,
 } from 'lucide-react';
 import { useTheme } from '@/components/ThemeProvider';
 import { useAuth } from '@/components/AuthProvider';
@@ -884,6 +885,29 @@ export default function Header({
                           {roleDisplayName || 'User'}
                         </div>
                       </div>
+
+                      {currentPortal === 'sulam' && (
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsProfileOpen(false);
+                              handleSelectMainItem('panduan_pengguna');
+                            }}
+                            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                              normalizedActiveTab === 'panduan_pengguna'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                                : 'bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-emerald-700 dark:hover:text-emerald-300'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2">
+                              <BookOpen className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                              <span>Panduan Pengguna</span>
+                            </span>
+                            <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                          </button>
+                        </div>
+                      )}
 
                       <div className="flex items-center justify-between px-2 py-1">
                         <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
