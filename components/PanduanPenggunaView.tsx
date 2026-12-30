@@ -23,6 +23,11 @@ import { useAuth } from '@/components/AuthProvider';
 import { SULAM_PLAYBOOK } from '@/lib/sulamPlaybookData';
 import type { PlaybookChapter, PlaybookDocument, PlaybookSection } from '@/lib/playbookTypes';
 
+function resolvePlaybookAssetUrl(url: string): string {
+  if (!url) return url;
+  return url.startsWith('/playbook/') ? `/api/sulam${url}` : url;
+}
+
 function highlightText(text: string, query: string): React.ReactNode {
   const q = query.trim();
   if (!q) return text;
@@ -240,31 +245,34 @@ export default function PanduanPenggunaView({ doc = SULAM_PLAYBOOK }: { doc?: Pl
 
       {sec.screenshots && sec.screenshots.length > 0 && (
         <div className="grid grid-cols-1 gap-5 pt-2">
-          {sec.screenshots.map((shot, idx) => (
-            <figure key={idx} className="space-y-2">
-              <button
-                type="button"
-                onClick={() => setLightboxImage({ src: shot.src, caption: shot.caption })}
-                className={`group relative rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden shadow-xs hover:shadow-md transition-all cursor-zoom-in block ${
-                  shot.variant === 'mobile' ? 'w-full max-w-xs mx-auto' : 'w-full'
-                }`}
-                title="Klik untuk memperbesar gambar"
-              >
-                <img
-                  src={shot.src}
-                  alt={shot.caption}
-                  className="w-full h-auto object-contain mx-auto"
-                />
-                <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900/75 text-white text-[11px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity">
-                  <Maximize2 className="w-3 h-3" />
-                  <span>Perbesar</span>
-                </span>
-              </button>
-              <figcaption className="text-xs text-center text-slate-500 dark:text-slate-400 font-medium">
-                {shot.caption}
-              </figcaption>
-            </figure>
-          ))}
+          {sec.screenshots.map((shot, idx) => {
+            const imgSrc = resolvePlaybookAssetUrl(shot.src);
+            return (
+              <figure key={idx} className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setLightboxImage({ src: imgSrc, caption: shot.caption })}
+                  className={`group relative rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden shadow-xs hover:shadow-md transition-all cursor-zoom-in block ${
+                    shot.variant === 'mobile' ? 'w-full max-w-xs mx-auto' : 'w-full'
+                  }`}
+                  title="Klik untuk memperbesar gambar"
+                >
+                  <img
+                    src={imgSrc}
+                    alt={shot.caption}
+                    className="w-full h-auto object-contain mx-auto"
+                  />
+                  <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900/75 text-white text-[11px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity">
+                    <Maximize2 className="w-3 h-3" />
+                    <span>Perbesar</span>
+                  </span>
+                </button>
+                <figcaption className="text-xs text-center text-slate-500 dark:text-slate-400 font-medium">
+                  {shot.caption}
+                </figcaption>
+              </figure>
+            );
+          })}
         </div>
       )}
     </div>
@@ -312,7 +320,7 @@ export default function PanduanPenggunaView({ doc = SULAM_PLAYBOOK }: { doc?: Pl
             </button>
 
             <a
-              href={doc.pdfDownloadUrl}
+              href={resolvePlaybookAssetUrl(doc.pdfDownloadUrl)}
               download={doc.pdfFileName}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
             >
