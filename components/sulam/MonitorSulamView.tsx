@@ -418,9 +418,10 @@ export default function MonitorSulamView() {
     if (legendAnimTimerRef.current) clearTimeout(legendAnimTimerRef.current);
     setAnimatingSeries(key);
     setter((prev) => !prev);
+    const isLineKey = key === 'forcingSulam' || key === 'wilayahPctDrop' || key === 'wilayahPctSulam';
     legendAnimTimerRef.current = setTimeout(() => {
       setAnimatingSeries((curr) => (curr === key ? null : curr));
-    }, 920);
+    }, isLineKey ? 2300 : 920);
   };
 
   useEffect(() => {
@@ -434,14 +435,8 @@ export default function MonitorSulamView() {
       umurForcingChart.map((row) => ({
         ...row,
         pctDrop: showForcingDrop ? row.pctDrop : 0,
-        pctSulam:
-          row.pctSulam === null || row.pctSulam === undefined
-            ? null
-            : showForcingSulam
-              ? row.pctSulam
-              : 0,
       })),
-    [umurForcingChart, showForcingDrop, showForcingSulam]
+    [umurForcingChart, showForcingDrop]
   );
 
   const overallDropVsSulamDisplayData = useMemo(
@@ -461,26 +456,12 @@ export default function MonitorSulamView() {
         order: showWilayahOrder ? row.order : 0,
         drop: showWilayahDrop ? row.drop : 0,
         sulam: showWilayahSulam ? row.sulam : 0,
-        pctDrop:
-          row.pctDrop === null || row.pctDrop === undefined
-            ? null
-            : showWilayahPctDrop
-              ? row.pctDrop
-              : 0,
-        pctSulam:
-          row.pctSulam === null || row.pctSulam === undefined
-            ? null
-            : showWilayahPctSulam
-              ? row.pctSulam
-              : 0,
       })),
     [
       wilayahSummary,
       showWilayahOrder,
       showWilayahDrop,
       showWilayahSulam,
-      showWilayahPctDrop,
-      showWilayahPctSulam,
     ]
   );
 
@@ -514,9 +495,6 @@ export default function MonitorSulamView() {
     [isDark]
   );
 
-  const showForcingSulamLine = showForcingSulam || animatingSeries === 'forcingSulam';
-  const showWilayahPctDropLine = showWilayahPctDrop || animatingSeries === 'wilayahPctDrop';
-  const showWilayahPctSulamLine = showWilayahPctSulam || animatingSeries === 'wilayahPctSulam';
   const isWilayahBarsAnimating =
     animatingSeries === 'wilayahOrder' ||
     animatingSeries === 'wilayahDrop' ||
@@ -1309,11 +1287,11 @@ export default function MonitorSulamView() {
                     connectNulls={false}
                     stroke={isDark ? '#10b981' : '#059669'}
                     strokeWidth={isDark ? 2.5 : 3}
-                    strokeOpacity={showForcingSulamLine ? 1 : 0}
-                    dot={showForcingSulamLine ? forcingSulamDot : false}
-                    activeDot={showForcingSulam ? { r: 6 } : false}
+                    dot={forcingSulamDot}
+                    activeDot={{ r: 6 }}
+                    hide={!showForcingSulam}
                     isAnimationActive={animatingSeries === 'forcingSulam'}
-                    animationDuration={850}
+                    animationDuration={2200}
                     animationEasing="ease-in-out"
                     label={showForcingSulam ? (isDark ? renderCustomLineValDark : renderCustomLineValLight) : false}
                   />
@@ -1552,11 +1530,11 @@ export default function MonitorSulamView() {
                     name="% Drop"
                     stroke={isDark ? '#06b6d4' : '#0891b2'}
                     strokeWidth={isDark ? 2 : 2.5}
-                    strokeOpacity={showWilayahPctDropLine ? 1 : 0}
-                    dot={showWilayahPctDropLine ? wilayahPctDropDot : false}
-                    activeDot={showWilayahPctDrop ? { r: 5 } : false}
+                    dot={wilayahPctDropDot}
+                    activeDot={{ r: 5 }}
+                    hide={!showWilayahPctDrop}
                     isAnimationActive={animatingSeries === 'wilayahPctDrop'}
-                    animationDuration={850}
+                    animationDuration={2200}
                     animationEasing="ease-in-out"
                   />
                   <Line
@@ -1566,11 +1544,11 @@ export default function MonitorSulamView() {
                     name="% Sulam"
                     stroke={isDark ? '#8b5cf6' : '#7c3aed'}
                     strokeWidth={isDark ? 2 : 2.5}
-                    strokeOpacity={showWilayahPctSulamLine ? 1 : 0}
-                    dot={showWilayahPctSulamLine ? wilayahPctSulamDot : false}
-                    activeDot={showWilayahPctSulam ? { r: 5 } : false}
+                    dot={wilayahPctSulamDot}
+                    activeDot={{ r: 5 }}
+                    hide={!showWilayahPctSulam}
                     isAnimationActive={animatingSeries === 'wilayahPctSulam'}
-                    animationDuration={850}
+                    animationDuration={2200}
                     animationEasing="ease-in-out"
                   />
                 </ComposedChart>
